@@ -125,6 +125,7 @@ function renderWithRouter(
 
 describe("StrategyScreen", () => {
   beforeEach(() => {
+    sessionStorage.clear();
     vi.spyOn(api, "getRunReviewPacket").mockResolvedValue(buildRunReviewPacket());
   });
 
@@ -520,8 +521,8 @@ describe("StrategyScreen", () => {
     const user = userEvent.setup();
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
-    const disabledCompare = screen.getByRole("button", { name: /compare 2 runs unavailable/i });
-    const disabledDiff = screen.getByRole("button", { name: /diff 2 runs unavailable/i });
+    const disabledCompare = screen.getByRole("button", { name: /compare candidates unavailable/i });
+    const disabledDiff = screen.getByRole("button", { name: /inspect differences unavailable/i });
     expect(disabledCompare).toBeDisabled();
     expect(disabledCompare).toHaveAttribute("title", "Select two to 4 runs before comparing. 0 selected.");
     expect(disabledDiff).toBeDisabled();
@@ -533,7 +534,7 @@ describe("StrategyScreen", () => {
     await user.click(checkboxes[1]);
 
     expect(screen.getByRole("button", { name: /compare 2 runs: mean reversion fx, index momentum/i })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /diff 2 runs: mean reversion fx and index momentum/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /inspect differences: mean reversion fx and index momentum/i })).toBeEnabled();
     expect(screen.getByText("Mean Reversion FX vs Index Momentum")).toBeInTheDocument();
   });
 
@@ -558,7 +559,7 @@ describe("StrategyScreen", () => {
     expect(tray).toHaveTextContent("4 of 4 selected");
     expect(within(tray).getByRole("status")).toHaveTextContent("Compare holds 4 runs. Remove one from the selection to add Strategy 5.");
     expect(within(tray).queryByText("Strategy 5")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /diff 2 runs unavailable/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /inspect differences unavailable/i })).toBeDisabled();
 
     await user.click(screen.getByRole("button", { name: /^compare 4 runs: strategy 1, strategy 2, strategy 3, strategy 4$/i }));
     expect(api.compareRuns).toHaveBeenCalledWith(["run-1", "run-2", "run-3", "run-4"]);
@@ -632,7 +633,7 @@ describe("StrategyScreen", () => {
     expect(screen.queryByRole("region", { name: "Compared run curves" })).not.toBeInTheDocument();
     const signal = reads.mock.calls[2]?.[1];
     expect(signal?.aborted).toBe(false);
-    await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
+    await user.click(screen.getByRole("button", { name: /inspect differences/i }));
     expect(signal?.aborted).toBe(true);
     await act(async () => { pending.resolve(equity("run-1", [100, 10])); await pending.promise; });
     expect(screen.getByRole("alert")).toHaveTextContent("Diff service unavailable");
@@ -766,6 +767,9 @@ describe("StrategyScreen", () => {
     const firstComparisonRow = screen.getByRole("row", { name: /^Inspect Carry Alpha comparison evidence\..*net P&L 3,200 · Currency unavailable.*return \+4\.20%.*Sharpe 1\.41/ });
     const secondComparisonRow = screen.getByRole("row", { name: /^Inspect Index Momentum comparison evidence\./ });
     expect(firstComparisonRow).toHaveAttribute("aria-controls", "strategy-run-comparison-selected-detail");
+    // Preserve candidate focus even when the server returns the rows in reverse order.
+    expect(secondComparisonRow).toHaveAttribute("aria-expanded", "true");
+    await user.click(firstComparisonRow);
     expect(firstComparisonRow).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "Selected comparison evidence for Carry Alpha" })).toBeInTheDocument();
     expect(screen.getAllByText("Ledger missing; Audit missing").length).toBeGreaterThanOrEqual(1);
@@ -820,7 +824,7 @@ describe("StrategyScreen", () => {
 
     expect(screen.queryByRole("treegrid", { name: "Strategy run comparison evidence" })).not.toBeInTheDocument();
     expect(screen.queryByText("Stale Carry Pair")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /compare 2 runs/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /compare candidates/i })).toBeDisabled();
   });
 
   it("renders empty comparison guidance when compare returns no rows", async () => {
@@ -835,7 +839,7 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText("No comparison rows returned for the selected pair.").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("No comparison rows returned for the selected runs.").length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -960,7 +964,7 @@ describe("StrategyScreen", () => {
     const checkboxes = screen.getAllByRole("checkbox", { name: /^(Select|Remove) .+ for compare and diff$/ });
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
-    await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
+    await user.click(screen.getByRole("button", { name: /inspect differences/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Position & parameter diff")).toBeInTheDocument();
@@ -1040,7 +1044,7 @@ describe("StrategyScreen", () => {
     const checkboxes = screen.getAllByRole("checkbox", { name: /^(Select|Remove) .+ for compare and diff$/ });
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
-    await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
+    await user.click(screen.getByRole("button", { name: /inspect differences/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Position comparison unavailable. Both runs need a retained portfolio snapshot.")).toBeInTheDocument();
@@ -1146,7 +1150,7 @@ describe("StrategyScreen", () => {
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
     await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
-    await user.click(screen.getByRole("button", { name: /promote to paper/i }));
+    await user.click(screen.getByRole("button", { name: /review for paper/i }));
 
     const checks = await screen.findAllByRole("checkbox", { name: /^Confirm / });
     let approveButton = screen.getByRole("button", { name: /Approve Paper promotion unavailable:/i });
@@ -1194,7 +1198,7 @@ describe("StrategyScreen", () => {
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
     await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
-    await user.click(screen.getByRole("button", { name: /promote to paper/i }));
+    await user.click(screen.getByRole("button", { name: /review for paper/i }));
 
     const checks = await screen.findAllByRole("checkbox", { name: /^Confirm / });
     for (const check of checks) await user.click(check);
@@ -1241,7 +1245,7 @@ describe("StrategyScreen", () => {
     renderWithRouter(<StrategyScreen data={twoRuns} />);
 
     await user.click(screen.getByRole("checkbox", { name: "Select Index Momentum for compare and diff" }));
-    await user.click(screen.getByRole("button", { name: /promote to paper/i }));
+    await user.click(screen.getByRole("button", { name: /review for paper/i }));
 
     expect(screen.getByRole("button", { name: /evaluating/i })).toBeDisabled();
 
@@ -1269,7 +1273,7 @@ describe("StrategyScreen", () => {
     expect(screen.queryByRole("checkbox", {
       name: "I reviewed the four canonical promotion checks and the exact retained Evidence Vault source."
     })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /promote to paper/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /review for paper/i })).toBeDisabled();
   });
 });
 

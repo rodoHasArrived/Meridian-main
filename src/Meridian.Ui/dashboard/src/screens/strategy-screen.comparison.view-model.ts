@@ -30,6 +30,7 @@ export function describeRunSelectionRefusal(currentIds: readonly string[], runId
 
 /** One selected run's loaded equity curve, or the reason it could not be loaded. */
 export interface RunCurveInput {
+  initialEquityValue?: import("@/types").EquityCurveSummary["initialEquityValue"];
   runId: string;
   label: string;
   points: readonly EquityCurvePoint[] | null;
@@ -296,7 +297,7 @@ export function buildStrategyCommandStates({
     : canCompareSelection
       ? null
       : `Select two to ${RUN_COMPARE_MAX} runs before comparing. ${compareCount} selected.`;
-  const compareLabel = `Compare ${canCompareSelection ? compareCount : 2} runs`;
+  const compareLabel = canCompareSelection ? `Compare ${compareCount} runs` : "Compare candidates";
   const selectedRun = selectedRuns[0] ?? null;
   const pairDisabledReason = busy
     ? "Wait for the current Strategy command to finish."
@@ -309,7 +310,7 @@ export function buildStrategyCommandStates({
       ? "Approving promotion..."
       : promoteState === "done"
         ? "Promotion approved"
-        : "Promote to Paper";
+        : "Review for paper";
   const promoteDisabledReason = busy
     ? "Wait for the current Strategy command to finish."
     : promoteBusy
@@ -342,12 +343,12 @@ export function buildStrategyCommandStates({
       busy: activeCommand === "compare"
     },
     diff: {
-      label: activeCommand === "diff" ? "Diffing..." : "Diff 2 runs",
+      label: activeCommand === "diff" ? "Diffing..." : "Inspect differences",
       ariaLabel: activeCommand === "diff"
         ? `Diffing selected runs: ${pairLabel ?? "current selection"}`
         : pairLabel
-          ? `Diff 2 runs: ${pairLabel}`
-          : "Diff 2 runs unavailable",
+          ? `Inspect differences: ${pairLabel}`
+          : "Inspect differences unavailable",
       disabled: !hasTwoRuns || busy,
       disabledReason: pairDisabledReason,
       busy: activeCommand === "diff"

@@ -49,7 +49,7 @@ export function buildStrategyStatusAnnouncement({
   }
 
   if (comparisonLoaded) {
-    return "No comparison rows returned for the selected pair.";
+    return "No comparison rows returned for the selected runs.";
   }
 
   if (promotionHistory.length > 0) {

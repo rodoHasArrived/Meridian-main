@@ -81,7 +81,7 @@ with sync_playwright() as automation:
             box.click()
             expect(box).to_be_checked()
         page.get_by_role("button", name=re.compile("^Compare 2 runs", re.I)).click()
-        page.get_by_role("button", name=re.compile("^Diff 2 runs", re.I)).click()
+        page.get_by_role("button", name=re.compile("^Inspect differences", re.I)).click()
         expect(page.get_by_label(re.compile("Strategy run diff for")).first).to_be_visible()
         snapshot("comparison")
         page.get_by_role("link", name="Investigate result result-01").last.click()

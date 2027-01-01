@@ -1,3 +1,5 @@
+import { CandidateControls, CandidateDecision, ComparableBasis, candidateName } from "./strategy-screen.candidate-review";
+import { useCandidatePackets } from "./strategy-screen.candidates";
 import { investigationPath, runContext } from "@/lib/run-context";
 import { useRunHistory } from "./use-run-history";
 import { StrategyPaperReplay } from "./strategy-paper-replay";
@@ -77,7 +79,7 @@ import {
   Network,
   Sigma
 } from "lucide-react";
-import { useMemo, useRef, useCallback } from "react";
+import { useEffect, useMemo, useRef, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StrategyOverviewHub } from "./strategy-overview-hub";
 import { toSeverity } from "@/design-system/status-styles";
@@ -266,9 +268,10 @@ const strategyRouteViewCopy: Record<StrategyRouteViewId, { title: string; descri
 };
 
 export function StrategyScreen(props: StrategyScreenProps) {
+  const { pathname } = useLocation();
   return (
     <KpiProvider models={{ strategy: props.data }}>
-      <StrategyScreenContent key={props.fundAccountId} {...props} />
+      <StrategyScreenContent key={JSON.stringify([props.fundAccountId, pathname])} {...props} />
     </KpiProvider>
   );
 }
@@ -284,8 +287,39 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
   const showRuns = routeView === "promotions";
   const linkedRun = useLinkedStrategyRun(search, showRuns, library);
   const data = linkedRun.data;
-  const vm = useStrategyRunLibraryViewModel(data);
+  const scope = showRuns ? JSON.stringify(["strategy.promotions.candidates.v1", fundAccountId ?? null]) : undefined;
+  const vm = useStrategyRunLibraryViewModel(data, undefined, scope);
+  const packetIds = useMemo(() => vm.selectedIds.filter(id =>
+    vm.runs.some(run => run.id === id) || vm.comparison.some(row => row.runId === id)
+  ), [vm.selectedIds, vm.runs, vm.comparison]);
+  const packets = useCandidatePackets(packetIds, fundAccountId ?? undefined);
+  const detachComparisonLink = useCallback(() => {
+    const params = new URLSearchParams(search);
+    if (vm.promoteState === "approving" || !params.has("compare")) return;
+    params.delete("compare");
+    params.delete("diff");
+    navigate({ pathname, search: params.toString() }, { replace: true });
+  }, [navigate, pathname, search, vm.promoteState]);
+  const toggleCandidate = useCallback((id: string) => {
+    detachComparisonLink();
+    vm.toggleRun(id);
+  }, [detachComparisonLink, vm]);
+  const transfer = (ids: string[]) => {
+    detachComparisonLink();
+    return vm.transferCandidates(ids);
+  };
+  const paperReview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (vm.showPromotePanel) paperReview.current?.focus();
+  }, [vm.showPromotePanel]);
+  const diffResults = useRef<HTMLDivElement>(null);
   const comparisonResults = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (vm.showDiffPanel) diffResults.current?.focus();
+  }, [vm.showDiffPanel]);
+  useEffect(() => {
+    if (vm.showComparisonPanel) comparisonResults.current?.focus();
+  }, [vm.showComparisonPanel]);
   const comparisonLink = useRef<HTMLButtonElement>(null);
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
@@ -312,7 +346,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
           type="checkbox"
           aria-label={run.selectAriaLabel}
           checked={run.selectedForComparison}
-          onChange={() => vm.toggleRun(run.id)}
+          onChange={() => toggleCandidate(run.id)}
           className="h-4 w-4 rounded border-border bg-background text-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/40"
         />
       )
@@ -399,7 +433,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
     },
     {
       // A button with aria-pressed, never a checkbox: this set (up to six runs, chart only) is
-      // separate from the two-run compare / diff selection in the first column. The visible word
+      // separate from the two-to-four-run comparison selection in the first column. The visible word
       // stays "Chart" in both states, so the accessible name always contains it (label in name)
       // and the name of a toggle does not change with its state; the glyph, the pressed styling
       // and aria-pressed carry the state.
@@ -415,7 +449,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
         />
       )
     }
-  ], [investigate, vm]);
+  ], [investigate, vm, toggleCandidate]);
 
   const promotionHistoryColumns = useMemo<DenseDataTableColumn<StrategyPromotionHistoryRow>[]>(() => [
     {
@@ -561,7 +595,87 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
 
       {showLab ? <StrategyPaperReplay /> : null}
 
-      {showLab || showRuns ? (
+      {showRuns && <div className="sticky top-0 z-10 max-h-[35vh] space-y-1 overflow-auto rounded-md border bg-background p-2 shadow-sm">
+          <RunCompareTray
+            controls={id => <CandidateControls vm={vm} packets={packets} id={id} />}
+            selectedRuns={vm.comparisonSelection}
+            notice={vm.selectionNotice}
+            onRemove={toggleCandidate}
+            onClear={() => { detachComparisonLink(); vm.clearRunSelection(); }}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className={vm.selectedIds.length ? "sr-only" : "text-sm font-semibold"}>{vm.selectionText}</p>
+              {!vm.unavailable.length && <p className="sr-only">{vm.selectionDetail}</p>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {vm.evidenceAction ? (
+                <Button asChild variant="outline">
+                  <Link to={vm.evidenceAction.href} aria-label={vm.evidenceAction.ariaLabel}>
+                    <Network className="h-4 w-4" />
+                    {vm.evidenceAction.label}
+                  </Link>
+                </Button>
+              ) : null}
+              <Button size="sm"
+                variant="secondary"
+                onClick={() => void vm.loadPromotionHistory()}
+                disabled={vm.promotionHistoryCommand.disabled}
+                disabledReason={vm.promotionHistoryCommand.disabledReason}
+                busy={vm.promotionHistoryCommand.busy}
+                busyLabel={vm.promotionHistoryCommand.label}
+                aria-label={vm.promotionHistoryCommand.ariaLabel}
+              >
+                {vm.promotionHistoryCommand.label}
+              </Button>
+              <Button size="sm"
+                variant="outline"
+                onClick={() => void vm.compareSelectedRuns()}
+                disabled={vm.compareCommand.disabled}
+                disabledReason={vm.compareCommand.disabledReason}
+                busy={vm.compareCommand.busy}
+                busyLabel={vm.compareCommand.label}
+                aria-label={vm.compareCommand.ariaLabel}
+              >
+                {vm.compareCommand.label}
+              </Button>
+              {vm.showComparisonPanel && (
+                <Button ref={comparisonLink} variant="secondary" onClick={() => comparisonResults.current?.focus()}>
+                  Inspect comparison
+                </Button>
+              )}
+              <Button size="sm"
+                variant="outline"
+                onClick={() => void vm.diffSelectedRuns()}
+                disabled={vm.diffCommand.disabled}
+                disabledReason={vm.diffCommand.disabledReason}
+                busy={vm.diffCommand.busy}
+                busyLabel={vm.diffCommand.label}
+                aria-label={vm.diffCommand.ariaLabel}
+              >
+                {vm.diffCommand.label}
+              </Button>
+              <Button size="sm"
+                variant="default"
+                onClick={() => void vm.promoteSelectedRun()}
+                disabled={vm.promoteCommand.disabled}
+                disabledReason={vm.promoteCommand.disabledReason}
+                busy={vm.promoteCommand.busy}
+                busyLabel={vm.promoteCommand.label}
+                aria-label={vm.promoteCommand.ariaLabel}
+              >
+                {vm.promoteCommand.label}
+              </Button>
+            </div>
+          </div>
+
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {[vm.compareCommand, vm.diffCommand, vm.promoteCommand].map(command => command.disabledReason &&
+            <span key={command.label}><b>{command.label}</b> · {command.disabledReason}</span>)}
+        </div>
+      </div>}
+      {showRuns && <span className="sr-only" aria-live="polite">{vm.statusAnnouncement}</span>}
+      {showLab || (showRuns && (vm.showPromotePanel || vm.actionError)) ? (
       <Card>
         {showLab ? (
         <CardHeader>
@@ -617,81 +731,13 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
           <CardHeader>
             <div className="eyebrow-label">Run decisions</div>
             <CardTitle>Comparison and promotion controls</CardTitle>
-            <CardDescription>Select retained runs below, then compare, diff, or evaluate a paper promotion.</CardDescription>
+            <CardDescription>Compare two to four candidates or inspect differences between two. Paper promotion requires separate approval.</CardDescription>
           </CardHeader>
         )}
         <CardContent className="space-y-4">
           {showRuns ? (
           <>
-          <RunCompareTray selectedRuns={vm.comparisonSelection} notice={vm.selectionNotice} onRemove={vm.toggleRun} onClear={vm.clearRunSelection} />
-          <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-secondary/25 px-4 py-3 md:flex-row md:items-center md:justify-between">
-            <div>
-              <div className="eyebrow-label">Selection</div>
-              <p className="mt-1 text-sm font-semibold">{vm.selectionText}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{vm.selectionDetail}</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {vm.evidenceAction ? (
-                <Button asChild variant="outline">
-                  <Link to={vm.evidenceAction.href} aria-label={vm.evidenceAction.ariaLabel}>
-                    <Network className="h-4 w-4" />
-                    {vm.evidenceAction.label}
-                  </Link>
-                </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                onClick={() => void vm.loadPromotionHistory()}
-                disabled={vm.promotionHistoryCommand.disabled}
-                disabledReason={vm.promotionHistoryCommand.disabledReason}
-                busy={vm.promotionHistoryCommand.busy}
-                busyLabel={vm.promotionHistoryCommand.label}
-                aria-label={vm.promotionHistoryCommand.ariaLabel}
-              >
-                {vm.promotionHistoryCommand.label}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => void vm.compareSelectedRuns()}
-                disabled={vm.compareCommand.disabled}
-                disabledReason={vm.compareCommand.disabledReason}
-                busy={vm.compareCommand.busy}
-                busyLabel={vm.compareCommand.label}
-                aria-label={vm.compareCommand.ariaLabel}
-              >
-                {vm.compareCommand.label}
-              </Button>
-              {vm.showComparisonPanel && (
-                <Button ref={comparisonLink} variant="secondary" onClick={() => comparisonResults.current?.focus()}>
-                  Inspect comparison
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                onClick={() => void vm.diffSelectedRuns()}
-                disabled={vm.diffCommand.disabled}
-                disabledReason={vm.diffCommand.disabledReason}
-                busy={vm.diffCommand.busy}
-                busyLabel={vm.diffCommand.label}
-                aria-label={vm.diffCommand.ariaLabel}
-              >
-                {vm.diffCommand.label}
-              </Button>
-              <Button
-                variant="default"
-                onClick={() => void vm.promoteSelectedRun()}
-                disabled={vm.promoteCommand.disabled}
-                disabledReason={vm.promoteCommand.disabledReason}
-                busy={vm.promoteCommand.busy}
-                busyLabel={vm.promoteCommand.label}
-                aria-label={vm.promoteCommand.ariaLabel}
-              >
-                {vm.promoteCommand.label}
-              </Button>
-            </div>
-          </div>
 
-          <span className="sr-only" aria-live="polite">{vm.statusAnnouncement}</span>
           {vm.actionError && (
             <div role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
               {vm.actionError}
@@ -700,12 +746,14 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
 
           {vm.showPromotePanel && (
             <div
+              ref={paperReview} tabIndex={-1}
               role={vm.promotionPanel.statusRole}
               aria-live={vm.promotionPanel.statusLive}
               aria-label={vm.promotionPanel.panelLabel}
               className="space-y-3 rounded-lg border border-border/70 bg-secondary/15 p-4"
             >
               <div className={eyebrowClassName(vm.promotionPanel.panelLabel)}>{vm.promotionPanel.panelLabel}</div>
+              {vm.selectedIds.length === 1 && vm.focus && <strong>{candidateName({ vm, packets }, vm.focus)} · {vm.focus}</strong>}
               {vm.promoteError && (
                 <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
                   {vm.promoteError}
@@ -825,7 +873,8 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
             <p className="sr-only">{vm.runHistorySummary.engineCoverageText}</p>
             <p className="sr-only">{vm.runHistorySummary.liveAdjacentText}</p>
           </section>
-          <StrategyRunEquityPathCompare runs={vm.runs}>
+          <StrategyRunEquityPathCompare runs={vm.runs} blocked={!!vm.activeCommand || vm.promoteState === "approving"}
+            onCompare={ids => void transfer(ids)}>
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
             <TableWorkbench
               workbenchId="strategy-runs"
@@ -906,16 +955,17 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
       {vm.showComparisonPanel && (
         <Card>
           <CardHeader>
-            <div ref={comparisonResults} tabIndex={-1} role="group" aria-label="Run comparison" className="flex flex-wrap items-center justify-between gap-2">
+            <div ref={comparisonResults} tabIndex={-1} role="group" aria-label="Run comparison" className="scroll-mt-64 flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Run comparison</CardTitle>
               {showRuns && <Button variant="outline" size="sm" onClick={() => comparisonLink.current?.focus()}>Back to selection</Button>}
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <RunComparisonOverlayCharts overlay={vm.comparisonOverlay} loading={vm.comparisonCurvesLoading} />
+            <ComparableBasis vm={vm} packets={packets} />
             <div>
-              <h3 className="text-sm font-semibold">Reported full-run metrics</h3>
-              <p className="text-xs text-muted-foreground">Drawdown and net P&amp;L are amounts in each run’s own units. Currency is unspecified. Avoid comparing amounts across denominations.</p>
+              <h3 className="text-sm font-semibold">Observed outcome</h3>
+              <p className="text-xs">Reported full-run metrics</p>
+              <p className="text-xs text-muted-foreground">Drawdown and net P&amp;L use each run’s reported units. Verify currency before comparing amounts.</p>
             </div>
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
               <TableWorkbench workbenchId="strategy-comparison"
@@ -952,10 +1002,14 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
                   role="status"
                   className="row-detail-panel h-fit min-w-0 border-dashed text-sm text-muted-foreground"
                 >
-                  {vm.comparisonTable.emptyText}
+                  {vm.comparison.length ? "No retained outcome for the focus run." : vm.comparisonTable.emptyText}
                 </div>
               )}
             </div>
+            <h3 className="text-sm font-semibold">Where results diverged</h3>
+            <RunComparisonOverlayCharts overlay={vm.comparisonOverlay} loading={vm.comparisonCurvesLoading}
+              baseline={vm.baseline} onBaseline={vm.setBaseline} />
+            <CandidateDecision onSelect={transfer} vm={vm} packets={packets} fund={fundAccountId ?? undefined} />
           </CardContent>
         </Card>
       )}
@@ -963,7 +1017,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
       {vm.showDiffPanel && (
         <Card role="region" aria-label={vm.diffPanel.ariaLabel}>
           <CardHeader>
-            <CardTitle>{vm.diffPanel.title}</CardTitle>
+            <div tabIndex={-1} ref={diffResults} className="scroll-mt-64"><CardTitle>{vm.diffPanel.title}</CardTitle></div>
             <CardDescription>{vm.diffPanel.description} Monetary amounts use unverified run units. Confirm a common currency before interpreting differences.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -1173,6 +1227,7 @@ function StrategyScreenContent({ data: recent, fundAccountId }: StrategyScreenPr
                   <DialogTitle id={vm.selectedRunDetail.dialogTitleId}>
                     {vm.selectedRunDetail.title}
                   </DialogTitle>
+                  {vm.focus && <span className="text-xs">Focus · {candidateName({ vm, packets }, vm.focus)}</span>}
                   <Badge variant={vm.selectedRunDetail.modeBadgeVariant} dot>
                     {vm.selectedRunDetail.modeBadgeLabel}
                   </Badge>
