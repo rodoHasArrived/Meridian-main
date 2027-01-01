@@ -13,6 +13,53 @@ namespace Meridian.Tests.Ui;
 public sealed partial class WorkstationEndpointsTests
 {
     [Fact]
+    public async Task LiabilityCsv_RejectsLossyPaymentsAndRequiresProjectionEvidenceBeforeRetention()
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure,
+            currentUserPermissions: UserPermission.ViewLedgerReports, currentUserTenantId: fixture.Scope.TenantId,
+            currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var transport = BondWorkflowEndpointsTests.Transport;
+        var due = fixture.Date.AddYears(1);
+        async Task<AlmLiabilityCsvImportResult> ImportAsync(string amount)
+        {
+            using var response = await client.PostAsJsonAsync(fixture.Route + "/asset-liability-profile-import",
+                new AlmLiabilityCsvImportRequest($"paymentDate,currency,amount,basis\n{due:yyyy-MM-dd},EUR,{amount},Projected",
+                    "p", "Benefits", "v1", "Synthetic projection", ["Fixed withdrawals"]), transport);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<AlmLiabilityCsvImportResult>(transport))!;
+        }
+
+        var refused = await ImportAsync("110.000000000000000000000000001");
+        refused.Profile.Should().BeNull();
+        refused.FinancingCheck.Should().BeNull();
+        refused.Errors.Should().ContainSingle().Which.Row.Should().Be(2);
+
+        var profile = (await ImportAsync("110.01")).Profile!;
+        var route = fixture.Route + "/asset-liability";
+        var request = new AssetLiabilityAnalysisRequest(fixture.Context, profile, [new("EUR", 100m, "Synthetic cash")], null, due)
+        { RunId = "projected-benefits", FundingStresses = [new("Double benefits", ProjectedLiabilityIncreasePercent: 100m)] };
+        foreach (var assumption in new[] { "  \t", null })
+        {
+            var invalid = request with { Liabilities = profile with { Assumptions = [assumption!] } };
+            using var rejected = await client.PostAsJsonAsync(route, invalid, transport);
+            rejected.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            (await rejected.Content.ReadAsStringAsync()).Should().Contain("assumptions");
+            using var missing = await client.GetAsync(route + "/" + request.RunId);
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        using var accepted = await client.PostAsJsonAsync(route, request, transport);
+        accepted.EnsureSuccessStatusCode();
+        var saved = await client.GetFromJsonAsync<AssetLiabilityAnalysisSnapshotDto>(route + "/" + request.RunId, transport);
+        saved!.Request.Liabilities!.Flows.Single().Amount.Should().Be(110.01m);
+        saved.Request.Liabilities.Assumptions.Should().Equal("Fixed withdrawals");
+        saved.Result.Ladders.Single(l => l.Currency == "EUR").ClosingLiquidity.Should().Be(-10.01m);
+        saved.Result.FundingStresses!.Single().Currencies.Single(c => c.Currency == "EUR").ClosingLiquidity.Should().Be(-120.02m);
+    }
+
+    [Fact]
     public async Task LiabilityCsv_FeedsAnAnalysisAndWarnsAboutARecordedPaymentWithoutChangingTheRun()
     {
         using var fixture = await BondEndpointFixture.CreateAsync();

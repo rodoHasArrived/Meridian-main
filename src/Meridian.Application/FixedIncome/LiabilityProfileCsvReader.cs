@@ -101,6 +101,8 @@ public static partial class LiabilityProfileCsvReader
             else if (!AmountPattern().IsMatch(amountText) || !decimal.TryParse(amountText, NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands,
                          CultureInfo.InvariantCulture, out var parsed))
                 errors.Add(new(record.Row, $"Amount '{amountText}' is not a plain number such as 1250.50 or 1,250.50."));
+            else if (!IsExactAmount(amountText, parsed))
+                errors.Add(new(record.Row, "Amount cannot be represented without rounding. Check the payment against the source schedule."));
             else
                 amount = parsed;
             var basis = Cell("basis").ToLowerInvariant() switch
@@ -126,6 +128,19 @@ public static partial class LiabilityProfileCsvReader
         if (errors.Count == 0)
             errors.AddRange(AssetLiabilityEngine.ValidateProfile(profile).Select(e => new AlmLiabilityCsvIssueDto(null, e)));
         return errors.Count > 0 ? Refused(records.Length - 1, [.. errors]) : new(profile, records.Length - 1, [], warnings, null);
+    }
+
+    // TryParse can round even when it succeeds. Compare the validated unsigned digits
+    // with the stored value, ignoring only grouping and insignificant zeros.
+    private static bool IsExactAmount(string text, decimal parsed)
+    {
+        static string Normalize(string digits)
+        {
+            digits = digits.TrimStart('0');
+            return digits.Contains('.') ? digits.TrimEnd('0').TrimEnd('.') : digits;
+        }
+
+        return Normalize(text.Replace(",", "", StringComparison.Ordinal)) == Normalize(parsed.ToString(CultureInfo.InvariantCulture));
     }
 
     private static IReadOnlyList<string>? Cells((int Row, string Text) record, List<AlmLiabilityCsvIssueDto> errors)

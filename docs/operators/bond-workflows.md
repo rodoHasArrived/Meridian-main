@@ -662,9 +662,9 @@ rechecked. Conflicting sources, revoked evidence and changed batches require cor
 accepted bond holdings with a liability profile you supply. The current methodology is `alm-analysis-v5`.
 
 - **Liability profile.** A JSON population with `profileId`, `name`, `version`, `source`, stated
-  `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, positive `amount` or `null` when
-  unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require stated
-  assumptions; Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
+  `assumptions` and `flows` (`flowId`, `paymentDate`, ISO `currency`, nonnegative `amount` or `null` when
+  unavailable, `basis` `Contractual` or `Projected`, `category`). Projected flows require at least one
+  nonblank assumption. Meridian does not generate mortality, lapse, benefit or withdrawal assumptions and treats
   external actuarial projections as analysis inputs, never confirmed obligations. The analysis
   counts only the liabilities in the profile. It warns about payments Meridian already records but never
   removes one; see [import and duplicate check](#import-liabilities-from-csv-and-check-for-duplicates).
@@ -824,10 +824,14 @@ State the profile ID, name, version, source and any assumptions; the panel offer
 | Column | Rule |
 |---|---|
 | `paymentDate` | Required, `YYYY-MM-DD` only |
-| `amount` | Required column, positive, such as `1250.50` or `1,250.50`. Blank means unavailable, not zero |
+| `amount` | Required column. Use a nonnegative payment such as `1250.50` or `"1,250.50"`. Blank means unavailable. Explicit zero means zero |
 | `basis` | Required, `Contractual` or `Projected`. Projected rows need a stated assumption |
 | `currency` | ISO code in capitals. Leave the column out only when you state one currency for the file |
 | `flowId`, `category`, `note` | Optional. A missing ID becomes `row-N` |
+
+The importer refuses a payment that would require rounding to fit a .NET decimal, including a positive
+amount that would become zero. Extra trailing fractional zeros are accepted when the value fits exactly.
+Check the reported row against the source schedule and obtain an approved amount before retrying.
 
 The file must be UTF-8, comma-separated and at most 5,000 payments. Unknown columns and values that could be
 read two ways, such as `31/01/2027` or `35,00`, are refused. Any error refuses the whole file and lists the rows.

@@ -219,7 +219,7 @@ public static class AssetLiabilityEngine
             if (!Enum.IsDefined(flow.Basis))
                 errors.Add($"Liability flow {flow.FlowId} has an unsupported basis.");
         }
-        if (profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected) && profile.Assumptions.Count == 0)
+        if (profile.Flows.Any(f => f.Basis == AlmLiabilityBasis.Projected) && profile.Assumptions.All(string.IsNullOrWhiteSpace))
             errors.Add("Projected liability flows require the stated projection assumptions.");
         return errors;
     }
