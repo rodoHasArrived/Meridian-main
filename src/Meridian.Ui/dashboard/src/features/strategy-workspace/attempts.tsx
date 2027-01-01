@@ -10,14 +10,13 @@ import { ApiError } from "@/lib/api-errors";
 import { Facts, Failure, Stamp, State } from "./common";
 import { useRecord, verify } from "./resource";
 import { useCommand } from "./command";
-import { Findings, useWorkspaceNavigation } from "./shell";
+import { Findings, useReadOnly, useWorkspaceNavigation } from "./shell";
 import { short, words } from "./library-model";
 import { resultFindings } from "./findings";
 import { runPath } from "./navigation";
 import { Assumptions, Metrics, ObservedInputs } from "./results";
 import type { AttemptData } from "./attempt-data";
 import { formatCompactTimestamp } from "@/lib/format";
-import { useReadOnly } from "./permissions";
 
 export function Attempts({ experiment, archived, attempts, recordingLimit }: {
   experiment: ResearchExperiment; archived: boolean; attempts: AttemptData; recordingLimit?: string;

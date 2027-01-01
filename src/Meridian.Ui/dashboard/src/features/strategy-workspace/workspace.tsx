@@ -2,12 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import { Library, initialOptions } from "./library";
-import { BuilderResearch } from "./builder-workspace";
+import { BuilderResearch, type BuilderSlot } from "./builder-workspace";
 import { Designer, Registered, RunWorkspace, type RunTools } from "./other-workspaces";
-import type { BuilderSlot } from "./builder-slot";
 import type { ResearchEdits } from "./edits";
-import { StrategyReadOnly } from "./permissions";
-import { WorkspaceLocation, useWorkspaceNavigation } from "./shell";
+import { StrategyReadOnly, WorkspaceLocation, useWorkspaceNavigation } from "./shell";
 import "./workspace.css";
 
 interface WorkspaceProps {

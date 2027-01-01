@@ -4,7 +4,7 @@
 // `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`, `useStrategyBuilderEvidence` and
 // `useStrategyBuilderDividends` beside it), decisions in the view-models.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { BuilderWorkspace } from "@/features/strategy-workspace/builder-slot";
+import type { BuilderWorkspace } from "@/features/strategy-workspace/builder-workspace";
 import { Link, useSearchParams } from "react-router-dom";
 import { openStrategy } from "@/features/strategy-workspace/navigation";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";

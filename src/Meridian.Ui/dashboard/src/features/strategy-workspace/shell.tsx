@@ -7,9 +7,14 @@ import { Drawer, DrawerBody } from "@/components/ui/drawer";
 import { useScreenPaletteActions } from "@/components/meridian/command-palette.actions";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import { Facts, Stamp, State } from "./common";
-import { useReadOnly } from "./permissions";
 import { short } from "./library-model";
 import { revisionPatch, sections, workspaceSearch, type ContextPatch, type Section } from "./navigation";
+
+// The host owns permissions. A known refusal suppresses write affordances. Older hosts
+// without named permissions still enforce every read and write at their endpoints.
+export const StrategyReadOnly = createContext(false);
+export const useReadOnly = () => useContext(StrategyReadOnly);
+export const readOnlyReason = "This operator can inspect research. Managing strategies requires the Manage strategies permission.";
 
 function useRouteSelection() {
   const [location, set] = useSearchParams();

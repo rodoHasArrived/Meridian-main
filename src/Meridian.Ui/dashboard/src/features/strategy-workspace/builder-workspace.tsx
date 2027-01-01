@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { StrategyBuilderBacktestResponse } from "@/types";
+import type { StrategyBuilderBacktestResponse, StrategyBuilderSavedDefinition } from "@/types";
 import { biasFindings, resultFindings } from "./findings";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
-import type { BuilderSlot, BuilderWorkspace } from "./builder-slot";
 import { builderActions, recordingLimit, standalone } from "./builder-actions";
 import { useBuilderData } from "./builder-data";
 import { Attempts } from "./attempts";
@@ -17,8 +16,21 @@ import { Overview, RuleSnapshot } from "./overview";
 import { Evidence, ExperimentInputs } from "./results";
 import { findings, words } from "./library-model";
 import { handoff, openStrategy, revisionPatch, type Section } from "./navigation";
-import { Shell, usePinSelection, useWorkspaceNavigation } from "./shell";
-import { readOnlyReason, useReadOnly } from "./permissions";
+import { Shell, readOnlyReason, usePinSelection, useReadOnly, useWorkspaceNavigation } from "./shell";
+
+interface WindowFields { from: string; to: string; benchmarkSymbol: string; workingSetId: string }
+export interface BuilderWorkspace {
+  saved: StrategyBuilderSavedDefinition;
+  section: Section;
+  window: WindowFields;
+  selectedDay: string | null;
+  selectDay: (date: string) => void;
+  onResearchChange: () => void;
+  onWindowChange: (value: WindowFields) => void;
+  report: (dirty: boolean, identity: { definitionId: string; revision: string } | null, run: StrategyBuilderBacktestResponse | null) => void;
+}
+
+export type BuilderSlot = (props: BuilderWorkspace) => ReactNode;
 
 interface EditorState {
   dirty: boolean;

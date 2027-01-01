@@ -185,7 +185,7 @@ The full local run used `bash scripts/ci.sh --jobs 1` at `5ae9191791` in the iso
 Linux process namespace below. It ran Node 24.19.0, npm 11.9.0, Python 3.12.14 and
 .NET 10.0.100. The local run excludes integration and performance categories from .NET.
 `buildctl gated-tests --base origin/main` found no environment-gated cases referencing
-the 82 changed paths. The GitHub integration gate remains authoritative.
+the 80 changed paths. The GitHub integration gate remains authoritative.
 
 | Check | Result |
 | --- | --- |

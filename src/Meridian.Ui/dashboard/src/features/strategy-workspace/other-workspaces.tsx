@@ -1,6 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
 import type { StrategyRunMonitoring } from "@/types";
-import { readOnlyReason, useReadOnly } from "./permissions";
 import { Link } from "react-router-dom";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Select } from "@/components/ui/select";
@@ -11,7 +10,7 @@ import { authoritative, useRecord, verify } from "./resource";
 import { history, registry, researchOnly, runRevision, runtime, type RetainedRun } from "./catalog";
 import { engineRow, runRow, short, words } from "./library-model";
 import { handoff, openStrategy, revisionPatch, runPath, type Selection } from "./navigation";
-import { Shell, usePinSelection, useWorkspaceNavigation } from "./shell";
+import { Shell, readOnlyReason, usePinSelection, useReadOnly, useWorkspaceNavigation } from "./shell";
 import { Facts, Failure, Stamp, State } from "./common";
 
 function Unavailable({ error, retry }: { error?: string; retry: () => void }) {

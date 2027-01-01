@@ -10,9 +10,8 @@ import { verify } from "./resource";
 import { useCommand } from "./command";
 import { Failure, Stamp } from "./common";
 import type { BuilderData } from "./builder-data";
-import { useWorkspaceNavigation } from "./shell";
+import { useReadOnly, useWorkspaceNavigation } from "./shell";
 import { short, words } from "./library-model";
-import { useReadOnly } from "./permissions";
 import { experimentPatch } from "./navigation";
 import type { ResearchProject } from "@/types";
 

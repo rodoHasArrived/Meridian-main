@@ -14,7 +14,7 @@ import { openStrategy, type ContextPatch } from "./navigation";
 import { Failure, Stamp, State } from "./common";
 import { libraryData, type LibraryResult } from "./library-data";
 import { useRecord } from "./resource";
-import { readOnlyReason, useReadOnly } from "./permissions";
+import { readOnlyReason, useReadOnly } from "./shell";
 
 export interface LibraryOptions {
   search: string;
