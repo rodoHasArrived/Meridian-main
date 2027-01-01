@@ -94,6 +94,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | A run disagrees with Accounting | [Investigate a strategy run](strategy-run-evidence.md) | check run identity, first loss, retained fills, projected cash, journal source and date |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
 | Retained data blocks tenant enforcement | [Fund Structure Tenant Backfill](fund-structure-tenant-backfill.md) | inventory, attribution, quarantine, and strict-startup checks |
+| Open a tenant reader pool | [Verify the reader login](tenant-reader-cutover.md) | authenticated journal and reporting identities, least privilege, visibility and rotation |
 | Classify statement activity and prepare journals | [Statement accounting](./statement-accounting.md) | source coverage, reviewed treatments, rule promotion, interrupted preparation and period close |
 | Start an account's books | [Opening balances](./account-opening.md) | closing statement, lot file, differences, posting |
 | Let one person prepare and approve a book | [Approval by one person](./one-person-approval.md) | setting for each book, self-attested labels, reopening a month |

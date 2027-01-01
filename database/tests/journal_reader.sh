@@ -2,7 +2,9 @@
 # Run from the repository root. Only this network-isolated disposable server is used.
 set -euo pipefail
 export LC_ALL=C
-pg=$(docker run -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16.14-alpine)
+source database/tests/reader_credentials.sh
+version=${1:-16}
+pg=$(start_reader_test "$version")
 trap 'docker rm -fv "$pg" >/dev/null' EXIT
 for attempt in {1..150}; do
     if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
@@ -71,8 +73,16 @@ read_headers='select journal_entry_id from books.tenant_journal_headers'
 reject 42501 run_sql reader_a -c "$read_headers"
 reject 'no rows returned' provision replay_service a
 reject 'no rows returned' provision privileged a
+run_sql postgres -c 'grant create on database postgres to reader_a'
+reject 'no rows returned' provision reader_a a
+run_sql postgres -c 'revoke create on database postgres from reader_a'
 reject 'no rows returned' provision reader_a unknown
 reject 'no rows returned' provision reader_a all
+if [[ $version == 17 ]]; then
+    run_sql book_owner -c 'grant maintain on books.ledger_books to reader_a'
+    reject 'no rows returned' provision reader_a a
+    run_sql book_owner -c 'revoke maintain on books.ledger_books from reader_a'
+fi
 run_sql postgres -c 'grant reader_a to other_role'
 reject 'no rows returned' provision reader_a a
 run_sql postgres -c 'revoke reader_a from other_role'
@@ -85,8 +95,16 @@ run_sql book_owner -c 'revoke select on sequence books.journal_entries_global_se
 provision reader_a a
 provision reader_b b
 expected=$(run_sql book_owner -c "select md5('entry-1')::uuid")
+other=$(run_sql book_owner -c "select md5('entry-2')::uuid")
+check_reader_credentials journal books "$expected" "$other"
+run_sql book_owner -c 'alter view books.tenant_journal_headers set (security_barrier=false)'
+surface=journal schema=books allowed=$expected denied=$other reject_reader_probe 'Missing journal security barrier'
+run_sql book_owner -c 'alter view books.tenant_journal_headers set (security_barrier=true)'
+run_sql book_owner -c 'grant select on books.journal_entries to reader_a'
+surface=journal schema=books allowed=$expected denied=$other reject_reader_probe 'Unexpected reader privileges'
+run_sql book_owner -c 'revoke select on books.journal_entries from reader_a'
 [[ $(run_sql reader_a -c "$read_headers") == "$expected" ]]
-[[ $(run_sql reader_b -c "$read_headers") == "$(run_sql book_owner -c "select md5('entry-2')::uuid")" ]]
+[[ $(run_sql reader_b -c "$read_headers") == "$other" ]]
 [[ $(run_sql replay_service -c 'select count(*) from books.journal_entries') == 5 ]]
 [[ $(run_sql reader_a -c "set app.tenant_id='b'; $read_headers") == "$expected" ]]
 reject 42501 run_sql reader_a -c 'select * from books.journal_entries'

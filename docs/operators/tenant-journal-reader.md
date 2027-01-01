@@ -11,6 +11,8 @@ The view exposes four fields for each visible posting. A login can see ledger bo
 3. As the ledger owner, supply the actual schema, login and canonical lower-case tenant registered in `fund_profile_tenancy`. Use `psql -X -v schema=ledger -v reader=example_reader -v tenant=example_tenant -f database/operations/grant_journal_reader.sql`. The transaction binds both role name and PostgreSQL OID, grants schema usage and grants column-level SELECT on the view. It creates no role or password.
 4. Use the dedicated reader to check fixture IDs in `ledger.tenant_journal_headers` against the expected book and period. Verify denied base-table access and another tenant's absence. Repeat after any role, grant, schema, pool or restore change. Do not give this login to the application store. The normal store must continue to perform tenant authorization, posting, replay and global collision checks with its separately reviewed service authority.
 
+Before routing any reader traffic, [check the actual tenant login](tenant-reader-cutover.md) using owner-verified journal entry IDs. Repeat after every credential or pool change.
+
 ## Revoke and recover
 
 Use `psql -X -v schema=ledger -v reader=example_reader -f database/operations/revoke_journal_reader.sql` as owner. Drain the pool and terminate old sessions and outstanding transactions before reassigning privileges. Revocation cannot retract previously delivered results or alter existing transaction snapshots. A failed grant or revocation rolls back as a unit. A renamed login or a reused name requires owner reconciliation of both the mapping and direct ACLs. Never rely on a name alone.
