@@ -522,20 +522,33 @@ earlier version, reconcile the conflicting history before projecting. Fixed-bull
 and leg-based schedules cannot apply pool observations. External schedules keep their own
 source authority. Recording a factor leaves the cash-flow source's freshness unchanged.
 
-A fixed bond with both declared schedule conventions and dated factors uses
-`bond-cash-flow-context-v11` for new calculations. This model checks principal from issue
-before filtering payments by the economic date. A dated scalar factor at or before issue
-sets the opening balance if it is newer than the last applicable schedule point, as it does
-for a par quote. Each later change in balance needs supporting dated principal.
-A payment due on the calculation date remains in the schedule once, even
-when the reported factor already reflects it. An unexplained change, excess payment,
-conflicting dated scalar, or payment alongside an opening factor on the issue date
-blocks the calculation. Resolve the evidence before using the schedule.
+New calculations for a single-stream fixed bond with declared conventions use
+`bond-cash-flow-context-v12` when the terms contain a dated factor schedule, contractual
+installments or a dated zero scalar. A standalone nonzero scalar keeps its existing
+as-of treatment. The v12 model checks principal from issue before filtering cash by
+the economic date. A dated scalar at or before issue sets the opening balance when it
+is newer than the last applicable schedule point, as it does for a par quote. An undated
+scalar represents the current balance. In the absence of applicable dated evidence,
+original face less completed installments must explain that balance.
 
-Earlier receipts retain their original model, including a v8 bullet that could show a
-factor change without reflecting that change in principal. Use replay to reproduce the
-original result and a new capture to assess the correction. Upgrade replay readers before
-sharing v11 receipts with them. Older readers refuse an unsupported model version.
+Each subsequent factor must agree with the balance after payments on its date.
+Explicit installments keep their contractual dates. The remaining balance redeems on
+the final coupon's adjusted payment date, including any payment lag. A zero factor on
+that date can confirm redemption. Cash due today remains payable once, including when
+the factor already reflects it. Interest accrues on the unrounded face. Each cash
+amount is the difference between consecutive balances rounded to four decimal places,
+so splitting principal into installments cannot create a rounding residual.
+
+An unexplained movement, excess installment, conflicting dated scalar, or payment
+alongside an opening factor at issue blocks the calculation. Review amendments that
+move principal through a term boundary or change an already earned coupon. Coupons
+that pay on the same day retain their individual accrual periods. Composing declared
+and undeclared schedules is refused to preserve the ledger's evidence requirements.
+
+Replay preserves the original result or refusal, including v8 bullets that omitted
+factor changes and v11 schedules that applied earlier principal rules. Capture a new
+receipt to assess a correction. Upgrade replay readers before sharing v12 receipts
+and retain compatible readers for rollback. Older readers refuse unknown versions.
 
 For example, a USD 1,000,000 pool pays 6% monthly on 30/360 and matures on 1 January 2027.
 Its factor fell from 1 to 0.950 on 1 September. The trustee published the 1 October factor on

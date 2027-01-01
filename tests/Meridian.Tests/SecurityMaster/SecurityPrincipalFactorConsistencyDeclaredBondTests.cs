@@ -47,7 +47,7 @@ public sealed class SecurityPrincipalFactorConsistencyDeclaredBondTests
                 .Should().OnlyContain(row => row.InterestAmount == 4_305m);
             result.Schedule.Last().PrincipalAmount.Should().Be(861_000m);
         }
-        captured.ModelVersion.Should().Be(SecurityMasterCashFlowService.DeclaredFactorContextCalculationVersion);
+        captured.ModelVersion.Should().Be(SecurityMasterCashFlowService.ReconciledPrincipalContextCalculationVersion);
         captured.Projection.InputManifest!.Single(input => input.Kind == "CalculationModel").Key.Should().Be(captured.ModelVersion);
     }
 
@@ -176,28 +176,5 @@ public sealed class SecurityPrincipalFactorConsistencyDeclaredBondTests
         current.Projection.Schedule.Should().BeEmpty();
         current.Projection.BlockedReason.Should().Contain("factor");
         receipts.Count.Should().Be(2);
-    }
-
-    private static SecurityDetailDto DeclaredBond(int? principal)
-    {
-        var terms = JsonSerializer.SerializeToElement(new
-        {
-            termsFormat = SecurityTermsFormats.Flat,
-            assetClassTermsVersion = 2,
-            issueDate = "2026-01-01",
-            maturity = "2027-01-01",
-            par = 1_000_000m,
-            couponType = "Fixed",
-            couponRate = 6m,
-            paymentFrequency = "Monthly",
-            dayCount = "30/360",
-            scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent" },
-            factorScheduleEntries = Bond().AssetSpecificTerms.GetProperty("factorScheduleEntries")
-        }).Deserialize<Dictionary<string, JsonElement>>()!;
-        if (principal is { } payment)
-            terms["principalSchedule"] = JsonSerializer.SerializeToElement(payment == 0
-                ? Array.Empty<StructuredPrincipalScheduleEntry>()
-                : [new(October.AddMonths(-1), 50_000m), new(October, payment)]);
-        return Bond() with { AssetClass = "Bond", AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
     }
 }

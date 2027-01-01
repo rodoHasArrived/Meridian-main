@@ -323,8 +323,9 @@ public sealed partial class QuotedPriceValuationModelTests
             "trustee", null, KnownAt, "synthetic");
         var observations = new PrincipalFactorScenario.FixedObservations([observation]);
         var service = PrincipalFactorScenario.Service(observations, clock: new FakeTimeProvider(KnownAt), pool: bond);
-        var quoted = await QuoteAtPar(bond, ValuationTestSecurities.AsOf, 1_000_000m, observations, KnownAt);
-        quoted.MarketValue.Should().Be(800_000m);
+        var opening = await AssertQuoteAndReport(bond, issue, 800_000m, observations, KnownAt);
+        opening.FactorSource.Should().Be("Scalar");
+        opening.FactorDate.Should().Be(issue.AddMonths(scalarMonth));
 
         var live = await service.GetProjectionAsOfAsync(bond.SecurityId, StructuredCashFlowScenario.Base, ValuationTestSecurities.AsOf);
         var captured = await service.CaptureProjectionAsync(bond.SecurityId, StructuredCashFlowScenario.Base,
@@ -359,7 +360,7 @@ public sealed partial class QuotedPriceValuationModelTests
 
         var captured = await service.CaptureProjectionAsync(bond.SecurityId, StructuredCashFlowScenario.Base,
             new(asOf, KnownAt: knownAt));
-        captured!.ModelVersion.Should().Be(SecurityMasterCashFlowService.DeclaredFactorContextCalculationVersion);
+        captured!.ModelVersion.Should().Be(SecurityMasterCashFlowService.ReconciledPrincipalContextCalculationVersion);
         var reopened = CashFlows(bond, new FileSecurityCashFlowReceiptStore(files.RootPath));
         var replay = await reopened.ReplayProjectionAsync(captured);
         replay.BlockedReason.Should().Be(captured.Projection.BlockedReason);
@@ -430,6 +431,61 @@ public sealed partial class QuotedPriceValuationModelTests
         var normal = await AssertQuoteAndReport(bond, ValuationTestSecurities.AsOfDate, 1_000_000m);
         var aliased = await AssertQuoteAndReport(bond with { Aliases = [alias] }, ValuationTestSecurities.AsOfDate, 1_000_000m);
         aliased.Input.Should().Be(normal.Input);
+    }
+
+    [Theory]
+    [InlineData(SecurityMasterCashFlowService.ContextCalculationVersion, true)]
+    [InlineData(SecurityMasterCashFlowService.DeclaredFactorContextCalculationVersion, false)]
+    public async Task DeclaredBond_ShadowChecksPrecedenceAgainstTheEvaluatedModel(string model, bool scheduleFirst)
+    {
+        var issue = ValuationTestSecurities.AsOfDate;
+        var bond = PrincipalFactorScenario.WithTerms(ValuationTestSecurities.DatedFactorBond(0.8m, issue),
+            ("factorScheduleEntries", new[] { new StructuredFactorScheduleEntry(issue.AddMonths(-1), 1m) }));
+        var evaluated = (await CashFlows(bond).CaptureProjectionAsync(bond.SecurityId, StructuredCashFlowScenario.Base,
+            new(ValuationTestSecurities.AsOf, KnownAt: KnownAt)))!;
+        // Simulate evaluation by an earlier service. V8 paid on the older 1.0
+        // schedule point. V11 already read the more recent 0.8 opening scalar.
+        var projection = evaluated.Projection;
+        if (scheduleFirst)
+            projection = projection with
+            {
+                Schedule = projection.Schedule.Select(row => row with
+                {
+                    PrincipalAmount = row.PrincipalAmount > 0m ? 1_000_000m : 0m,
+                    InterestAmount = 50_000m,
+                    Factor = row.PrincipalAmount > 0m ? 0m : 1m
+                }).ToArray()
+            };
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        service.GetCashFlowSourceAsync(bond.SecurityId, Arg.Any<CancellationToken>()).Returns(evaluated.Source);
+        service.EvaluateProjectionAsync(Arg.Any<SecurityDetailDto>(), Arg.Any<SecurityCashFlowSourceDto>(),
+            StructuredCashFlowScenario.Base, Arg.Any<BondCalculationContext>(), Arg.Any<CancellationToken>())
+            .Returns(evaluated with { ModelVersion = model, Projection = projection });
+        var report = await new CashFlowEngineShadowComparer(service, Substitute.For<IContractualCashFlowPreviewService>(),
+            new FakeTimeProvider(KnownAt), Timeline(bond)).CompareAsync(bond.SecurityId, issue);
+        if (scheduleFirst)
+        {
+            report.LegacyBlocker.Should().Contain("principal disagree");
+            report.OpeningPrincipal.Should().BeNull();
+        }
+        else
+        {
+            report.LegacyBlocker.Should().BeNull();
+            report.OpeningPrincipal!.OutstandingFace.Should().Be(800_000m);
+        }
+    }
+
+    [Fact]
+    public async Task DeclaredBond_ShadowRoundsTheExactBalanceAfterCompletedPaymentsOnlyOnce()
+    {
+        var bond = PrincipalFactorScenario.WithTerms(PrincipalFactorScenario.DeclaredBond(), ("par", 100m),
+            ("factorScheduleEntries", new[] { new StructuredFactorScheduleEntry(new DateOnly(2026, 1, 1), 0.8055555m) }),
+            ("principalSchedule", new[] { new StructuredPrincipalScheduleEntry(new DateOnly(2026, 3, 1), 5.00003m) }));
+        var asOf = PrincipalFactorScenario.AsOf;
+        var opening = await AssertQuoteAndReport(bond, DateOnly.FromDateTime(asOf.UtcDateTime), 75.55552m);
+        var projection = await CashFlows(bond).GetProjectionAsOfAsync(bond.SecurityId, StructuredCashFlowScenario.Base, asOf);
+        opening.ScheduleOpening.Should().Be(75.5555m);
+        projection!.Schedule.Sum(row => row.PrincipalAmount).Should().Be(opening.ScheduleOpening);
     }
 
     private static async Task<BondOpeningPrincipal> AssertQuoteAndReport(SecurityDetailDto bond, DateOnly date, decimal expected,

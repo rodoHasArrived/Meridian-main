@@ -18,6 +18,8 @@ public sealed partial class SecurityMasterCashFlowService
     public const string PeriodFixingContextCalculationVersion = "bond-cash-flow-context-v10";
     // V11 reconciles a declared bond's dated factors to all principal payments from issue.
     public const string DeclaredFactorContextCalculationVersion = "bond-cash-flow-context-v11";
+    // V12 retains coupon identity, reconciles the actual redemption date and rounds only cash outputs.
+    public const string ReconciledPrincipalContextCalculationVersion = "bond-cash-flow-context-v12";
     public const string ReviewedAccrualContextCalculationVersion = SecurityRecurringAccrualPolicies.FixedBulletReceiptModelVersion;
     public const string PreviousContextCalculationVersion = "bond-cash-flow-context-v4";
     public const string NegativeInterestContextCalculationVersion = "bond-cash-flow-context-v3";
@@ -184,11 +186,11 @@ public sealed partial class SecurityMasterCashFlowService
             ? ReviewedAccrualContextCalculationVersion
             : terms.Legs?.Any(static leg => leg.RateKind == CashFlowLegRateKind.Floating) == true
                 ? PeriodFixingContextCalculationVersion
-                : UsesDeclaredFactorHistory(security, terms) ? DeclaredFactorContextCalculationVersion : ContextCalculationVersion;
+                : UsesReconciledPrincipal(security, terms) ? ReconciledPrincipalContextCalculationVersion : ContextCalculationVersion;
         var projection = refused ?? CalculateCaptured(security, source, scenario, context, terms, curves,
             EvaluateStaleness(source.LastUpdatedUtc, knownAt),
             reviewedAccrualProfiles: modelVersion == ReviewedAccrualContextCalculationVersion,
-            declaredFactorHistory: modelVersion == DeclaredFactorContextCalculationVersion);
+            principalModel: PrincipalModelFor(modelVersion));
         var manifest = BuildInputManifest(security, source, projection, curves.Values, modelVersion, factorObservations);
         projection = projection with { InputManifest = manifest };
         var receipt = new SecurityCashFlowCalculationReceipt(modelVersion, security, source,
@@ -223,9 +225,9 @@ public sealed partial class SecurityMasterCashFlowService
     {
         ct.ThrowIfCancellationRequested();
         StructuredCashFlowProjectionDto Refused(string reason) => receipt.Projection with { Schedule = [], LegSchedules = null, BlockedReason = reason };
-        // V11 pins the same row, rate and fixing rules as V8. Only the principal history changes.
-        var declaredFactorHistory = receipt.ModelVersion == DeclaredFactorContextCalculationVersion;
-        var kernelVersion = declaredFactorHistory ? ContextCalculationVersion : receipt.ModelVersion;
+        // V11 and V12 share V8's row, rate and fixing rules. Never infer a replay policy from live terms.
+        var principalModel = PrincipalModelFor(receipt.ModelVersion);
+        var kernelVersion = principalModel == DeclaredPrincipalModel.Legacy ? receipt.ModelVersion : ContextCalculationVersion;
         var rowVersion = RowVersionForModel(kernelVersion);
         if (rowVersion < 0 || !string.Equals(receipt.ContentSha256, ReceiptHash(receipt), StringComparison.Ordinal))
             return Refused("The retained calculation receipt has an unsupported model or its content digest does not match.");
@@ -276,7 +278,7 @@ public sealed partial class SecurityMasterCashFlowService
             requireStatedConventions: false,
             stripEconomics: receipt.Projection.StripKind is not null,
             currentSchedules: kernelVersion is PeriodFixingContextCalculationVersion or ContextCalculationVersion or FloatingScenarioContextCalculationVersion,
-            declaredFactorHistory: declaredFactorHistory,
+            principalModel: principalModel,
             fixingPolicy: kernelVersion switch
             {
                 PeriodFixingContextCalculationVersion => FixingPolicy.PerPeriod,
@@ -297,13 +299,13 @@ public sealed partial class SecurityMasterCashFlowService
         int rowVersion = SecurityCashFlowScheduleRowCodec.CurrentVersion, bool factorAwareEconomics = true,
         bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true, bool requireStatedConventions = true,
         bool stripEconomics = true, bool currentSchedules = true, FixingPolicy fixingPolicy = FixingPolicy.PerPeriod,
-        bool declaredFactorHistory = false)
+        DeclaredPrincipalModel principalModel = DeclaredPrincipalModel.Legacy)
     {
         var projection = BuildCalculatedProjectionCore(security, source.SourceKind, scenario, freshness,
             source.LastUpdatedUtc, context.AsOf, _calendars, curves, terms, unifiedEconomics, rejectNegativeInterest,
             factorAwareEconomics, reviewedAccrualProfiles, refuseMixedCurrencyLegs,
             requireStatedConventions: requireStatedConventions, stripEconomics: stripEconomics, currentSchedules: currentSchedules, fixingPolicy: fixingPolicy,
-            declaredFactorHistory: declaredFactorHistory);
+            principalModel: principalModel);
         projection = SecurityCashFlowScheduleRowCodec.ForVersion(projection, rowVersion);
         return UsesNormalizedBasis(terms) ? projection with
         {
@@ -311,6 +313,13 @@ public sealed partial class SecurityMasterCashFlowService
             BlockedReason = projection.BlockedReason ?? "Schedule is normalized per 100 units; retained principal or leg notional is required before ledger posting."
         } : projection;
     }
+
+    private static DeclaredPrincipalModel PrincipalModelFor(string modelVersion) => modelVersion switch
+    {
+        DeclaredFactorContextCalculationVersion => DeclaredPrincipalModel.FromIssueV11,
+        ReconciledPrincipalContextCalculationVersion => DeclaredPrincipalModel.Reconciled,
+        _ => DeclaredPrincipalModel.Legacy
+    };
 
     private static int RowVersionForModel(string modelVersion) => modelVersion switch
     {

@@ -166,21 +166,6 @@ public sealed class SecurityPrincipalFactorConsistencyTests
         result.Schedule.Single(row => row.PeriodDate == KnownNovember1).PrincipalAmount.Should().Be(61_000m);
     }
 
-    private static async Task<ISecurityTermsValidTimeReader> TimelineAsync(params SecurityDetailDto[] versions)
-    {
-        var reader = Substitute.For<ISecurityTermsValidTimeReader>();
-        var periods = new List<SecurityTermsValidTimeSegment>();
-        for (var index = 0; index < versions.Length; index++)
-        {
-            var version = CashFlowEngineShadowComparerTests.Timeline(versions[index]);
-            var period = (await version.GetTimelineAsync(BondId)).Single();
-            periods.Add(period with { ValidTo = versions.ElementAtOrDefault(index + 1)?.EffectiveFrom });
-        }
-        reader.GetTimelineAsync(BondId, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-            .Returns(periods);
-        return reader;
-    }
-
     [Fact]
     public async Task PublishedFactor_CannotConvertAFixedBulletDepositToAFactoredInstrument()
     {

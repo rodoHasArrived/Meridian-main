@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,7 +18,8 @@ internal static class PrincipalFactorScenario
 
     internal static SecurityMasterCashFlowService Service(ISecurityFactorObservationStore? observations, ISecurityCashFlowReceiptStore? receipts = null,
         TimeProvider? clock = null, ISecurityTermsValidTimeReader? timeline = null, DateTimeOffset? updated = null,
-        SecurityDetailDto? pool = null, StructuredCashFlowSourceKind kind = StructuredCashFlowSourceKind.CalculatedBullet)
+        SecurityDetailDto? pool = null, StructuredCashFlowSourceKind kind = StructuredCashFlowSourceKind.CalculatedBullet,
+        IBusinessDayCalendarSource? calendars = null)
     {
         pool ??= Bond();
         var sources = Substitute.For<ISecurityMasterCashFlowStore>();
@@ -28,7 +30,7 @@ internal static class PrincipalFactorScenario
         var query = Substitute.For<ISecurityMasterQueryService>();
         query.GetRecordedByIdAsOfAsync(pool.SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(pool);
         query.GetByIdAsync(pool.SecurityId, Arg.Any<CancellationToken>()).Returns(pool);
-        return new SecurityMasterCashFlowService(null, sources, [], query, NullLogger<SecurityMasterCashFlowService>.Instance,
+        return new SecurityMasterCashFlowService(calendars, sources, [], query, NullLogger<SecurityMasterCashFlowService>.Instance,
             receiptStore: receipts, clock: clock, validTime: timeline, factorObservations: observations);
     }
 
@@ -60,6 +62,57 @@ internal static class PrincipalFactorScenario
             JsonSerializer.SerializeToElement(new { displayName = "Pool 2026-A", currency = "USD" }), terms,
             [new SecurityIdentifierDto(SecurityIdentifierKind.Cusip, "123456783", true, new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero))], [],
             1, new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero), null);
+    }
+
+    internal static SecurityDetailDto DeclaredBond(int? principal = null)
+    {
+        var terms = JsonSerializer.SerializeToElement(new
+        {
+            termsFormat = SecurityTermsFormats.Flat,
+            assetClassTermsVersion = 2,
+            issueDate = "2026-01-01",
+            maturity = "2027-01-01",
+            par = 1_000_000m,
+            couponType = "Fixed",
+            couponRate = 6m,
+            paymentFrequency = "Monthly",
+            dayCount = "30/360",
+            scheduleConventions = new { accrualAdjusted = false, couponRateUnit = "Percent" },
+            factorScheduleEntries = Bond().AssetSpecificTerms.GetProperty("factorScheduleEntries")
+        }).Deserialize<Dictionary<string, JsonElement>>()!;
+        if (principal is { } payment)
+            terms["principalSchedule"] = JsonSerializer.SerializeToElement(payment == 0
+                ? Array.Empty<StructuredPrincipalScheduleEntry>()
+                : [new(October.AddMonths(-1), 50_000m), new(October, payment)]);
+        return Bond() with { AssetClass = "Bond", AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+    }
+
+    internal static SecurityDetailDto WithTerms(SecurityDetailDto security, params (string Name, object? Value)[] changes)
+    {
+        var terms = security.AssetSpecificTerms.Deserialize<Dictionary<string, JsonElement>>()!;
+        foreach (var (name, value) in changes)
+        {
+            if (value is null)
+                terms.Remove(name);
+            else
+                terms[name] = JsonSerializer.SerializeToElement(value);
+        }
+        return security with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+    }
+
+    internal static async Task<ISecurityTermsValidTimeReader> TimelineAsync(params SecurityDetailDto[] versions)
+    {
+        var reader = Substitute.For<ISecurityTermsValidTimeReader>();
+        var periods = new List<SecurityTermsValidTimeSegment>();
+        for (var index = 0; index < versions.Length; index++)
+        {
+            var version = CashFlowEngineShadowComparerTests.Timeline(versions[index]);
+            var period = (await version.GetTimelineAsync(BondId)).Single();
+            periods.Add(period with { ValidTo = versions.ElementAtOrDefault(index + 1)?.EffectiveFrom });
+        }
+        reader.GetTimelineAsync(BondId, Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(periods);
+        return reader;
     }
 
     // October's factor observed at 0.874 on October 28, restated to 0.861 on November 3.

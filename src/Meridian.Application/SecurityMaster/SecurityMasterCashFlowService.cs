@@ -354,7 +354,8 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         terms = StructuredCashFlowTermsFactorObservations.Apply(terms, input.FactorObservations);
         return BuildCalculatedProjectionCore(input.Security, input.SourceKind, input.Scenario, input.Staleness,
             input.SourceLastUpdatedUtc, input.AsOf, input.Calendars, input.ForwardCurves, terms,
-            retainLegIntervals: input.RetainLegIntervals, declaredFactorHistory: UsesDeclaredFactorHistory(input.Security, terms));
+            retainLegIntervals: input.RetainLegIntervals, principalModel: UsesReconciledPrincipal(input.Security, terms)
+                ? DeclaredPrincipalModel.Reconciled : DeclaredPrincipalModel.Legacy);
     }
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
@@ -369,7 +370,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
         bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true, FixingPolicy fixingPolicy = FixingPolicy.PerPeriod,
-        bool declaredFactorHistory = false)
+        DeclaredPrincipalModel principalModel = DeclaredPrincipalModel.Legacy)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -509,7 +510,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc, asOf, asOfDate, terms,
                 declared, principalBasis, contractualPrincipal.Length > 0,
                 hasAssertedPrincipalSchedule && inWindowContractual.Length == 0, unifiedEconomics, rejectNegativeInterest,
-                declaredFactorHistory);
+                principalModel);
         }
 
         var outstanding = SecurityPrincipalBalance.OpeningOutstanding(security, terms, asOfDate);
