@@ -384,6 +384,22 @@ classDiagram
         +bool? ParticipatesInCommonDividends
         +DateOnly? RedemptionDate
     }
+    class Meridian_Contracts_SecurityMaster_PriceSelectionEvidenceDto["PriceSelectionEvidenceDto"] {
+        +int ComparableCount
+        +string Confidence
+        +string Decision
+        +decimal? MedianPrice
+        +int PolicyVersion
+        +IReadOnlyList~PriceSourceEvidenceDto~ Sources
+        +decimal TolerancePercent
+    }
+    class Meridian_Contracts_SecurityMaster_PriceSourceEvidenceDto["PriceSourceEvidenceDto"] {
+        +decimal? DeviationPercent
+        +bool IsOutlier
+        +SecurityRawPriceDto? Observation
+        +string Reason
+        +string SourceId
+    }
     class Meridian_Contracts_SecurityMaster_PricingHierarchyEntryDto["PricingHierarchyEntryDto"] {
         +int MaxDaysStale
         +int Priority
@@ -477,6 +493,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_OtcNettingSetViewDto --> Meridian_Contracts_SecurityMaster_OtcNettingSetDto
     Meridian_Contracts_SecurityMaster_OtcNovationData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcRateResetData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
+    Meridian_Contracts_SecurityMaster_PriceSelectionEvidenceDto --> Meridian_Contracts_SecurityMaster_PriceSourceEvidenceDto
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeRoles
     Meridian_Contracts_SecurityMaster_ProviderAssetClassCode --> Meridian_Contracts_SecurityMaster_ProviderAssetClassCodeTraits
 ```
