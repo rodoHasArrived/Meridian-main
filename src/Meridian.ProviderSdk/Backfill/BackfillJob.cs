@@ -313,6 +313,14 @@ public sealed record BackfillJobOptions
     /// source can serve fails instead of using an incompatible source.
     /// </summary>
     public HistoricalSourcePolicy? SourcePolicy { get; init; }
+
+    /// <summary>Archive gap analysis has no instance revision evidence.</summary>
+    public void ValidateArchiveReuse()
+    {
+        if ((SkipExistingData || FillGapsOnly) && SourcePolicy?.HasRevisionPins() == true)
+            throw new InvalidOperationException(
+                "Revision pins require a full backfill. Disable SkipExistingData and FillGapsOnly because archive gaps cannot verify source revisions.");
+    }
 }
 
 /// <summary>

@@ -1507,3 +1507,6 @@ b6ee934bff05ebb1fd2bc130265e3bb2160ffcf8:tests/Meridian.Tests/Infrastructure/Pro
 # Acquisition register (PR #4485): the generic-api-key rule matched an SPDX license
 # identifier in the licensing column after the word "credential"; it is not a secret.
 68c3d46f5b2b18e89ce7392120fac5f0b1a02eb1:docs/engineering/open-source-acquisition-2026-12-20/acquisition-register.csv:generic-api-key:48
+# PR #5134. The synthetic v8 receipt records the public BondContractualEconomics.ModelVersion
+# ("bond-contractual-economics-v1") as the key for the ContractualEconomics input.
+62b80a36d95a08cffbeee389e5fa9c549299d87c:tests/fixtures/security-master/factor-receipts/declared-bond-v8.json:generic-api-key:1

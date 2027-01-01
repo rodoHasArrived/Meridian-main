@@ -30,6 +30,32 @@ namespace Meridian.Tests.Application.Backfill;
 public sealed class HistoricalBackfillCoverageResumeTests : IDisposable
 {
     [Fact]
+    public async Task LegacyMarketContainingPinText_CannotCompleteRevisionPinnedResume()
+    {
+        var day = new DateOnly(2024, 3, 4);
+        var store = new BackfillStatusStore(_dataRoot);
+        var provider = new WeekdayBarProvider("alpha");
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store);
+        var pin = "alpha@sha256:" + new string('a', 64);
+        var legacy = new Meridian.ProviderSdk.HistoricalSourcePolicy { Market = "US;pinned=" + pin };
+        var qualified = legacy with { Market = "US", PinnedSources = [pin] };
+        legacy.Describe().Should().Be(qualified.Describe());
+        var request = new AppBackfillRequest(provider.Name, ["SPY"], day, day, ResumeFromCheckpoint: true)
+        { SourcePolicy = legacy };
+        var feed = service.ResolveCheckpointFeed(request);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, provider.Name, feed,
+            [new BackfillCoverageUpdate("SPY", [new(day, day, 1)], [provider.Name])]);
+        var resume = request with { SourcePolicy = qualified };
+        service.ResolveCheckpointFeed(resume).Should().NotBe(feed);
+        var options = new StorageOptions { RootPath = _dataRoot };
+        await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 1000, enablePeriodicFlush: false);
+        var result = await service.RunAsync(resume, pipeline);
+        result.Success.Should().BeFalse("the native provider cannot attest this revision");
+        provider.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Repair_receipt_pins_quality_flags_before_row_stamp_and_detects_metadata_tampering()
     {
         var from = new DateOnly(2024, 3, 4);

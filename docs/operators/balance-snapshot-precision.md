@@ -12,15 +12,43 @@ During capture only, an observation with any amount finer than ten places goes t
 
 ## Backfill and compare
 
-Run `database/operations/check_balance_snapshot_amounts.sql` through psql with `-X -v schema=fund_accounts` as the maintenance owner. Inventory missing IDs against the rollout timestamp and retained sources before classifying them as six-place history. The parity query scans the tables under ACCESS SHARE. It prints counts without financial values.
+Rehearse on a disposable restore first. Configure a verified maintenance service outside the repository, with a direct connection to the intended primary and a distinct login with full visibility. Keep credentials in the secret manager. Supply the database, login and schema from the approved change record independently of the service configuration. Set `EXPECTED_STAGE` to `023` for an expansion-only deployment and `024` once migration 024 has run, including later releases. Check migration receipts and checksums with the runner first. The batch and strict check require the expected filenames and compatible schema objects. Keep `verify_balance_snapshot_stage.sql` beside both files and use `-f` so psql resolves that include. Use a fresh psql session for each command. These examples use Bash.
 
-Use a fresh autocommit transaction per batch. Start at NULL and supply the returned `through_id` as the next UUID. Stop at zero examined rows. Persist the cursor only after commit. A retry of the same batch is safe. Each call examines at most the requested number (1 through 5,000), holds row locks only through commit and skips existing projections. It never updates the parent. Sweep again after old writers have drained to catch UUIDs that committed behind the cursor.
-
-```sql
-select * from fund_accounts.backfill_balance_snapshot_amounts(null, 500);
+```bash
+set -euo pipefail
+target=(-XqAt -v ON_ERROR_STOP=1 -v schema=fund_accounts
+        -v stage="${EXPECTED_STAGE:?}" -v database="${EXPECTED_DATABASE:?}" -v operator="${EXPECTED_LOGIN:?}")
+export PGSERVICE="${MAINTENANCE_SERVICE:?}"
+check=database/operations/check_balance_snapshot_amounts.sql
+sweep=database/operations/advance_balance_snapshot_backfill.sql
+psql "${target[@]}" -f "$check"
+psql "${target[@]}" -v batch_size=500 -f "$sweep"
 ```
 
-`Legacy6` means the original six-place value, including any historical rounding. Repeat the parity check. Require zero missing rows, zero precision exceptions, zero mismatched mirrors and zero mismatched backfills. Stop on an exception or a discrepancy and keep reading the parent. Do not edit an observation to make the check pass.
+The first command reports seven counts under ACCESS SHARE. It scans all three tables, so budget a separate statement timeout and read window for the inventory. The second previews one UUID window without writing. Each batch takes ACCESS SHARE on the parent before checking the flag. Inserts require ROW EXCLUSIVE on the projection and FK checks take key-share locks on parent rows through commit. Lock acquisition fails immediately on a conflicting parent DDL lock. Other lock waits are capped at two seconds and individual batch statements at 30 seconds. Run one worker. Stop on sustained replica lag, WAL or disk pressure, unexpected row counts, a wrong identity or any failed command.
+
+Inventory missing IDs against the rollout timestamp and retained sources before classifying them as six-place history. If an exact parent lacks its `Observed` row, recover that evidence from a verified backup. Never infer the source from the mirror. Stop on any precision exception and seek an accounting decision. Obtain owner approval for the write window and batch size before adding `apply=1`.
+
+```bash
+# Leave AFTER_ID empty on the first pass. Use only a previously confirmed cursor on resume.
+after_id=${AFTER_ID:-}
+while true; do
+    result=$(psql "${target[@]}" -v batch_size=500 -v after_id="$after_id" -v apply=1 -f "$sweep")
+    IFS='|' read -r applied examined eligible copied exceptions through_id <<<"$result"
+    [[ $applied == t && $eligible == "$copied" && $exceptions == 0 ]] || exit 1
+    [[ $examined != 0 ]] || break
+    [[ -n $through_id && $through_id != "$after_id" ]] || exit 1
+    printf 'Committed %s of %s examined through %s\n' "$copied" "$examined" "$through_id"
+    after_id=$through_id
+done
+psql "${target[@]}" -v require_ready=1 -f "$check"
+```
+
+Choose a batch size from 1 through 5,000. Each invocation examines at most that many rows. The result identifies write mode, rows examined, eligible, copied, exceptional and the last examined UUID. An empty window ends the pass. In write mode the result arrives only after commit. Record confirmed cursors in a protected operator log. Retry a failed or ambiguous batch from the previous confirmed UUID. Existing projections and exceptions are skipped. `Legacy6` preserves the stored six-place value, including historical rounding. Neither the parent nor the exact flag changes.
+
+Drain old writers and repeat from an empty cursor to catch commits behind the prior window. Require a successful `require_ready=1` check after the final sweep and again after switching. This gate fails on stage disagreement, orphaned evidence, unknown provenance, missing rows, precision exceptions, mismatched mirrors, mismatched historical copies and exact flags without an `Observed` projection. A zero exit status describes one consistent snapshot. Hold the writer drain across the decision. Stop on failure, retain the previous read path and investigate the source. Never edit an observation to force parity.
+
+Run `bash database/tests/balance_snapshot_sweep.sh 16` and repeat with `17` to check preview, identity guards, cursor replay, late commits, damaged restores and the strict gate on isolated synthetic data.
 
 ## Switch to exact reads and writes
 

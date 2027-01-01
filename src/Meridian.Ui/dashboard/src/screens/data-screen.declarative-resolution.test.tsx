@@ -105,6 +105,7 @@ describe("DeclarativeSourceResolutionRegion", () => {
       provider: "eod-a", sourcePolicy: { use: "research", pinnedSources: [`eod-a@${revision}`], completeness: "attested" }
     });
     await user.click(await screen.findByText(/Provider provenance · Partial/));
+    expect(screen.getByText(/run “Resolve sources” again/)).toBeVisible();
     expect(screen.getByText(/2 admitted · 1 refused/)).toBeVisible();
     expect(screen.getByText("2 of 5 observed")).toBeVisible();
     expect(screen.getByText(/missing-field · 2026-01-07/)).toBeVisible();

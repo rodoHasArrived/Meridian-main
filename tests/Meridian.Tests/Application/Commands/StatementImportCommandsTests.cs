@@ -392,6 +392,24 @@ public sealed class StatementImportCommandsTests
         }
     }
 
+    [Theory]
+    [InlineData("--statement-import")]
+    [InlineData("--statement-orchestrate")]
+    [InlineData("--statement-reconcile")]
+    [InlineData("--statement-date")]
+    [InlineData("--statement-external-account-id")]
+    public async Task CashComparisonRejectsMixedOperationsOrMissingScope(string option)
+    {
+        var service = new StubStatementImportCommitService();
+        var command = new StatementImportCommands(service, Logger.None);
+        var dispatcher = new CommandDispatcher(command);
+        var result = await dispatcher.TryDispatchAsync(
+            ["--statement-compare-cash", "--statement-validate", "--statement-source-path", "unused.bai", option]);
+        result.Handled.Should().BeTrue();
+        result.Result.Error.Should().Be(ErrorCode.ValidationFailed);
+        service.Requests.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task CamtValidationListsSourceBoundChoicesAndValidatesOnlySelectedStatement()
     {
@@ -405,7 +423,8 @@ public sealed class StatementImportCommandsTests
                   <Stmt><Id>May</Id><Acct><Id><Othr><Id>bank-a</Id></Othr></Id><Ccy>USD</Ccy></Acct>
                     <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">125.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-05-31</Dt></Dt></Bal></Stmt>
                   <Stmt><Id>June</Id><Acct><Id><Othr><Id>bank-a</Id></Othr></Id><Ccy>USD</Ccy></Acct>
-                    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">222.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal></Stmt>
+                    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">222.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal>
+                    <Bal><Tp><CdOrPrtry><Cd>CLAV</Cd></CdOrPrtry></Tp><Amt>12.34</Amt><CdtDbtInd>DBIT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal></Stmt>
                 </BkToCstmrStmt></Document>
                 """);
             var services = new ServiceCollection();
@@ -426,6 +445,23 @@ public sealed class StatementImportCommandsTests
             writer.GetStringBuilder().Clear();
             (await command.ExecuteAsync([.. args, "--statement-selector", choices[1].Selector])).Success.Should().BeTrue();
             writer.ToString().Should().Contain("valid=True; rows=1");
+            writer.ToString().Should().NotContain("booked=");
+            writer.GetStringBuilder().Clear();
+            var dispatcher = new CommandDispatcher(command);
+            var comparison = await dispatcher.TryDispatchAsync(["--statement-validate", "--statement-compare-cash",
+                "--statement-source-path", path, "--statement-selector", choices[1].Selector]);
+            comparison.Result.Success.Should().BeTrue();
+            writer.ToString().Should().Contain("valid=True; rows=1")
+                .And.Contain("cash-comparison=comparable; connector=camt053; source-sha256=")
+                .And.Contain($"statement-selector={choices[1].Selector}")
+                .And.Contain("statement-close=2026-06-30; currency=USD")
+                .And.Contain("booked=222.00; available=-12.34; booked-minus-available=234.34")
+                .And.NotContain("bank-a");
+            writer.GetStringBuilder().Clear();
+            var may = await dispatcher.TryDispatchAsync([.. args, "--statement-compare-cash", "--statement-selector", choices[0].Selector]);
+            may.Result.Success.Should().BeFalse();
+            writer.ToString().Should().Contain("cash-comparison=available-not-reported")
+                .And.Contain("booked=125.00; available=unknown; booked-minus-available=unknown");
         }
         finally
         {

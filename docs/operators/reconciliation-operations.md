@@ -541,6 +541,37 @@ Archive them at the source after review to limit subsequent reads. Retained file
 and receipts live under the workstation data directory in `statement-inbox`. Apply the
 same restricted access, backup and retention rules as for uploaded statements.
 
+### Compare a bank's booked and available cash at close
+
+Run this locally before importing a file. Console output includes financial amounts. Keep it
+private. Supply the expected external account ID when you need validation against a known account.
+
+```sh
+Meridian --statement-validate --statement-compare-cash --statement-source-path ./bank.bai
+```
+
+For a multi-period camt.053 file, follow the selection procedure below and add
+`--statement-selector` with the returned value. The source SHA-256 and selector identify the
+delivery and statement. Save the original securely to repeat the check. No run, account link,
+journal or cash movement is created. Only use local source path, broker label, connector ID,
+external account ID and selector options with this check. The dates come from the file.
+
+- A successful comparison shows the statement date, currency, booked and available amounts
+  and **booked minus available**. For example, a booked 100.00 and available 75.25 produce
+  24.75. A negative difference is possible. Ask the bank what explains it before attributing
+  it to restrictions, float, credit or fees. Neither figure establishes current spending authority.
+- The source must pass normal validation. BAI2 compares ledger status 015 with available
+  status 045 in one account section, using the currency's minor units. Split continuations
+  are unsupported. ISO 20022 camt.053 compares one unqualified ClosingBooked (CLBD) with
+  one ClosingAvailable (CLAV) on the same calendar date in the same currency. The comparison
+  requires plain signed-direction codes, date-only balances and at most 28 amount digits.
+  Timestamp cutoffs, credit-line qualifiers and conflicting metadata need manual review.
+- A valid import can still lack a comparable pair. The check returns a failure exit code with
+  a reason, showing a missing figure as `unknown` where one side is usable. Read `valid`
+  as file validation only. An available-only camt.053 file with no canonical entries still
+  fails file validation. Request a complete statement or correct the selection and rerun.
+  Plain validation and import keep their existing row counts and balance selection.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements

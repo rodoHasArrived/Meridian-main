@@ -137,9 +137,16 @@ public sealed class CashFlowEngineShadowComparer
                 if (legacyBlocker is null)
                 {
                     var openingFace = BondPrincipalEvidence.Describe(calculation.Security, terms, valuationDate, calculation.FactorObservations);
-                    // Declared schedules retain the earlier model's schedule-first precedence.
-                    // Never advertise a tie when that walk used a different opening balance.
+                    if (calculation.ModelVersion == SecurityMasterCashFlowService.ReconciledPrincipalContextCalculationVersion)
+                    {
+                        // V12 rounds the exact balance after applying completed installments.
+                        openingFace = openingFace with { ScheduleOpening = decimal.Round(openingFace.OutstandingFace, 4, MidpointRounding.AwayFromZero) };
+                    }
+                    // Only legacy declared schedules preferred an older scheduled point to
+                    // a newer dated scalar. From V11 the walk uses the quote's precedence.
                     if (legacy.ScheduleEvidence is not null
+                        && calculation.ModelVersion is not (SecurityMasterCashFlowService.DeclaredFactorContextCalculationVersion
+                            or SecurityMasterCashFlowService.ReconciledPrincipalContextCalculationVersion)
                         && SecurityPrincipalBalance.OpeningOutstanding(calculation.Security, terms, valuationDate) != openingFace.ScheduleOpening)
                         legacyBlocker = "The declared schedule and effective dated principal disagree at the opening.";
                     else
