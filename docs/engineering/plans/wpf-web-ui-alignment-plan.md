@@ -266,7 +266,7 @@ are under `src/Meridian.Wpf/`. Assessment date: 2026-07-06; bond, cash-flow and 
 
 | Web screen (logical) | Closest WPF equivalent | Parity |
 | --- | --- | --- |
-| accounting-screen | `Views/AccountingWorkspaceShellPage.xaml` + `Views/AccountingClosePage.xaml` + `Views/FundLedgerPage.xaml` | Full |
+| accounting-screen | `Views/AccountingWorkspaceShellPage.xaml` + `Views/AccountingClosePage.xaml` + `Views/FundLedgerPage.xaml` | **Partial** (2027-01-01). WPF shows close readiness and posted journals. The amount proof drawer shows the snapshot version and digest for a retained comparison. [Inspecting journals at lock](../../operators/monthly-close.md#inspect-a-locked-month) and bookmarking a specific lock are browser-only. If desktop work resumes, use `UiApiRoutes.LedgerMonthCloseEvidence` and `LedgerMonthCloseEvidenceDto` with the same session, book and version checks. |
 | data-screen | `Features/Data/Shell/DataWorkspaceShellPage.xaml` + `Views/DataBrowserPage.xaml` + `Views/SecurityMasterPage.xaml` | **Partial** (corrected from Full 2026-12-24) — `DataBrowserPage` showed 240 generated rows. It now lists the host's stored files through `POST /api/workstation/data/query`, the browser's own route. Writing queries, saved queries, recipes and retained-result export remain browser-only |
 | data-operations-assurance-workstreams | shared contracts/endpoints only | **Gap** — browser Ingestion Operations Center and Storage & Data Assurance shipped first |
 | trading-screen | `Features/Trading/Shell/TradingWorkspaceShellPage.xaml` + `Views/PositionBlotterPage.xaml` + `Views/OrderBookPage.xaml` | Full |
