@@ -10,8 +10,6 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Core.Config;
 using Meridian.Core.Pipeline;
 using Meridian.Execution.Sdk;
-using Meridian.Infrastructure.Adapters.Core;
-using Read = Meridian.ProviderSdk.ProviderCapabilityKind;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
@@ -44,8 +42,6 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
-[BrokerageAccountReads(Read.ExecutionHistory, Read.CashTransactions, Read.ReconciliationFeed,
-    Read.MarginAndFinancing, Read.MarginRequirements)]
 public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokerageSyncEnvironment, IBrokerageAccountCatalog, IBrokerageReadinessSource, IBrokerageActivitySync, INotionalOrderSizingGateway, IFaceValueOrderSizingGateway, IExplicitOrderCancellationGateway, IExplicitOrderModificationGateway, IGuardedOrderModificationGateway, IBrokerageConnectionState, IBrokerageAccountIdentity, IBrokerageOrderRecoveryGateway, IBrokerageOrderAmendmentRecoveryGateway
 {
     /// <inheritdoc />
