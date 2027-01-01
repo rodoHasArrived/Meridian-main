@@ -162,11 +162,13 @@ public sealed class DiscountedCashFlowValuationModelTests
     [Fact]
     public async Task ADatedFactorScheduleThatDisagreesWithTheScalar_PricesOnTheFactorTheProjectionApplied()
     {
-        // The schedule says 0.5 on 2025-12-01 (0.4 only from 2026-06-01); the undated scalar says
-        // 0.8. The walk applies 0.5, projecting two coupons of 25,000 and 500,000 of principal, so
-        // on a unit curve the PV of 550,000 is 110 per 100 of the 500,000 outstanding (not 68.75
-        // per 100 of the scalar's 800,000), and 500,000 par is worth 500,000 x 0.5 x 110 / 100.
+        // Keep the two historical points and the competing 0.8 scalar. The 0.5 opening
+        // balance stays outstanding through maturity. The June change is tested separately.
         var bond = ValuationTestSecurities.FactorScheduledBond();
+        var terms = bond.AssetSpecificTerms.Deserialize<Dictionary<string, JsonElement>>()!;
+        terms["factorScheduleEntries"] = JsonSerializer.SerializeToElement(terms["factorScheduleEntries"]
+            .EnumerateArray().Where(point => point.GetProperty("asOfDate").Deserialize<DateOnly>() <= AsOfDate).ToArray());
+        bond = bond with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
         var definition = ValuationTestSecurities.DiscountDefinition();
         var version = ValuationTestSecurities.Version(definition, AsOfDate, ValuationTestSecurities.UnitDiscountPoints);
         var model = Build(bond, Curves(definition, version));
@@ -178,6 +180,41 @@ public sealed class DiscountedCashFlowValuationModelTests
         result.PriceUnit.Should().Be(SecurityPriceUnit.PercentOfPar);
         result.Price.Should().Be(110m, "550,000 per 500,000 of outstanding face");
         result.MarketValue.Should().Be(275_000.00m, "500,000 par x 0.5 x 110 / 100");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeclaredFutureFactorChangeRequiresTheDatedPrincipalForDiscounting(bool hasPayment)
+    {
+        var bond = ValuationTestSecurities.FactorScheduledBond();
+        if (hasPayment)
+        {
+            var terms = bond.AssetSpecificTerms.Deserialize<Dictionary<string, JsonElement>>()!;
+            terms["principalSchedule"] = JsonSerializer.SerializeToElement(new[]
+            {
+                new StructuredPrincipalScheduleEntry(new DateOnly(2026, 6, 1), 100_000m)
+            });
+            bond = bond with { AssetSpecificTerms = JsonSerializer.SerializeToElement(terms) };
+        }
+
+        var definition = ValuationTestSecurities.DiscountDefinition();
+        var version = ValuationTestSecurities.Version(definition, AsOfDate, ValuationTestSecurities.UnitDiscountPoints);
+        var model = Build(bond, Curves(definition, version));
+        var result = await model.ValueAsync(new(bond.SecurityId, AsOf, Quantity: 500_000m), bond, CancellationToken.None);
+
+        if (!hasPayment)
+        {
+            Blocked(result, "ProjectionBlocked").Reason.Should().Contain("matching contractual principal payments");
+            return;
+        }
+
+        result.IsBlocked.Should().BeFalse(string.Join("; ", result.Blockers.Select(static b => b.Reason)));
+        result.PresentValue.Should().Be(542_083.33m,
+            "500,000 principal plus 5% on 500,000 for five months and 400,000 for nineteen months");
+        result.PriceUnit.Should().Be(SecurityPriceUnit.PercentOfPar);
+        result.Price.Should().Be(108.416666m, "the denominator is 500,000 of opening face");
+        result.MarketValue.Should().Be(271_041.665m, "the holding owns half the original par");
     }
 
     [Theory]

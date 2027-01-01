@@ -507,6 +507,54 @@ See [operator repairs and evidence](../operators/security-master-repairs-and-evi
 
 ## Pool factor review and recovery
 
+### Which balance a calculation uses
+
+For a live calculated schedule, `GetProjectionAsOfAsync` uses the economic date to select
+payments and curves. It selects published factors known at the start of the request, even
+when the economic date is earlier. Use `BondCalculationContext.KnownAt` for an explicit
+information cutoff and a retained receipt for exact replay. A live read creates no receipt.
+
+For a supported bond or pool, the latest eligible publication for each effective date replaces
+the contractual schedule entry for that date **in the calculation only**. All term periods
+use the same publications. A payment reduces the face **after** interest through its date.
+If two term versions disagree about principal within a coupon already selected from the
+earlier version, reconcile the conflicting history before projecting. Fixed-bullet deposits
+and leg-based schedules cannot apply pool observations. External schedules keep their own
+source authority. Recording a factor leaves the cash-flow source's freshness unchanged.
+
+A fixed bond with both declared schedule conventions and dated factors uses
+`bond-cash-flow-context-v11` for new calculations. This model checks principal from issue
+before filtering payments by the economic date. A dated scalar factor at or before issue
+sets the opening balance if it is newer than the last applicable schedule point, as it does
+for a par quote. Each later change in balance needs supporting dated principal.
+A payment due on the calculation date remains in the schedule once, even
+when the reported factor already reflects it. An unexplained change, excess payment,
+conflicting dated scalar, or payment alongside an opening factor on the issue date
+blocks the calculation. Resolve the evidence before using the schedule.
+
+Earlier receipts retain their original model, including a v8 bullet that could show a
+factor change without reflecting that change in principal. Use replay to reproduce the
+original result and a new capture to assess the correction. Upgrade replay readers before
+sharing v11 receipts with them. Older readers refuse an unsupported model version.
+
+For example, a USD 1,000,000 pool pays 6% monthly on 30/360 and matures on 1 January 2027.
+Its factor fell from 1 to 0.950 on 1 September. The trustee published the 1 October factor on
+28 October and corrected it on 3 November. Both calculations include the same September
+principal of 50,000 and the same October interest of 4,750.
+
+| Information available in 2026 | October factor | October principal | Each November–January coupon | Maturity principal |
+| --- | ---: | ---: | ---: | ---: |
+| 1 November | 0.874 | 76,000 | 4,370 | 874,000 |
+| 5 November | 0.861 | 89,000 | 4,305 | 861,000 |
+
+Both schedules repay 1,000,000. The correction moves 13,000 forward and reduces remaining
+interest by 195. Check settled payments and each book's lots before acting. An October
+accounting preview with only September's factor evidence reports `FACTOR_STALE`. A lot
+still carrying 0.874 blocks accrual against 0.861. Reconcile the difference with accounting
+before drafting a correction. Reapplying the entire 89,000 to an already paid lot is unsafe.
+
+### Recording and recovering observations
+
 Use the deployment-global Security Master API under `/api/security-master/{securityId}`.
 Read operations require ViewSecurityMaster or ModifySecurityMaster. Recording and recovery
 require ModifySecurityMaster. A review case never authorizes or posts an accounting correction.

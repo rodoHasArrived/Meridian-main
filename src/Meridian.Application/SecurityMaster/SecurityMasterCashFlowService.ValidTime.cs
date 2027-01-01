@@ -69,12 +69,27 @@ public sealed partial class SecurityMasterCashFlowService
         // A subsequent version projects its own opening balance. A missing prior
         // repayment in that version can silently re-issue principal already selected
         // from an older version, even if all the interest periods line up.
-        for (var i = 1; i < projections.Count; i++)
+        var selectedRows = new List<StructuredCashFlowScheduleEntry>();
+        DateOnly? earnedThrough = null;
+        StructuredCashFlowTerms? previous = null;
+        foreach (var (period, projection) in projections)
         {
-            if (projections[i - 1].Projection.TermsUsed is { } previous
-                && projections[i].Projection.TermsUsed is { } next
-                && !HasCompatiblePrincipalHistory(previous, next, projections[i].Period.ValidFrom))
-                return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: principal or notional history differs at the term boundary. Reconcile prior repayments and factors first.");
+            if (previous is not null && projection.TermsUsed is { } next
+                && !HasCompatiblePrincipalHistory(previous, next, period.ValidFrom, earnedThrough))
+                return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: principal or notional history differs at the term boundary on {period.ValidFrom:yyyy-MM-dd}. Reconcile prior repayments and factors first.");
+
+            previous = projection.TermsUsed;
+            foreach (var row in projection.Schedule)
+            {
+                if (!Covers(projections, period, RowKey(row)))
+                    continue;
+                selectedRows.Add(row);
+                // One coupon can span several revisions. Only a selected coupon extends
+                // the principal history that later versions must preserve.
+                if (row.InterestSegments is { Count: > 0 } && row.InterestAccrualEnd is { } end
+                    && (earnedThrough is null || end > earnedThrough))
+                    earnedThrough = end;
+            }
         }
 
         // A composed leg exposes one direction, rate kind and rate source for its entire schedule.
@@ -91,10 +106,7 @@ public sealed partial class SecurityMasterCashFlowService
         if (governing.Projection is null)
             governing = projections[0];
 
-        var schedule = projections
-            .SelectMany(item => item.Projection.Schedule.Where(row => Covers(projections, item.Period, RowKey(row))))
-            .OrderBy(static row => row.PeriodDate)
-            .ToArray();
+        var schedule = selectedRows.OrderBy(static row => row.PeriodDate).ToArray();
 
         var legSchedules = governing.Projection.LegSchedules is { Count: > 0 } governingLegs
             ? governingLegs
@@ -158,16 +170,18 @@ public sealed partial class SecurityMasterCashFlowService
     }
 
     private static bool HasCompatiblePrincipalHistory(StructuredCashFlowTerms previous,
-        StructuredCashFlowTerms next, DateTimeOffset boundary)
+        StructuredCashFlowTerms next, DateTimeOffset boundary, DateOnly? earnedThrough)
     {
-        // Compare the history *before* the boundary. A new future instalment or a
-        // future step on an otherwise unchanged principal path is still composable.
         bool Earlier(DateOnly date) => UtcStart(date) < boundary;
+        // A segmented coupon belongs to the terms at its start, including any paydown
+        // on its last day. Mixing in another version's principal inside that interval can
+        // pay twice even when the two versions agree on the closing factor.
+        bool InPriorCoupon(DateOnly date) => Earlier(date) || date <= earnedThrough;
         IEnumerable<StructuredPrincipalScheduleEntry> Payments(StructuredCashFlowTerms terms)
-            => (terms.PrincipalSchedule ?? []).Where(p => Earlier(p.PaymentDate))
+            => (terms.PrincipalSchedule ?? []).Where(p => InPriorCoupon(p.PaymentDate))
                 .OrderBy(p => p.PaymentDate).ThenBy(p => p.Amount);
         IEnumerable<StructuredFactorScheduleEntry> Factors(StructuredCashFlowTerms terms)
-            => terms.FactorSchedule.Where(f => Earlier(f.AsOfDate)).OrderBy(f => f.AsOfDate);
+            => terms.FactorSchedule.Where(f => InPriorCoupon(f.AsOfDate)).OrderBy(f => f.AsOfDate);
         if (previous.PrincipalFace != next.PrincipalFace || previous.CurrentFactor != next.CurrentFactor
             || !Payments(previous).SequenceEqual(Payments(next)) || !Factors(previous).SequenceEqual(Factors(next)))
             return false;

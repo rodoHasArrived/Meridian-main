@@ -13,6 +13,19 @@ internal static class BondPrincipalEvidence
     private const string Version = "opening-principal-v1";
     private const string Calendar = "UnadjustedContractualDate";
 
+    // Only the bond and pool single-stream walks can reconcile a published balance to
+    // principal payments. A fixed-bullet profile or a leg's own notional must not change.
+    internal static SecurityCashFlowBlockerDto? FactorProjectionBlocker(
+        SecurityDetailDto security, StructuredCashFlowTerms terms)
+    {
+        var descriptor = SecurityAssetClassCatalog.GetOrDefault(security.AssetClass);
+        if (!terms.HasLegs && (descriptor.CarriesBondCouponStructure
+            || descriptor.CashFlowBehavior == SecurityCashFlowBehavior.FactorAmortizing))
+            return null;
+        return new("UnsupportedFactorObservations",
+            $"Published factors cannot be applied to this {security.AssetClass} schedule. Reconcile the factor evidence before projecting.");
+    }
+
     /// <summary>Use the same revision cutoff for quotes and schedules.</summary>
     internal static async Task<(StructuredFactorScheduleEntry[]? Entries, string? Blocker)> ReadFactorsAsync(
         ISecurityFactorObservationStore store, Guid securityId, DateTimeOffset knownAt, CancellationToken ct)

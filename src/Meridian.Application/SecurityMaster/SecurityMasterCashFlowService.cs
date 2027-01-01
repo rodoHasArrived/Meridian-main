@@ -128,12 +128,18 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
 
     public Task<StructuredCashFlowProjectionDto?> GetProjectionAsync(
         Guid securityId, StructuredCashFlowScenario scenario, CancellationToken ct = default)
-        => GetProjectionAsOfAsync(securityId, scenario, _clock.GetUtcNow(), ct);
+        => GetLiveProjectionAsync(securityId, scenario, null, ct);
 
-    public async Task<StructuredCashFlowProjectionDto?> GetProjectionAsOfAsync(
+    public Task<StructuredCashFlowProjectionDto?> GetProjectionAsOfAsync(
         Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken ct = default)
+        => GetLiveProjectionAsync(securityId, scenario, asOf, ct);
+
+    private async Task<StructuredCashFlowProjectionDto?> GetLiveProjectionAsync(
+        Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset? economicDate, CancellationToken ct)
     {
         EnsureDefinedScenario(scenario);
+        var knownAt = _clock.GetUtcNow();
+        var asOf = economicDate ?? knownAt;
         var assignment = await _store.GetSourceAsync(securityId, ct).ConfigureAwait(false);
         if (assignment is null)
         {
@@ -141,13 +147,13 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             return null;
         }
 
-        var staleness = EvaluateStaleness(assignment.LastUpdatedUtc);
+        var staleness = EvaluateStaleness(assignment.LastUpdatedUtc, knownAt);
         if (staleness == StructuredCashFlowStaleness.Stale)
         {
             _logger.LogWarning(
                 "Cash flow source for security {SecurityId} was last updated {DaysAgo} days ago and is marked stale; ledger posting is gated.",
                 securityId,
-                (int)(_clock.GetUtcNow() - assignment.LastUpdatedUtc!.Value).TotalDays);
+                (int)(knownAt - assignment.LastUpdatedUtc!.Value).TotalDays);
         }
 
         // Client-provided source: no external provider delegation; caller must supply projections directly.
@@ -192,6 +198,20 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             }
             catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
 
+            // AsOf selects payment dates. The live view uses the factors known now, including
+            // corrections to past dates. Every valid-time period must see the same revisions.
+            IReadOnlyList<StructuredFactorScheduleEntry>? factors = null;
+            if (_factorObservations is not null)
+            {
+                var observed = await BondPrincipalEvidence.ReadFactorsAsync(_factorObservations, securityId, knownAt, ct)
+                    .ConfigureAwait(false);
+                if (observed.Blocker is { } invalid)
+                    return new StructuredCashFlowProjectionDto(securityId, assignment.SourceKind, scenario, asOf, [],
+                        staleness, assignment.LastUpdatedUtc, BlockedReason: invalid)
+                    { Blocker = new("InvalidFactorObservations", invalid) };
+                factors = observed.Entries;
+            }
+
             // Also called for earlier term periods, whose schedules can be malformed after the latest is repaired.
             StructuredCashFlowProjectionDto Project(SecurityDetailDto terms)
             {
@@ -199,7 +219,8 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 {
                     return SecurityCashFlowScheduleRowCodec.Current(_instruments.Project(new InstrumentProjectionInput(
                         terms, assignment.SourceKind, scenario, staleness, assignment.LastUpdatedUtc, asOf,
-                        _calendars, forwardCurves, RetainLegIntervals: _validTime is not null)));
+                        _calendars, forwardCurves, RetainLegIntervals: _validTime is not null)
+                    { FactorObservations = factors }));
                 }
                 catch (SecurityScheduleValidationException exception) { return InvalidSchedule(exception); }
             }
@@ -262,14 +283,14 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
             };
     }
 
-    private StructuredCashFlowStaleness EvaluateStaleness(DateTimeOffset? lastUpdatedUtc)
+    private static StructuredCashFlowStaleness EvaluateStaleness(DateTimeOffset? lastUpdatedUtc, DateTimeOffset knownAt)
     {
         if (lastUpdatedUtc is not DateTimeOffset lastUpdated)
         {
             return StructuredCashFlowStaleness.Unknown;
         }
 
-        return _clock.GetUtcNow() - lastUpdated > StalenessThreshold
+        return knownAt - lastUpdated > StalenessThreshold
             ? StructuredCashFlowStaleness.Stale
             : StructuredCashFlowStaleness.Fresh;
     }
@@ -322,9 +343,19 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
 
     // Historical receipts call their pinned kernel directly. A new registration cannot change replay.
     internal static StructuredCashFlowProjectionDto ProjectCurrentSchedule(InstrumentProjectionInput input)
-        => BuildCalculatedProjectionCore(input.Security, input.SourceKind, input.Scenario, input.Staleness,
-            input.SourceLastUpdatedUtc, input.AsOf, input.Calendars, input.ForwardCurves,
-            retainLegIntervals: input.RetainLegIntervals);
+    {
+        var terms = StructuredCashFlowTermsResolver.Resolve(input.Security);
+        if (input.FactorObservations is { Count: > 0 }
+            && BondPrincipalEvidence.FactorProjectionBlocker(input.Security, terms) is { } blocker)
+            return new StructuredCashFlowProjectionDto(input.Security.SecurityId, input.SourceKind, input.Scenario,
+                input.AsOf, [], input.Staleness, input.SourceLastUpdatedUtc, BlockedReason: blocker.Reason)
+            { Blocker = blocker };
+
+        terms = StructuredCashFlowTermsFactorObservations.Apply(terms, input.FactorObservations);
+        return BuildCalculatedProjectionCore(input.Security, input.SourceKind, input.Scenario, input.Staleness,
+            input.SourceLastUpdatedUtc, input.AsOf, input.Calendars, input.ForwardCurves, terms,
+            retainLegIntervals: input.RetainLegIntervals, declaredFactorHistory: UsesDeclaredFactorHistory(input.Security, terms));
+    }
 
     private static StructuredCashFlowProjectionDto BuildCalculatedProjectionCore(
         SecurityDetailDto security,
@@ -337,7 +368,8 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
         bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true,
-        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true, FixingPolicy fixingPolicy = FixingPolicy.PerPeriod)
+        bool retainLegIntervals = false, bool requireStatedConventions = true, bool stripEconomics = true, bool currentSchedules = true, FixingPolicy fixingPolicy = FixingPolicy.PerPeriod,
+        bool declaredFactorHistory = false)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -470,17 +502,17 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                 .ToArray()
             : [];
         var contractualPrincipal = terms.PrincipalFace is > 0m ? inWindowContractual : [];
-        var outstanding = SecurityPrincipalBalance.OpeningOutstanding(security, terms, asOfDate);
 
-        // A declared schedule shares the principal basis and opening balance above and replaces the
-        // coupon walk below.
         if (declared.IsDeclared)
         {
             return BuildDeclaredProjection(
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc, asOf, asOfDate, terms,
-                declared, principalBasis, outstanding, contractualPrincipal.Length > 0,
-                hasAssertedPrincipalSchedule && inWindowContractual.Length == 0, unifiedEconomics, rejectNegativeInterest);
+                declared, principalBasis, contractualPrincipal.Length > 0,
+                hasAssertedPrincipalSchedule && inWindowContractual.Length == 0, unifiedEconomics, rejectNegativeInterest,
+                declaredFactorHistory);
         }
+
+        var outstanding = SecurityPrincipalBalance.OpeningOutstanding(security, terms, asOfDate);
 
         // The coupon's unit is the field's declared default (the record declares none on this legacy
         // path); without one the projection is blocked rather than guessing from the magnitude.

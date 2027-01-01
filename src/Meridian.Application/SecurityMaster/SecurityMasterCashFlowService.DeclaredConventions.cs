@@ -1,4 +1,4 @@
-using SecurityPrincipalBalance = Meridian.Application.SecurityMaster.CashFlow.SecurityPrincipalBalance;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
@@ -43,6 +43,12 @@ public sealed partial class SecurityMasterCashFlowService
     // not record because the day count reads the spec's calendar directly.
     private const string DayCountCalendarPurpose = "DayCount";
 
+    private static bool UsesDeclaredFactorHistory(SecurityDetailDto security, StructuredCashFlowTerms terms)
+        => terms.HasFactorSchedule && !terms.HasLegs
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure
+            && SecurityVersionedTerms.ReadDeclaredScheduleConventions(security.AssetClass, security.AssetSpecificTerms).Status
+                == SecurityDeclaredConventionsStatus.Declared;
+
     private static StructuredCashFlowProjectionDto BuildDeclaredProjection(
         SecurityDetailDto security,
         StructuredCashFlowSourceKind sourceKind,
@@ -54,9 +60,8 @@ public sealed partial class SecurityMasterCashFlowService
         StructuredCashFlowTerms terms,
         DeclaredScheduleResolution declared,
         decimal principalBasis,
-        decimal openingOutstanding,
         bool hasContractualPrincipal,
-        bool assertedBulletSchedule, bool unifiedEconomics = false, bool rejectNegativeInterest = false)
+        bool assertedBulletSchedule, bool unifiedEconomics, bool rejectNegativeInterest, bool declaredFactorHistory)
     {
         StructuredCashFlowProjectionDto Empty(string? reason = null) => new(
             security.SecurityId, sourceKind, scenario, asOf, [], staleness, sourceLastUpdatedUtc, terms.FactorSchedule, terms, BlockedReason: reason);
@@ -67,6 +72,26 @@ public sealed partial class SecurityMasterCashFlowService
             && principalRows.Any(row => row.PaymentDate >= spec.EffectiveDate && row.PaymentDate <= spec.TerminationDate))
         {
             return Empty(DeclaredContractualPrincipalReason + "dated amounts require a retained principal basis; normalized 100 is not contractual face.");
+        }
+
+        // A dated factor includes payments on that date. The cash schedule still owes them.
+        // V11 reconstructs principal from issue, even when only later coupons are requested.
+        var principalFrom = declaredFactorHistory ? spec.EffectiveDate : asOfDate;
+        // A more recent dated scalar can establish the opening face before any payments.
+        // Use the same precedence as a par quote, retaining the old rule for replay.
+        var openingOutstanding = SecurityPrincipalBalance.Calculate(security, terms, principalFrom,
+            includeDatedScalar: declaredFactorHistory).Schedule;
+        if (declaredFactorHistory)
+        {
+            if (BondPrincipalEvidence.MissingInput(security, terms, principalFrom) is { } missing)
+                return Empty(DeclaredContractualPrincipalReason + missing);
+            if (terms.PrincipalSchedule?.Any(row => row.PaymentDate == principalFrom && row.Amount > 0m) == true
+                && DeclaredFactors(security, terms, declaredFactorHistory).Any(point => point.Date == principalFrom))
+                return Empty(DeclaredContractualPrincipalReason + "an opening factor and payment on the issue date require a separate pre-payment balance.");
+            if (!hasContractualPrincipal && (sourceKind == StructuredCashFlowSourceKind.CalculatedSinker && !assertedBulletSchedule
+                || DeclaredFactors(security, terms, declaredFactorHistory).Any(point => point.Date > principalFrom && point.Date <= spec.TerminationDate
+                    && RoundCash(principalBasis * point.Factor) != openingOutstanding)))
+                return Empty(DeclaredContractualPrincipalReason + "dated factors require matching contractual principal payments.");
         }
 
         // 2. The coupon reads through the shared normalizer: the declared couponRateUnit, then the
@@ -130,12 +155,16 @@ public sealed partial class SecurityMasterCashFlowService
 
         if (hasContractualPrincipal)
         {
-            if (!TryBuildDeclaredPrincipalEntries(security, terms, schedule, periods, asOfDate,
+            if (!TryBuildDeclaredPrincipalEntries(security, terms, schedule, periods, principalFrom,
                 principalBasis, openingOutstanding, annualRate, dayCount, levelBasis,
-                out var principalEntries, out var principalBusiness252Windows, out var principalRefusal, unifiedEconomics))
+                out var principalEntries, out var principalBusiness252Windows, out var principalRefusal, unifiedEconomics, declaredFactorHistory))
             {
                 return Empty(DeclaredContractualPrincipalReason + principalRefusal);
             }
+            // Interest already uses only the selected periods. Earlier principal movements
+            // establish their balances, then drop out of the remaining cash schedule.
+            if (principalFrom < asOfDate)
+                principalEntries = principalEntries.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) >= asOfDate).ToArray();
             if (principalEntries.Count == 0)
             {
                 return Empty();
@@ -231,13 +260,29 @@ public sealed partial class SecurityMasterCashFlowService
         };
     }
 
+    private static IReadOnlyList<(DateOnly Date, decimal Factor)> DeclaredFactors(
+        SecurityDetailDto security, StructuredCashFlowTerms terms, bool declaredFactorHistory)
+    {
+        // V11 checks the dated scalar even if an earlier scheduled factor exists.
+        // Historical receipts keep their original precedence.
+        var factorDate = SecurityTermReader.ReadDate(
+            StructuredCashFlowTermsResolver.EnumerateTermSources(security).SkipLast(1).ToArray(), ["factorDate", "currentFactorDate"]);
+        var datedFactors = terms.FactorSchedule.Select(factor => (Date: factor.AsOfDate, factor.Factor)).ToList();
+        if (terms.CurrentFactor is >= 0m && factorDate is { } scalarDate
+            && (declaredFactorHistory || !datedFactors.Any(factor => factor.Date <= scalarDate)))
+        {
+            datedFactors.Add((scalarDate, terms.CurrentFactor.Value));
+        }
+        return datedFactors;
+    }
+
     private static bool TryBuildDeclaredPrincipalEntries(
         SecurityDetailDto security, StructuredCashFlowTerms terms, ScheduleGenerationResult schedule,
         IReadOnlyList<SchedulePeriod> periods, DateOnly asOf, decimal basis, decimal opening,
         decimal annualRate, DayCountConvention dayCount, bool levelBasis,
         out IReadOnlyList<StructuredCashFlowScheduleEntry> entries,
         out IReadOnlyList<(DateOnly Start, DateOnly End)> business252Windows,
-        out string? refusal, bool unifiedEconomics = false)
+        out string? refusal, bool unifiedEconomics, bool declaredFactorHistory)
     {
         entries = [];
         refusal = null;
@@ -258,6 +303,11 @@ public sealed partial class SecurityMasterCashFlowService
         var balance = accrualOpening;
         foreach (var payment in principal)
         {
+            if (declaredFactorHistory && payment.Amount > balance)
+            {
+                refusal = "A contractual payment exceeds the remaining principal.";
+                return false;
+            }
             var amount = Math.Min(balance, payment.Amount);
             applied.Add(new(payment.PaymentDate, amount));
             balance = RoundCash(balance - amount);
@@ -268,19 +318,11 @@ public sealed partial class SecurityMasterCashFlowService
             return false;
         }
 
-        // Match the shared opening-balance reader's asset-only scalar-date precedence. A retained
-        // factor is evidence of a balance, not an invented principal payment: every change within
-        // this cash contract's span must be explained by its dated principal amounts.
-        var factorDate = SecurityTermReader.ReadDate(
-            StructuredCashFlowTermsResolver.EnumerateTermSources(security).SkipLast(1).ToArray(), ["factorDate", "currentFactorDate"]);
-        var datedFactors = terms.FactorSchedule.Select(factor => (Date: factor.AsOfDate, factor.Factor)).ToList();
-        if (terms.CurrentFactor is >= 0m && factorDate is { } scalarDate
-            && !datedFactors.Any(factor => factor.Date <= scalarDate))
-        {
-            datedFactors.Add((scalarDate, terms.CurrentFactor.Value));
-        }
+        // Every retained change in the projected interval must be explained by the dated payments.
+        var datedFactors = DeclaredFactors(security, terms, declaredFactorHistory);
         if (datedFactors.Any(factor => factor.Date <= balanceStart)
-            && SecurityPrincipalBalance.OpeningOutstanding(security, terms, balanceStart) != accrualOpening)
+            && SecurityPrincipalBalance.Calculate(security, terms, balanceStart,
+                includeDatedScalar: declaredFactorHistory).Schedule != accrualOpening)
         {
             refusal = "Retained factor history contradicts the reconstructed opening accrual balance.";
             return false;
