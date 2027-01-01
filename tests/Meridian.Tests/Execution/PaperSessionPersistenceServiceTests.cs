@@ -742,17 +742,26 @@ public sealed class PaperSessionDurablePersistenceTests : IDisposable
                 OrderLimitPrice = 100m
             };
             await writer.RecordFillAsync(sessionId, fill);
+            await writer.RecordFillAsync(sessionId, fill); // Retry of the same durable fill.
         }
 
         await using var reader = Build(BuildStore());
         await reader.InitialiseAsync();
         var sessionDetail = reader.GetSession(sessionId);
         sessionDetail.Should().NotBeNull();
-        var report = SessionTcaReporter.Generate(sessionId, sessionDetail!.Summary.StrategyId,
+        // Check the retained tape before quantity normalization could hide a duplicate.
+        sessionDetail!.FillHistory.Should().ContainSingle();
+        sessionDetail.TradingCosts.Should().Be(9.90m);
+        sessionDetail.Portfolio!.Cash.Should().Be(40_090.10m); // $50,000 - $9,900 principal - $9.90 commission.
+
+        var report = SessionTcaReporter.Generate(sessionId, sessionDetail.Summary.StrategyId,
             sessionDetail.FillHistory!, sessionDetail.OrderHistory);
 
         // USD 10,000 face at 99% of par costs USD 9,900. A 9.90 commission is 10 bp,
         // and buying at 99 against a limit of 100 improves on the fill-time limit by 100 bp.
+        report.CostSummary.TotalFills.Should().Be(1);
+        report.CostSummary.CommissionCoverage.Should().Be(new SessionCommissionCoverage(1, 9_900m, 9.90m));
+        report.SymbolSummaries.Should().ContainSingle().Which.CommissionCoverage.Should().Be(report.CostSummary.CommissionCoverage);
         report.CostSummary.TotalBuyNotional.Should().Be(9_900m);
         report.CostSummary.CommissionRateBps.Should().Be(10);
         report.ExecutionQuality.OrdersWithLimitPrice.Should().Be(1);
