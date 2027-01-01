@@ -38,6 +38,9 @@ their `quality-gate` remain unchanged. Production Certification runs the same ac
 `service-backed-integrations.yml`.
 Within the release coordinator it consumes CI's immutable integration artifact and revalidates
 the exact commit/run/attempt, producer workflow, suite results, coverage and file digests.
+Integration receipts hash evidence files in chunks. The Cobertura reader keeps only the
+root tag and its attributes, including the line rate, and parses through the end of each
+file. Malformed or truncated XML fails validation even when the opening tag is valid.
 Standalone certification executes the tests itself. Reuse retains both the original receipt and
 the 90-day certification artifact; a partial rerun cannot reuse an earlier attempt's evidence.
 Both projects restore and execute independently, then TRX validation always rejects failed,
@@ -171,8 +174,11 @@ into the lane jobs. The `.NET` lane went from five queued hops before `quality-g
 the lockfile (`ensure-workstation-assets.py`) before MSBuild evaluates the host. That script only
 bundles; `verify-browser` type-checks the same source. The same job then
 runs `merge-dotnet-shard-summaries.py --expected-shards 1` over its own summary, which rejects the
-run unless the lane reported for one commit, ran every default roster entry exactly once, and no
-entry failed. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
+run unless the summary matches the Actions commit (`github.sha`), run ID and attempt, the build
+succeeded and every default roster entry ran exactly once. Each entry needs a successful exit,
+at least one passing test, no failed or unknown outcomes and one identity per reported result.
+Skipped cases still count toward the identity total. A dry run can demonstrate partitioning
+but cannot satisfy this verdict. It publishes `meridian-ci-dotnet-<run>-<attempt>`: results once under
 `test-results/dotnet/`, and only the lane's own summary under `dotnet-shards/`. A local or
 unsharded run still executes the whole lane.
 

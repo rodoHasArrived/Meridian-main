@@ -133,8 +133,10 @@ research evidence from the Strategy Builder. Its **Reproduce** action reruns it 
 ### 5. Retire it when no longer needed
 
 `POST /api/storage/working-sets/{workingSetId}/retire` with `{"reason": "..."}` (at most 1,000
-characters). The host retains the manifest as evidence. Retired sets are excluded from active
-retention checks and cannot be selected for runs. Retiring an already retired set leaves it unchanged.
+characters). The host retains the manifest as evidence. Retirement prevents new runs and ends the
+set's own protection. A retained backtest or Strategy Builder study can still protect the same
+partitions. Check the [retention preview](market-data-retention.md#before-a-retention-run) for
+`retained-working-set:<id>`. Retiring an already retired set leaves it unchanged.
 
 ## How a retained run records its dataset
 
