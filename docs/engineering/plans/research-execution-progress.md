@@ -1,8 +1,8 @@
 # Research and execution implementation progress
 
-- **Status** — Phase 1 implemented and feature tests passed. Phase 2 awaits product scope and review.
+- **Status** — Phase 1 merged. Phase 2 implemented in the browser workstation, pending review.
 - **Owner** — Strategy Analytics
-- **Reviewed** — 2026-12-31
+- **Reviewed** — 2027-01-01
 
 Use the [ten-phase plan and API contract](research-execution-modernization.md) and the
 [validation record](research-execution-validation.md) together. Before continuing, fetch
@@ -17,7 +17,15 @@ was squashed, locate the code by the file links below.
 The [integrated checks](research-execution-validation.md#integrated-checks-on-december-31)
 cover the implementation at `77cc54bd90`. The focused suites, database rehearsal and
 full browser suite passed. The remaining local failure groups passed on separate reruns.
-Check the hosted quality and integration results on the PR head before starting Phase 2.
+[PR #5128](https://github.com/rodoHasArrived/Meridian-main/pull/5128) merged as
+`6ed5e08827`. [Meridian CI](https://github.com/rodoHasArrived/Meridian-main/actions/runs/52935945391)
+succeeded for that change. Phase 2 started from `774d9152be` on main. The scoped project,
+attempt, result and lineage APIs were present. No new backend or migration was needed.
+The branch incorporated the dashboard dependency updates at `c9704a692a` and the
+historical data routing changes through `5e0aac67a3` before the full rerun.
+All four [local validation lanes](research-execution-validation.md#local-gate-results)
+passed at `5ae9191791`. The branch then integrated main through `ecb0945c27` at
+`e6865bd48a`. The research workspace files were unchanged by that merge.
 
 ## Handoff
 
@@ -28,7 +36,9 @@ Check the hosted quality and integration results on the PR head before starting 
 | Phase 1 attempts | Native backtest, explicit record and reproduction in the same worker as walk-forward studies. Separate successful result and terminal receipt. | [Worker](../../../src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderStudyRunService.Research.cs), [operations](../../../src/Meridian.Backtesting/StrategyBuilder/ResearchProjectService.Attempts.cs), [persistence](../../../src/Meridian.Backtesting/StrategyBuilder/ResearchProjectStore.Attempts.cs) |
 | Phase 1 lineage | Exact evidence, check, artifact and scoped strategy history lookups. Distinct reproduction source links. No execution link is inferred. | [Lineage](../../../src/Meridian.Backtesting/StrategyBuilder/ResearchProjectService.Lineage.cs), [publisher](../../../src/Meridian.Backtesting/StrategyBuilder/StrategyBuilderRunPublisher.cs) |
 | Phase 1 client | Source-generated Builder JSON, shared workstation endpoints, generated route literals and typed HTTP functions. | [Routes](../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.ResearchProjects.cs), [browser API](../../../src/Meridian.Ui/dashboard/src/lib/api/research-projects.api.ts) |
-| Phases 2–6 | Pending. Start with project selection and hypothesis editing. Reuse existing Builder studies before adding new analysis. | [API operations](research-execution-modernization.md#workstation-operations), [research evidence](../strategy-builder-research-evidence.md) |
+| Phase 2 navigation | Strategy library, route-backed selection, contextual palette, inspector and tool handoffs. | [Feature](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/), [shell integration](../../../src/Meridian.Ui/dashboard/src/app.tsx) |
+| Phase 2 research | Saved rules, historical snapshots, project edits, experiment creation, attempts, results and source links. | [Builder workspace](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/builder-workspace.tsx), [record reads](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/builder-data.ts) |
+| Phases 3–6 | Pending. Deepen interactive and historical analysis, branching, comparison and robustness. | [API operations](research-execution-modernization.md#workstation-operations), [research evidence](../strategy-builder-research-evidence.md) |
 | Phases 7–10 | Pending. Executable preparation, paper, live and portfolio evaluation need separate designs and validation. | [Execution boundary](../../ai/context/README.md#execution-boundary-context), [strategy dictionary](../../domain/strategy-order-execution.md) |
 
 ## Persistence, upgrade and rollback
@@ -102,16 +112,59 @@ the revision retained in that record. No experiment changes the definition's his
   handling remain independent. The later lifecycle fixtures exercise offline representations.
   No broker, real order, promotion approval or deployment is part of this work.
 
-## Next session
+## Phase 2 workspace
 
-The backend and typed client are ready for Phase 2 project selection and hypothesis editing.
-Check the final PR results before building on this branch. Phases 2–10 remain open. None of
-these checks establish eligibility for paper or live trading.
+Enter through **Strategy → Strategy library** or the command palette. The existing Strategy
+overview, Builder, Designer, Quant Lab, promotions, histories and trading routes remain
+available. The library combines scoped Builder definitions, linked projects, experiments,
+Designer drafts, engine definitions and up to 500 recent runs. Detail reads are bounded.
+Missing sources appear as partial coverage. Asset classes, tags, archive flags and runtime
+facts can only be shown where the corresponding read model supplies them. A project can
+still name a deleted definition with readable evidence. The library keeps the last completed
+backtest available when a later attempt fails. Its review link opens the failed attempt.
+A matching result supplies the observed data time. A requested cutoff or dataset verification
+time alone leaves freshness unknown.
 
-1. Check the validation log and hosted PR head, then confirm the Phase 2 product scope.
-2. Use the scoped project clients. Preserve typed conflicts and never silently replace a
-   changed baseline. Keep archived records accessible for inspection.
-3. Generate one submission UUID per intent. On connection loss reuse it and poll the existing
-   receipt. Show explicit failure, unavailable replay and unknown progress states.
-4. Keep source and output links separate in any history view. Display missing later stages
-   as unavailable. Retain the research-only restrictions through every subsequent phase.
+The workspace keys selection by source, strategy ID and revision. A revision switch clears
+dependent evidence, experiment, attempt, comparison, time and instrument selections.
+A saved experiment selects its own definition revision, project snapshot and inputs.
+The project editor preserves the expected revision, links and existing baseline. On
+conflict, retain the operator's draft while they inspect the new version. The operator's shell
+keeps unsaved project text, experiment inputs and unresolved submission IDs in memory
+during tool visits. Changing the operator or fund account clears them. Save edits before
+reloading. Check attempt history on a fresh session before resubmitting a job. Rule recovery
+uses Builder's existing draft mechanism for the same base revision.
+
+**Run experiment** stores an attempt and its result. **Run and record evidence** requests
+a new backtest and a separate Builder history record. The host checks the saved revision,
+parameters and benchmark restriction. Builder review still refers to that history.
+**Check reproduction** replays the selected original attempt. Keep the reported outcome,
+data coverage, bias warnings and unknown values intact. A participation rate of zero
+removes the participation cap.
+
+| URL state | Meaning |
+| --- | --- |
+| `source`, `strategyId`, `revision`, `workspace` | One authoring source, definition, document, registry version or retained run revision and its active section |
+| `projectId`, `experimentId`, `attemptId`, `evidenceId` | Scoped research records, checked against their parent IDs |
+| `dataset`, `researchFrom`, `researchTo`, `benchmark` | Portable interactive inputs. Research dates do not change the shell's operating period |
+| `instrument`, `timestamp`, `inspector` | Instrument and recorded evidence time, plus metadata or findings |
+| `selectedRun`, `compare` | A retained run and comparison, checked against scoped history |
+
+The shell injects the native Builder and run panels. Designer opens the exact draft in its
+own editor. Quant Lab stays an independent script tool. A registry entry describes declared
+modes. Only a retained run can open its existing deployment or monitoring panels. The history
+status alone cannot prove current engine activity. No command palette action submits a job,
+approves promotion, starts a deployment or places an order.
+
+## Phase 3 handoff
+
+1. Build on the [workspace validation](research-execution-validation.md#phase-2-browser-workspace).
+   Confirm the exact PR head checks and the next product scope first.
+2. Keep interactive equity, drawdown, fills and journal displays tied to the native response.
+   Saved summaries expose fewer details. Add a storage contract before promising full
+   historical chart or trade replay.
+3. Preserve the experiment's frozen assumptions and hypothesis. Resolve the selected
+   receipt and committed result separately. Continue reusing the submission UUID after
+   an uncertain response and preserve unknown progress, failure and unavailable replay.
+4. Keep source and output evidence separate. Builder and its publications remain research-only.
+   Leave eligibility, authority and runtime decisions with the existing services.

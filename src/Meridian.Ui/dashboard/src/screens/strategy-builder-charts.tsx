@@ -71,7 +71,9 @@ function MarkerSwatch({ color, shape }: { color: string; shape: "up" | "down" })
   );
 }
 
-const percentTick = (value: number) => formatPercent(value, { maximumFractionDigits: 1 });
+// Reserve space for equity amounts with grouped digits and cents in both aligned panes.
+export const BACKTEST_AXIS_WIDTH = 112;
+const percentTick = (value: number) => formatPercent(Math.abs(value) < 0.05 ? 0 : value, { maximumFractionDigits: 1 });
 
 // --- Drawdown ---
 
@@ -97,7 +99,7 @@ export function BacktestDrawdownChart({ equity }: { equity: readonly StrategyBui
         ) : null}
         <div className="min-h-0 flex-1">
           <TimeSeriesChart ariaLabel="Drawdown from peak equity" ariaDescription={model.description} accessibleData={model.accessibleData}
-            labels={model.labels} series={model.lines} valueFmt={percentTick} valueTicks={4} />
+            labels={model.labels} series={model.lines} leftGutter={BACKTEST_AXIS_WIDTH} valueFmt={percentTick} valueTicks={4} />
         </div>
       </div>
     </ChartCard>

@@ -201,9 +201,12 @@ export async function reconciliationInteractions(page, scene) {
   const shortcuts = page.getByRole("dialog", { name: "Break queue shortcuts" });
   await shortcuts.waitFor(); await page.keyboard.press("Escape"); await shortcuts.waitFor({ state: "hidden" });
   await page.locator("button").filter({ hasText: /^Resolve$/ }).first().click();
-  const rationale = page.getByRole("textbox", { name: "Resolve rationale", exact: true });
+  const resolution = page.getByRole("form", { name: "Resolve case", exact: true });
+  const rationale = resolution.getByRole("textbox", { name: "Resolve rationale", exact: true });
   await rationale.waitFor();
-  const primary = page.locator('button[aria-label^="Confirm resolve for reconciliation break"]');
+  const primary = resolution.getByRole("button", { name: "Confirm resolve", exact: true });
+  await resolution.getByRole("combobox", { name: "Root cause code" }).selectOption("DATA_ERROR");
+  await resolution.getByRole("combobox", { name: "Resolution code" }).selectOption("NO_ACTION");
   assert(await primary.isDisabled(), "A consequential confirmation requires a rationale");
   await rationale.fill("Synthetic smoke proof; no instruction will be submitted.");
   await page.waitForFunction(element => !element.disabled, await primary.elementHandle());
@@ -227,7 +230,8 @@ export async function reconciliationInteractions(page, scene) {
     const a = parseCssColor(actual), b = parseCssColor(colors[name]);
     assert(a.slice(0, 3).every((value, index) => Math.abs(value - b[index]) <= 2), "Primary state uses " + name);
   }
-  await page.locator('button[aria-label^="Cancel resolve for reconciliation break"]').click();
+  await resolution.getByRole("button", { name: "Cancel", exact: true }).click();
+  await resolution.waitFor({ state: "hidden" });
   if (scene.appearance.dark) {
     await page.locator("summary").filter({ hasText: "Readiness, source comparison, and run evidence" }).click();
     const reference = page.locator('[data-appearance="light"]').first();

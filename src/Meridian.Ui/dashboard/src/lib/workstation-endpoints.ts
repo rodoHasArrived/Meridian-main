@@ -1233,7 +1233,7 @@ export function workstationRunReconciliationHistoryEndpoint(runId: string): stri
   return routeWithParam(UI_API_ROUTES.RunsReconciliationHistory, "runId", runId);
 }
 
-export function workstationRunHistoryEndpoint(options: { mode?: string; status?: string; limit?: number } = {}): string {
+export function workstationRunHistoryEndpoint(options: { mode?: string; status?: string; limit?: number; strategyId?: string } = {}): string {
   return `${WORKSTATION_API_ENDPOINTS.runHistory}${queryString(options)}`;
 }
 

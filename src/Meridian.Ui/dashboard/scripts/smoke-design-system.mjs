@@ -395,6 +395,11 @@ try {
     if (workspace !== "Trading") await page.locator(`nav a[href="/workstation/${workspace.toLowerCase()}"]`).first().click();
     await page.waitForURL(new RegExp(`/workstation/${workspace.toLowerCase()}(?:[/?#]|$)`));
     await ready(page, workspace);
+    if (workspace === "Strategy") {
+      const library = page.getByRole("link", { name: "Open strategy library", exact: true });
+      await library.waitFor();
+      assert.equal(new URL(await library.getAttribute("href"), base).pathname, "/workstation/strategy/library");
+    }
     report.checks.push({ case: `navigation-${workspace}`, title: await page.title(), tableRows: await page.locator("main tbody tr").count(), screenshot: await screenshot(page, `after-${workspace.toLowerCase()}-1440`) });
   }
   await page.goto(`${base}/portfolio`);

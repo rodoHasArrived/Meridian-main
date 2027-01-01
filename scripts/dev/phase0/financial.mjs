@@ -95,6 +95,7 @@ async function strategy({ page, base, scenario, routes, intercept, capture, audi
   await scenario("accounting.normal");
   const path = "/api/workstation/strategy";
   const payload = routes[path];
+  const historyPath = "/api/workstation/runs/history";
   const [first, second] = payload.runs;
   const runs = [
     { ...first, netPnlValue: { ...first.netPnlValue, exactValue: "9007199254740993.125" } },
@@ -106,8 +107,23 @@ async function strategy({ page, base, scenario, routes, intercept, capture, audi
     if (request.method === "GET" && request.path === path) {
       return { status: 200, body: { ...payload, metrics: [], runs, plotTool: null } };
     }
+    // The retained history request supersedes the initially loaded cards. Exercise
+    // the same exact and missing values after that independent read completes.
+    if (request.method === "GET" && request.path === historyPath) {
+      const history = routes[historyPath].map(row => {
+        if (row.runId === first.id) return { ...row, netPnl: null, netPnlValue: runs[0].netPnlValue };
+        if (row.runId === second.id) return { ...row, netPnl: null, netPnlValue: null,
+          totalReturn: runs[1].totalReturn, totalReturnValue: runs[1].totalReturnValue,
+          sharpeRatio: Number(runs[1].sharpe), sharpeMethodology: runs[1].sharpeMethodology };
+        return row;
+      });
+      return { status: 200, body: history };
+    }
   });
-  await page.goto(base + "/strategy/lab");
+  await Promise.all([
+    page.waitForResponse(response => new URL(response.url()).pathname === historyPath && response.ok()),
+    page.goto(base + "/strategy/lab")
+  ]);
   const status = page.getByRole("status", { name: "PlotTool observations unavailable" });
   const tabs = page.getByRole("tablist", { name: "PlotTool views" }).getByRole("tab");
   for (const index of [0, 1]) {

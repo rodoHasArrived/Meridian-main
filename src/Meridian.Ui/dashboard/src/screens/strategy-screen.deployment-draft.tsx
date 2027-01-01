@@ -168,7 +168,7 @@ function ReviseForm({ draft, onChanged }: { draft: StrategyDeploymentDraft; onCh
   );
 }
 
-function DraftCard({ draft, onChanged }: { draft: StrategyDeploymentDraft; onChanged: () => void }) {
+function DraftCard({ draft, onChanged, readOnly }: { draft: StrategyDeploymentDraft; onChanged: () => void; readOnly?: boolean }) {
   const readiness = DRAFT_READINESS[draft.readiness] ?? { label: draft.readiness, severity: "info" as const };
   const currency = draft.current.currency;
   const capital = draft.capital;
@@ -234,7 +234,7 @@ function DraftCard({ draft, onChanged }: { draft: StrategyDeploymentDraft; onCha
       ) : null}
       {draft.status === "withdrawn" ? (
         <p className="text-xs text-muted-foreground">Withdrawn by {draft.withdrawnBy} · {draft.withdrawnAt ? formatDay(draft.withdrawnAt) : ""} · {draft.withdrawalReason}</p>
-      ) : <ReviseForm key={draft.current.revision} draft={draft} onChanged={onChanged} />}
+      ) : !readOnly && <ReviseForm key={draft.current.revision} draft={draft} onChanged={onChanged} />}
       {draft.revisions.length > 1 ? (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer">Earlier wordings ({draft.revisions.length - 1})</summary>
@@ -324,7 +324,12 @@ function CreateForm({ runId, target, onChanged }: { runId: string; target: strin
  * written from it, each read against the run now. A draft is a record for the approver; saving,
  * revising or withdrawing one approves nothing, starts nothing and sends nothing.
  */
-export function StrategyRunDeploymentDraftPanel({ runId, mode }: { runId: string; mode: "research" | "paper" | "live" }) {
+export function StrategyRunDeploymentDraftPanel({ runId, mode, readOnly, onReview, headingLevel = 5 }: {
+  runId: string; mode: "research" | "paper" | "live"; readOnly?: boolean;
+  onReview?: (runId: string, warnings: string[]) => void;
+  headingLevel?: 4 | 5;
+}) {
+  const Heading = headingLevel === 4 ? "h4" : "h5";
   const [links, setLinks] = useState<StrategyRunDeploymentDrafts | null>(null);
   const [drafts, setDrafts] = useState<StrategyDeploymentDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -341,11 +346,12 @@ export function StrategyRunDeploymentDraftPanel({ runId, mode }: { runId: string
       try {
         const next = await apiGetJson<unknown>(workstationRunDeploymentDraftsEndpoint(runId), options);
         if (controller.signal.aborted) return;
-        if (!isRunDrafts(next)) { setError(UNAVAILABLE); return; }
+        if (!isRunDrafts(next) || next.runId !== runId) { setError(UNAVAILABLE); return; }
         const loaded = await Promise.all(next.draftsFromThisRun.map((summary) =>
           apiGetJson<unknown>(deploymentDraftEndpoint(summary.draftId), options).catch(() => null)));
         if (controller.signal.aborted) return;
-        setDrafts(loaded.filter(isDraft));
+        setDrafts(loaded.flatMap((draft, index) => isDraft(draft) && draft.sourceRunId === runId &&
+          draft.draftId === next.draftsFromThisRun[index].draftId ? [draft] : []));
         setLinks(next);
       } catch {
         if (!controller.signal.aborted) setError(UNAVAILABLE);
@@ -355,22 +361,33 @@ export function StrategyRunDeploymentDraftPanel({ runId, mode }: { runId: string
   }, [runId, version]);
 
   const unread = links ? links.draftsFromThisRun.length - drafts.length : 0;
+  useEffect(() => {
+    if (!onReview || (!error && !links)) return;
+    const warnings = drafts.flatMap(draft => [
+      ...(draft.readiness === "blocked" || draft.readiness === "gate-blocked" ? [draft.current.name + " · " + draft.readinessDetail] : []),
+      ...draft.findings.filter(item => item.severity !== "information").map(item => item.summary)
+    ]);
+    if (error) warnings.push(error);
+    if (unread) warnings.push(unread + " deployment drafts could not be read.");
+    if (links?.approvalUnreadable) warnings.push("The approval for this run could not be read.");
+    onReview(runId, warnings);
+  }, [drafts, error, links, onReview, runId, unread]);
   return (
     <section aria-label="Deployment drafts" className="mt-4 border-t border-border/60 pt-3">
-      <h5 className="text-sm font-semibold text-foreground">Deployment drafts</h5>
+      <Heading className="text-sm font-semibold text-foreground">Deployment drafts</Heading>
       {error ? <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">{error}</p>
         : !links ? <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">Loading deployment drafts…</p>
         : <>
           {links.approvedUnder ? <ApprovedUnder approved={links.approvedUnder} /> : null}
           {drafts.length > 0 ? (
             <ul aria-label="Drafts from this run" className="mt-2 space-y-3">
-              {drafts.map((draft) => <DraftCard key={draft.draftId} draft={draft} onChanged={reload} />)}
+              {drafts.map((draft) => <DraftCard key={draft.draftId} draft={draft} onChanged={reload} readOnly={readOnly} />)}
             </ul>
-          ) : mode !== "live" ? (
+          ) : mode !== "live" && links.draftsFromThisRun.length === 0 ? (
             <p role="status" aria-live="polite" className="mt-2 text-sm text-muted-foreground">No deployment has been drafted from this run.</p>
           ) : null}
           {unread > 0 ? <p role="status" className="mt-2 text-sm text-muted-foreground">{unread} draft{unread === 1 ? "" : "s"} from this run could not be read.</p> : null}
-          {mode !== "live" ? <CreateForm key={runId} runId={runId} target={mode === "research" ? "paper" : "live"} onChanged={reload} /> : null}
+          {!readOnly && mode !== "live" ? <CreateForm key={runId} runId={runId} target={mode === "research" ? "paper" : "live"} onChanged={reload} /> : null}
           {links.notes.map((note) => <p key={note} className="mt-2 text-xs text-muted-foreground">{note}</p>)}
         </>}
     </section>

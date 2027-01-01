@@ -6,7 +6,7 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 ---
 
 # src/Meridian.Ui/dashboard
@@ -32,6 +32,27 @@ withdraws proof for the previous request.
 The hosted Strategy Designer validates the trend rotation draft before saving.
 Changing starting cash clears the prior run evidence. The order list shows
 submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
+## Follow a strategy
+
+Open **Strategy → Strategy library** at `/workstation/strategy/library`. Search or combine
+field filters and select a saved definition, Designer draft, registry entry or run history.
+For a Builder definition choose the revision, project and experiment in the header. Use
+**History** to inspect retained inputs and **Experiments** to inspect the exact attempt
+and its lineage. An interactive run uses editor inputs. A saved experiment uses frozen
+inputs. Use **Run and record evidence** on matching saved parameters without a benchmark
+to request a new Builder history record. The ordinary experiment action keeps results
+with the project. **Deploy** shows the technical boundary or opens an existing run's preparation.
+
+The [workspace feature](src/features/strategy-workspace/) owns selection and read models.
+The shell provides the existing Builder, deployment and monitoring panels. Legacy links
+continue to open the native tools. Keep the portable selector list in
+[strategy-investigation.ts](src/lib/strategy-investigation.ts) free of account details,
+credentials and notes. Research dates have their own keys to preserve the global period.
+
+Run `npm run dev` and then `npm run verify:strategy-workspace` with Playwright Chromium
+available. See the [validation record](../../../docs/engineering/plans/research-execution-validation.md)
+for the synthetic boundary and the other workstation checks.
 
 Import the [research project client](src/lib/api/research-projects.api.ts) directly for
 [Strategy Builder project operations](../../../docs/engineering/plans/research-execution-modernization.md#workstation-operations).

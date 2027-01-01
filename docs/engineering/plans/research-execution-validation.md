@@ -1,15 +1,226 @@
 # Research and execution validation
 
-- **Status** — Phase 1 feature checks passed. Use the PR head for hosted gate results.
+- **Status** — Phase 1 merged. Phase 2 browser verification is recorded below. Use the PR head for hosted gate results.
 - **Owner** — Strategy Analytics
-- **Reviewed** — 2026-12-31
+- **Reviewed** — 2027-01-01
 
 This log accompanies the [plan](research-execution-modernization.md) and
-[implementation handoff](research-execution-progress.md). The starting revision was
+[implementation handoff](research-execution-progress.md). The Phase 1 starting revision was
 `bfbfa048ed640335c9fbdf8c46f39c33f5974863`. All cases use synthetic inputs under isolated
 temporary data roots. There are no provider credentials, market requests, broker connections
 or submitted orders in this scenario. The authoritative integration result belongs to the
 GitHub checks on the pull request's exact head.
+
+## Phase 2 browser workspace
+
+Started from `774d9152be34244dfeb1d1e41bea5332f87a3ba7` on main after
+[Phase 1](https://github.com/rodoHasArrived/Meridian-main/pull/5128). Scoped research
+projects, experiments, attempt receipts, results and lineage were available in the host
+and typed browser client. No additional service, persistence or execution route was required.
+The full local gate used base `5e0aac67a3`, including the dashboard dependency updates
+at `c9704a692a` and the historical data routing changes. The branch later incorporated
+`ecb0945c27` at `e6865bd48a`. The upstream changes included retained market data
+protection and a Data screen message. They did not modify the workspace.
+
+### Reproduce the browser journey
+
+In `src/Meridian.Ui/dashboard`, run `npm ci`, start `npm run dev` on port 5173, and
+run `npm run verify:strategy-workspace` in a second terminal. An optional argument after
+`--` sets the screenshot directory. Use Playwright Chromium or set
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to the installed browser. The
+[script](../../../src/Meridian.Ui/dashboard/scripts/verify-strategy-workspace.mjs) opens
+the real React routes against [synthetic HTTP responses](../../../src/Meridian.Ui/dashboard/scripts/strategy-workspace-fixture.mjs).
+It intercepts research writes. A browser pass covers the UI and request contracts.
+The separate .NET tests cover the host. Neither check exercises a trading account.
+
+| Scenario | What the check establishes |
+| --- | --- |
+| Library and investigation | Search across fields, combine a revision filter with terms, sort, switch summary view and reopen a saved cost study without putting its notes in the address |
+| Revision and context | Select an older definition, use Back and Forward, select a frozen project hypothesis and restore the same attempt, dataset, dates, benchmark, instrument and timestamp after reload |
+| Research | Check zero P&L against missing Sharpe, keep unrelated definition results off an empty experiment, submit edited assumptions, inspect results and switch to retained cost sensitivity |
+| Authoring | Keep in-progress rule edits when changing sections, reject a stale project revision, preserve the baseline on update, copy saved rules without history and select the newly saved revision |
+| Safety | Deny the requested experiment without falling back to the live editor, keep deleted definitions read-only, handle missing records and ignore evidence responses arriving out of order |
+| Execution | Compare scoped runs, inspect a blocked draft, surface its finding and review a paused engine. Keep research publications ineligible |
+| Keyboard and sizing | Enter activates a strategy and chart time, Escape closes the inspector, focus returns to the trigger, the palette discovers history, chart labels fit and neither page nor workbench overflows horizontally |
+
+The feature tests in [workspace.test.tsx](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/workspace.test.tsx)
+and [identity.test.tsx](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/identity.test.tsx)
+exercise all 18 fields, portable selectors, scope separation, detached responses,
+missing identities and receipt handling.
+
+### Connected synthetic check
+
+A separate local Chromium check forwarded the Builder requests from the workstation
+into the in-process ASP.NET server from
+[ResearchProjectEndpointsTests](../../../tests/Meridian.Tests/Ui/ResearchProjectEndpointsTests.cs).
+The shell and unrelated sources used browser fixtures. The check used the isolated
+[Weekly dips scenario](../../../tests/Meridian.Tests/TestSupport/ResearchExecutionFixture.cs)
+for 1–19 March 2021. It created the project and experiment from the forms, ran the native
+engine, checked three trades and six fills, reloaded the result and reopened it from
+the library. The replay reported **Reproduced**. A separate **Run and record evidence**
+request wrote a Builder record that reopened by evidence ID after reload.
+The adapter replaced the first accepted recording response with a typed HTTP 503
+`StorageUnavailable`. The browser retried the identical submission. The host returned
+the same attempt ID and the reloaded history showed exactly one new evidence record.
+
+This manual check used a temporary local test adapter. The checked-in Playwright command
+uses a deterministic HTTP fixture and has no .NET dependency. The in-process test server
+omits the publisher. Its publication lookup returned the expected HTTP 501. The UI
+kept the recorded metrics visible and reported publication status as unavailable.
+Synthetic prices, a mutable data root and the test host's missing Security Master leave
+corporate actions and live data coverage unverified.
+
+### Phase 2 verification notes
+
+- The focused browser suite passed 68 cases across the workspace, deployment drafts,
+  monitoring, run context and documented CSS breakpoints. TypeScript caught missing
+  fields in two test records. They now supply the full saved definition and dates.
+- Chromium 151.0.7922.173 exercised the strategy journey at 1366 × 768, 1440 × 900 and
+  1920 × 1080, plus dark mode at 1280 × 720. The script saves a scoped axe report
+  beside each of its 14 screenshots. It fails for any violation. Keyboard checks covered
+  the command palette, chart cursor, focus return from the drawer and the desktop
+  inspector. Screen reader behavior and live accounts were outside this check.
+- A second local run loaded the production assets in Playwright with the same synthetic
+  strategy routes and the strict screenshot resolver. No API request escaped the harness.
+  The first expanded audit found a skipped heading level in Deployment drafts. Its heading
+  now follows the run heading at level four in the workspace and retains level five in
+  the original panel. Switching from a scrolled chart to Robustness now reveals the study
+  controls below the sticky header. Selecting a date in the chart keeps the scroll position.
+- All 14 screens passed on development and production assets. Axe left manual contrast
+  checks on the sort and warning glyphs, chart axes and content scrolled behind the header.
+  Both glyphs are hidden from assistive technology, with state also given by the sortable
+  heading or warning text. Their foregrounds measured at least 4.30:1 against the nearest
+  opaque background. Chart ticks measured 5.28:1 on their panel.
+  A separate Tab and Shift+Tab traversal of Robustness checked 49 focus steps per
+  width at 1366, 1440 and 1920 px. No focus target was obscured. The checkbox's
+  visible sibling drew the focus ring for its native input.
+- A rapid History → Experiments return exposed a race. The host returned HTTP 201,
+  but the router still exposed the key from the previous visit to the same form.
+  The workspace now checks the displayed selection before submitting and captures
+  the browser entry at the gesture. It accepts a response in that entry and detaches
+  it on navigation. A new regression test failed before the fix and passed afterward.
+  A local Chromium run failed four times before the fix and passed five consecutive
+  attempts after it, with one submission per attempt. The browser suite also checks
+  the active dataset, initial cash and parameter override in the submitted request.
+- `npm run verify:shell`, `npm run verify:financial-ui`, `npm run verify:strategy-comparison`
+  and `npm run verify:investigations` passed. `npm run check:design-system` passed its
+  governance checks, 149 component tests, 16 release tests and the curated asset check.
+- `npm run check:design-system:browser` passed 27 core and 42 expanded cases with
+  fixture-only, backend-connected and production URLs. The latter two check exclusion
+  of the development preview. This check used synthetic API responses. The report listed
+  11 fixture limitations, no application exceptions, no unexpected asset failures
+  and zero axe violations across 15 scans. The wider design-system scans left some
+  contrast and ARIA checks incomplete on Portfolio, Trading, Accounting, Settings and
+  the preview.
+- The focused Release build of `tests/Meridian.Tests/Meridian.Tests.csproj` with
+  `EnableWindowsTargeting=true` succeeded with analyzer warnings. `dotnet test` on
+  that build passed 501 cases with no skips. The filter used
+  `FullyQualifiedName~ResearchProject|FullyQualifiedName~StrategyBuilder|FullyQualifiedName~ResearchWorkingSet|FullyQualifiedName~PromotionServiceTests|FullyQualifiedName~LiveTradingEngineTests|FullyQualifiedName~StrategyArtifactAndLiveAuthorizationTests|FullyQualifiedName~StrategyDeploymentDraftService`.
+- The screenshot catalog now includes `W05L` for the new route alongside the existing
+  `W05` overview. Its synthetic history contains both original preview runs in the
+  run-summary format. Empty history would hide those rows on the overview.
+  All 61 screenshot workflow tests and 126 Node capture, scenario and smoke tests passed.
+- An earlier workstation suite stopped on the route inventory. The navigation test now
+  includes the library and still checks the complete ordered set of Strategy destinations.
+- The CSS tier test caught two off-tier workspace breakpoints. The split layout now
+  uses the 1280 px tier and the inspector switches at 1600 px.
+- A fast edit during project creation could detach the pending save. The experiment
+  form waits for a saved project and blocks configuration during project edits.
+- The financial UI smoke chart lacked its required accessible data table. The sample
+  now provides both series and asserts the zero and unavailable cells. The existing
+  chart, focus, density and theme checks remain in place.
+- At 1366 × 768, the equity axis clipped the first digit of a six-digit balance. The
+  Builder chart now reserves space for the full label. The browser measures SVG bounds.
+  A light theme callout measured 4.33:1 for normal text. The workspace now uses the
+  foreground token on tinted guidance. A narrow assumptions panel keeps each date
+  intact when a window spans two lines.
+- Strict browser captures of `W05` and `W05L` passed using
+  `npm run screenshots -- --capture W05,W05L --strict` with a temporary output directory.
+  The read-only library exposed a wrap inside the Live status. Both runtime columns
+  now have room for “Unknown” at 1440 px.
+- The design-system browser check now verifies the link from the Strategy overview.
+  Its synthetic reads cover the exact history query and the reconciliation sample
+  book. The interaction check supplies both classifications required by the current
+  Resolve case form, verifies the rationale guard and button contrast, then cancels.
+  No accounting component, ledger data or decision endpoint changed.
+  The development preview now uses UTC for its sample timestamps. The isolated
+  workbench test fails on any read of the operator's persisted preferences.
+- A separate AI review identified risks in project and evidence selection, stale writes,
+  snapshot ordering, read-only states, run identity and inspector focus. Regression checks
+  exercise those paths. The review does not constitute human approval.
+
+### Production regression checks
+
+The 16 scenarios in `scripts/dev/phase0/run.mjs` passed against the dashboard production
+bundle at each of the four settings below. Use `npm run build:bundle` from the dashboard,
+then `node scripts/dev/phase0/run.mjs --viewport 1366x768 --zoom 100` from the root.
+The harness verifies the browser zoom and physical screenshot dimensions and blocks
+outbound traffic.
+
+| Chromium viewport | Zoom | Scenarios passed | Axe scans | Violations | Incomplete contrast checks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1366 × 768 | 100% | 16 | 23 | 0 | 2 |
+| 1440 × 900 | 125% | 16 | 23 | 0 | 3 |
+| 1920 × 1080 | 150% | 16 | 23 | 0 | 3 |
+| 1280 × 720 | 200% | 16 | 22 | 0 | 8 |
+
+The Strategy Lab scenario waits for its separate retained history read. It checks
+exact P&L beyond JavaScript integer precision, missing P&L, return and Sharpe methodology.
+The synthetic scope and trading routes check the account on order timeline requests
+before returning a journal outage. Other updates align the Today cash selection with its
+accessible name and supply explicit unavailable responses for two provider reads.
+Unexpected requests still fail the scenario.
+
+A diagnostic repeat retained the affected nodes and computed styles. Across the 16
+incomplete rule results, the lowest contrast between the text and its nearest opaque
+background was 5.28:1. The affected screens used sticky order columns, a disclosure
+glyph, the accounting detail heading and overlays in order recovery and data quality.
+At 200% a dismissible backfill toast covered part of the Activity text. The underlying
+colors meet the normal text threshold. This measurement cannot certify visibility
+through an overlay. None of these incomplete checks came from the strategy workspace.
+
+### Local gate results
+
+The full local run used `bash scripts/ci.sh --jobs 1` at `5ae9191791` in the isolated
+Linux process namespace below. It ran Node 24.19.0, npm 11.9.0, Python 3.12.14 and
+.NET 10.0.100. The local run excludes integration and performance categories from .NET.
+`buildctl gated-tests --base origin/main` found no environment-gated cases referencing
+the 80 changed paths. The GitHub integration gate remains authoritative.
+
+| Check | Result |
+| --- | --- |
+| Browser build | `npm ci`, `npm run build`, `npm run typecheck:strict` and the production asset validator passed. Vite reported large chunks. |
+| Browser lint | `npm run lint` passed with zero errors. All 76 warnings were in unchanged files. The typography check passed. |
+| Dashboard tests | `npm test` ran 1,053 files in 132 batches. 11,893 tests passed and the opt-in coupon benchmark was skipped. The benchmark passed separately with `MERIDIAN_COUPON_BENCH=1`. |
+| .NET checks | Restore, whitespace formatting, repository checks and both Release builds passed. The web workstation build reported 1,988 warnings and the test build reported 153. Neither had errors. |
+| .NET tests | All 29 groups passed. The report counted 58,665 passed, zero failed and zero skipped. |
+| Documentation | Passed both generation passes, documentation checks and provider coverage checks. The AI inventory covered 319 items and the skills check covered 28 skills. |
+| Workflow tests | Passed. The primary suite reported 3,486 tests including 29 skips, zero failures, zero errors and no quarantined modules. The additional groups of 18, 266 and 19 tests also passed. |
+
+After integrating `ecb0945c27`, the browser strict type check, lint, design-system check
+and all 14 production views passed again. All 80 focused dashboard tests passed, including
+the opt-in benchmark and upstream Data screen coverage. The combined Release build
+passed with 2,134 warnings and no errors. The focused .NET filter above passed all
+502 tests with no skips.
+
+The [Phase 3 handoff](research-execution-progress.md#phase-3-handoff) can use the
+verified navigation and evidence identities. Full historical chart and trade replay
+still requires a storage decision. No live execution path was added or exercised.
+
+### Verification environment
+
+The initial local gate caught two incomplete TypeScript test records and the missing
+screenshot entry. A benchmark fixture also saw a commit change during its run and the
+provider test's stubbed `dotnet` intercepted the PowerShell tool launcher. The individual
+modules passed on a stable commit with the native PowerShell executable. Keep the
+checkout at one revision for the entire gate. Use the Linux command below if the host
+lacks the per-process children file.
+
+The standalone `python build/scripts/docs/validate-doc-hashes.py --summary` remains
+nonzero. Clean archives of `5e0aac67a3` and `ecb0945c27` reported the same 81 findings.
+The same check reported 76 on the branch after reviewing and refreshing only `SRC-UI`
+and `SRC-UI-DASHBOARD` and generating the two local manifests. All remaining findings
+appeared in the base report. Unrelated module fingerprints were left intact.
 
 ## Test map
 

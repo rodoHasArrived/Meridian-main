@@ -150,9 +150,6 @@ export interface ResearchHistoricalResult {
       securityId: string; streamVersion: number; alias: string; symbol: string;
       termPath: string; referenceField: string; sourceValue: string; engineValue: number;
     }> | null;
-    biasWarnings?: Array<{
-      code: string; severity: "Info" | "Caution" | "Warning"; title: string; detail: string;
-    }> | null;
   };
   warnings: string[];
   dataset: ResearchDataset;

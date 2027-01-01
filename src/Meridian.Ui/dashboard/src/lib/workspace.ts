@@ -81,6 +81,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   reportingExports: "/reporting/exports",
   reportingGovernance: "/reporting/governance",
   strategy: "/strategy",
+  strategyLibrary: "/strategy/library",
   strategyDesigner: "/strategy/designer",
   strategyBuilder: "/strategy/builder",
   strategyFormulaWorkbenchLegacy: "/strategy/formula-workbench",

@@ -9,7 +9,8 @@ import {
   Sparkles
 } from "lucide-react";
 import { useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -104,6 +105,7 @@ export function QuantLabScreen() {
       scope="Strategy"
       description="Compile and execute C# / .csx scripts against Meridian's price-series, statistics, and backtesting APIs. Plots, metrics, and diagnostics returned inline."
     >
+      <Button asChild variant="outline" size="sm"><Link to={routes.strategyLibrary}>Strategy library</Link></Button>
       <Tabs
         tabs={QUANT_LAB_TABS}
         value={view}

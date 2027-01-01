@@ -95,6 +95,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
   ],
   strategy: [
     feature("strategy", "Overview", "Review strategy runs, comparisons, and research progress.", [], { match: "exact" }),
+    feature("strategyLibrary", "Strategy library", "Find a strategy, select a revision and resume its research or deployment review.", ["open strategy", "strategy workspace", "research projects", "experiments", "strategy history", "compatibility"]),
     feature("strategyWorkspaces", "Panel workspaces", "Arrange linked panels for instrument research, strategy formulation, portfolio analysis, trading supervision and accounting investigations.", ["panel workspace", "linked panels", "dock panels", "split layout", "instrument research", "research workspace"]),
     feature("strategyDesigner", "Designer", "Draft a strategy from templates and editable cells, then backtest it for a selected brokerage account.", ["design strategy", "create strategy", "strategy builder"]),
     feature("strategyBuilder", "Builder", "Write a strategy as rules in a form, with checks as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder", "strategy builder"]),

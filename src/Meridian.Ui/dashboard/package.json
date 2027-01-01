@@ -28,6 +28,7 @@
     "verify:shell": "node scripts/verify-shell.mjs",
     "verify:financial-ui": "node scripts/verify-financial-ui.mjs",
     "verify:personalization": "node scripts/verify-personalization.mjs",
+    "verify:strategy-workspace": "node scripts/verify-strategy-workspace.mjs",
     "verify:strategy-comparison": "node scripts/verify-strategy-comparison.mjs",
     "verify:demo-session": "node scripts/verify-demo-session.mjs",
     "verify:investigations": "node scripts/verify-investigations.mjs",

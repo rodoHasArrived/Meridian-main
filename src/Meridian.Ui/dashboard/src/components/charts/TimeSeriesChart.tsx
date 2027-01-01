@@ -70,6 +70,8 @@ export interface TimeSeriesChartProps extends ChartA11yProps {
    * stacked panes the same value so their day axes line up. @default 12
    */
   rightGutter?: number;
+  /** Space in pixels for formatted value labels. Match adjacent chart panes. */
+  leftGutter?: number;
   /** @default 5 */
   valueTicks?: number;
   /** @default 7 */
@@ -108,6 +110,7 @@ export function TimeSeriesChart({
   crosshairIndex = null,
   onCrosshairChange,
   showTimeAxis = true,
+  leftGutter = 64,
   rightGutter = 12,
   valueTicks = 5,
   timeTicks = 7,
@@ -118,7 +121,7 @@ export function TimeSeriesChart({
   const [plotRef, size] = useChartSize({ width: 960, height: 260 });
   const W = size.width;
   const H = size.height;
-  const plotL = 64;
+  const plotL = Math.min(leftGutter, Math.max(64, W / 3));
   const plotR = W - Math.max(12, rightGutter);
   const labelsInGutter = rightGutter >= 48;
   const plotT = 12;

@@ -38,7 +38,7 @@ export const SECURITY_MASTER_UNAVAILABLE_DETAIL =
 
 /** Studies rerun the same research backtest many times; like it, they record nothing. */
 export const RESEARCH_STUDIES_NOTICE =
-  "Studies rerun the research backtest above many times with the same window, cash, costs and cash events. They record no run and grant no authority to trade, paper trade, or promote the strategy.";
+  "Studies repeat the research backtest with the same window, cash, costs and cash events. They record no run and grant no authority to trade, paper trade, or promote the strategy.";
 
 export const STUDY_RUNNING_BLOCKER = "Wait for the study to finish. Studies run many backtests and can take a while.";
 

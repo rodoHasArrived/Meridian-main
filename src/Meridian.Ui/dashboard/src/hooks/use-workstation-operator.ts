@@ -80,6 +80,7 @@ export function useWorkstationOperator() {
     hostUnreachable: failure === "unreachable",
     /** When the host last confirmed who is signed in (this device's clock). */
     lastVerifiedAt,
+    strategyReadOnly: operator.caller?.permissionNames?.includes("ManageStrategies") === false,
     canManageProviders: operator.caller?.canManageProviders === true,
     canManageCredentials: operator.caller?.canManageCredentials === true,
     ready: operator.caller !== undefined,

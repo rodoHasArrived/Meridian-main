@@ -1,8 +1,9 @@
 // Research backtest for the definition in the editor: run assumptions, then the summary, baseline
 // comparison, equity curve, attribution, trades, decisions, fills and data-quality findings the
 // service returns, with the charts from `strategy-builder-charts.tsx`. Nothing here records a run.
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { PlayCircle } from "lucide-react";
+import { biasFindings } from "@/features/strategy-workspace/findings";
 import { ChartCard, EquityCurve } from "@/components/charts";
 import { MetricTile } from "@/components/data/metric-tile";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -27,7 +28,7 @@ import {
 } from "@/screens/strategy-builder-screen.copy";
 import { WindowUseNotice } from "@/screens/strategy-builder-window-use";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
-import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
+import { BACKTEST_AXIS_WIDTH, BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import { ChangedBarsPanel, DataCutoffField, RunDataCutoff } from "@/screens/strategy-builder-bar-versions";
 import { BacktestDataBasis, WorkingSetBasisField } from "@/screens/strategy-builder-working-set";
@@ -69,6 +70,8 @@ import {
 } from "@/screens/strategy-builder-screen.view-model";
 
 interface BacktestPanelProps {
+  selectedDay?: string | null;
+  selectDay?: (day: string) => void;
   form: BacktestForm;
   formErrors: Record<string, string>;
   summary: ValidationSummary;
@@ -210,7 +213,9 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
 
 const NO_INSTRUMENTS: StrategyDefinition["instruments"] = [];
 
-function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, onFormChange }: {
+function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, onFormChange, selectedDay, selectDay }: {
+  selectedDay?: string | null;
+  selectDay?: (day: string) => void;
   dataCutoff: string;
   onFormChange: BacktestPanelProps["onFormChange"];
   result: StrategyBuilderBacktestResponse;
@@ -220,12 +225,17 @@ function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, 
 }) {
   const tiles = useMemo(() => (result.summary ? buildBacktestTiles(result.summary) : []), [result.summary]);
   const chart = useMemo(() => buildEquityChart(result.equity), [result.equity]);
+  const [hover, setHover] = useState<number | null>(null);
+  const selectedIndex = chart && selectedDay ? chart.labels.indexOf(selectedDay) : -1;
+  const crosshair = hover !== null && chart && hover < chart.points.length ? hover : selectedIndex >= 0 ? selectedIndex : null;
   const decisions = useMemo(() => buildDecisionRows(result.journal), [result.journal]);
   const seriesNames = useMemo(() => decisionSeriesNames(result.seriesNames, decisions), [result.seriesNames, decisions]);
   const fills = useMemo(() => (result.fills ?? []).map((fill, index) => ({ ...fill, id: `${fill.date}:${index}` })), [result.fills]);
   const instruments = useMemo(() => buildInstrumentStatusLines(result.validation), [result.validation]);
   const blockingFindings = result.validation.diagnostics.filter((diagnostic) => diagnostic.severity === "Error");
-  const warnings = useMemo(() => splitBacktestWarnings(result.warnings, result.dataQuality), [result.warnings, result.dataQuality]);
+  const warnings = useMemo(() => splitBacktestWarnings(
+    [...result.warnings ?? [], ...biasFindings(result.biasWarnings)], result.dataQuality
+  ), [result.warnings, result.dataQuality, result.biasWarnings]);
   const comparison = useMemo(
     () => (result.summary ? buildBaselineComparison(result.summary, result.baseline) : []),
     [result.summary, result.baseline]
@@ -416,6 +426,11 @@ function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, 
             >
               <EquityCurve
                 ariaLabel="Backtest equity curve"
+                leftGutter={BACKTEST_AXIS_WIDTH}
+                crosshairIndex={crosshair}
+                crosshairLabel="Explore daily equity. Use arrow keys, then Enter to select a day."
+                onCrosshairChange={selectDay ? setHover : undefined}
+                onPointActivate={selectDay ? index => selectDay(chart.labels[index]) : undefined}
                 ariaDescription={chart.description}
                 accessibleData={chart.accessibleData}
                 series={[
@@ -432,6 +447,11 @@ function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, 
           ) : (
             <p className="text-sm text-muted-foreground">There are too few days to draw an equity curve.</p>
           )}
+          {chart && selectDay && <p role="status" className="text-xs text-muted-foreground">
+            {selectedIndex >= 0 ? <>Selected close · {chart.labels[selectedIndex]} · {formatAmount(chart.points[selectedIndex])}
+              {" · "}{fills.filter(fill => fill.date === selectedDay).length} fills</> :
+              "Select a close with the pointer or use arrow keys and Enter on the equity chart."}
+          </p>}
           <BacktestDrawdownChart equity={result.equity} />
           </div>
 
@@ -541,7 +561,7 @@ function BacktestResults({ result, definition, stale, regimeSeries, dataCutoff, 
 
 export function StrategyBuilderBacktestPanel({
   form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun,
-  seriesNames = NO_SERIES, resultRegimeSeries = null, definitionSymbols = NO_SERIES
+  seriesNames = NO_SERIES, resultRegimeSeries = null, definitionSymbols = NO_SERIES, selectedDay, selectDay
 }: BacktestPanelProps) {
   const id = useId();
   const running = busy === "running";
@@ -633,6 +653,7 @@ export function StrategyBuilderBacktestPanel({
           ) : null}
         </div>
         {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries}
+          selectedDay={selectedDay} selectDay={selectDay}
           dataCutoff={form.dataReceivedThrough} onFormChange={onFormChange} /> : null}
       </CardContent>
     </Card>

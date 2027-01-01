@@ -2,7 +2,7 @@
 
 - **Status** — Active working plan
 - **Owner** — Strategy Analytics
-- **Reviewed** — 2026-12-31
+- **Reviewed** — 2027-01-01
 
 Start with [progress](research-execution-progress.md) and [validation](research-execution-validation.md).
 The [strategy dictionary](../../domain/strategy-order-execution.md) defines the records.
@@ -10,13 +10,14 @@ The [roadmap registry](../../roadmap/README.md) owns delivery status.
 
 ## Ten phases
 
-Phase 1 is the assigned scope. The grouping of phases 2–10 is a working sequence for subsequent
-sessions. Confirm their detailed requirements before implementation.
+Phase 1 established the research contracts. Phase 2 adds the strategy library and browser
+workspace described in the [handoff](research-execution-progress.md#phase-2-workspace).
+The grouping of phases 3–10 remains a working sequence. Confirm each phase's scope before implementation.
 
 | Phase | Outcome | Dependency or decision |
 | --- | --- | --- |
 | 1 | Durable projects, configurations, attempts, results and lineage | Reuse scoped Builder data, sealed inputs, history and the bounded study worker. Keep execution closed. |
-| 2 | Develop a hypothesis and formulate a strategy in a project | Use revision conflicts, project ownership and archive semantics. |
+| 2 | Find a strategy and follow a revision from hypothesis to evidence and preparation | Preserve authoring identities, project ownership, revision conflicts, archive semantics and research-only restrictions. |
 | 3 | Run and inspect historical and interactive research | Show actual inputs, data limitations, progress and failures. |
 | 4 | Branch experiments and select a baseline | Preserve parent identities and show effective parameter and dataset differences. |
 | 5 | Compare strategies and results | Establish which metrics, calendars, costs and windows are comparable. |
