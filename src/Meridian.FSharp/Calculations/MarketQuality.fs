@@ -122,14 +122,13 @@ let assessQuote now config maxBps minSize (q: QuoteEvent) =
 /// Signed round-trip spread in price units, measured against a later midpoint.
 [<CompiledName("RealizedSpread")>]
 let realizedSpread (trade: TradeEvent) (later: QuoteEvent) =
-    if trade.Symbol <> later.Symbol || trade.Timestamp >= later.Timestamp || trade.Price <= 0m ||
-       later.BidPrice <= 0m || later.AskPrice <= later.BidPrice then None
+    if trade.Symbol <> later.Symbol || trade.Timestamp >= later.Timestamp then None
     else
-        Spread.midPriceFromQuote later |> Option.bind (fun mid ->
-            match trade.Side with
-            | AggressorSide.Buyer -> Some (2m * (trade.Price-mid))
-            | AggressorSide.Seller -> Some (2m * (mid-trade.Price))
-            | AggressorSide.Unknown -> None)
+        let spread = Spread.signedTradeSpread trade.Price later.BidPrice later.AskPrice
+        match trade.Side with
+        | AggressorSide.Buyer -> spread
+        | AggressorSide.Seller -> Option.map (~-) spread
+        | AggressorSide.Unknown -> None
 
 /// Nearest-rank percentile, excluding invalid and crossed quotes.
 [<CompiledName("SpreadPercentileBps")>]

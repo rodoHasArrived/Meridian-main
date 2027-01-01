@@ -77,8 +77,11 @@ module LoanScenarios =
             period.IndexRate |> Option.map (fun r ->
                 DirectLending.calculateAllInRate r (spread + path.IndexShockBps) floor cap)
 
+    let private roundAmount (terms: Terms) (amount: decimal) =
+        Decimal.Round(amount,terms.CurrencyDecimals,MidpointRounding.AwayFromZero)
+
     let private project (terms: Terms) (path: Path) =
-        let round (n: decimal) = Decimal.Round(n,terms.CurrencyDecimals,MidpointRounding.AwayFromZero)
+        let round = roundAmount terms
         let payments = ResizeArray<Payment>()
         let mutable principal = terms.Principal
         let mutable previous = terms.AsOf
@@ -89,6 +92,7 @@ module LoanScenarios =
                 let day = period.Due
                 if day <= previous || period.YearFraction <= 0m || period.DiscountFactor <= 0m ||
                    period.ScheduledPrincipal < 0m || period.Prepayment < 0m ||
+                   round period.ScheduledPrincipal <> period.ScheduledPrincipal || round period.Prepayment <> period.Prepayment ||
                    period.CollateralValue |> Option.exists (fun c -> c < 0m) then
                     failure <- Some (InvalidPeriod(path.Name,day))
                 elif period.Prepayment > 0m && not terms.PrepaymentAllowed then
@@ -111,7 +115,7 @@ module LoanScenarios =
                                 false
                             | Some minimum,Some collateral -> collateral < closing * minimum
                             | _ -> false
-                        if closing < 0m || round payment <> payment then failure <- Some (InvalidPeriod(path.Name,day))
+                        if closing < 0m then failure <- Some (InvalidPeriod(path.Name,day))
                         payments.Add { Due=day; Opening=principal; Interest=interest; Capitalized=pik
                                        PrincipalPaid=payment; Penalty=penalty; Closing=closing; Cash=cash; CoverageBreach=breach }
                         presentValue <- presentValue + cash * period.DiscountFactor
@@ -136,6 +140,7 @@ module LoanScenarios =
                 String.IsNullOrWhiteSpace index ||
                 (match floor,cap with Some lo,Some hi -> lo > hi | _ -> false)
         if terms.Principal <= 0m || invalidRate || terms.CurrencyDecimals < 0 || terms.CurrencyDecimals > 4 ||
+           roundAmount terms terms.Principal <> terms.Principal ||
            terms.PrepaymentPenalty < 0m || terms.MinCollateralCoverage |> Option.exists (fun c -> c <= 0m) then
             Error InvalidTerms
         elif isNull paths || paths.Length = 0 ||

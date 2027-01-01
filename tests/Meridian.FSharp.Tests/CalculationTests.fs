@@ -524,6 +524,19 @@ let ``Spread statistics consume one stream once and ignore invalid pairs`` () =
 module Quality = Meridian.FSharp.Calculations.MarketQuality
 
 [<Fact>]
+let ``Trade spreads exclude unusable prices and overflow without losing valid signed moves`` () =
+    for execution,bid,ask in [0m,10m,11m;11m,11m,10m;Decimal.MaxValue,10m,11m] do
+        Assert.True((SpreadCalc.effectiveSpread execution bid ask).IsNone)
+        Assert.True((SpreadCalc.effectiveSpreadBps execution bid ask).IsNone)
+    let huge = Decimal.MaxValue / 100m
+    Assert.True((SpreadCalc.effectiveSpread huge 1m 2m).IsSome)
+    Assert.True((SpreadCalc.effectiveSpreadBps huge 1m 2m).IsNone)
+    let quote = { createTestQuote 10m 1L 11m 1L with Timestamp=DateTimeOffset.UnixEpoch.AddSeconds 1. }
+    let sell price = { createTestTrade price 1L AggressorSide.Seller 1L with Timestamp=DateTimeOffset.UnixEpoch }
+    Assert.True((Quality.realizedSpread (sell Decimal.MaxValue) quote).IsNone)
+    Assert.Equal(Some -1m,Quality.realizedSpread (sell 11m) quote)
+
+[<Fact>]
 let ``Session uses half open boundaries deduplicates and does not backfill the opening gap`` () =
     let at = DateTimeOffset.UnixEpoch
     let trade seqNo seconds price =

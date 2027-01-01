@@ -80,22 +80,26 @@ let relativeSpread (bidPrice: decimal) (askPrice: decimal) : decimal option =
         Some (spread / mid * 100m)
     | _ -> None
 
+/// Twice the signed distance to the midpoint. A crossed or locked book cannot
+/// support a spread. The distance may fit decimal even when doubling it does not.
+let internal signedTradeSpread (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) =
+    if tradePrice <= 0m || bidPrice <= 0m || askPrice <= bidPrice then None
+    else
+        try Some (2m * (tradePrice - midpoint bidPrice askPrice))
+        with :? OverflowException -> None
+
 /// Calculate effective spread from trade price and mid-price.
 /// Effective spread = 2 * |trade price - mid price|
 [<CompiledName("EffectiveSpread")>]
 let effectiveSpread (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) : decimal option =
-    match midPrice bidPrice askPrice with
-    | Some mid when mid > 0m ->
-        Some (2m * abs(tradePrice - mid))
-    | _ -> None
+    signedTradeSpread tradePrice bidPrice askPrice |> Option.map abs
 
 /// Calculate effective spread in basis points.
 [<CompiledName("EffectiveSpreadBps")>]
 let effectiveSpreadBps (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) : decimal option =
-    match midPrice bidPrice askPrice, effectiveSpread tradePrice bidPrice askPrice with
-    | Some mid, Some effSpread when mid > 0m ->
-        Some (effSpread / mid * 10000m)
-    | _ -> None
+    effectiveSpread tradePrice bidPrice askPrice |> Option.bind (fun spread ->
+        try Some (spread / midpoint bidPrice askPrice * 10000m)
+        with :? OverflowException -> None)
 
 /// Calculate quoted half-spread (half of bid-ask spread).
 [<CompiledName("HalfSpread")>]

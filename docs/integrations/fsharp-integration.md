@@ -136,12 +136,16 @@ sequence numbers unique within each symbol, venue and stream. A conflicting sequ
 invalidates the session. A duplicate is counted once.
 
 `MarketQuality` reports liquidity, realized spread, percentiles and log-return volatility.
+Effective and realized spreads require positive trade and quote prices and a bid below
+the ask. An unrepresentable spread returns `None`. A realized spread can be negative.
 `QuoteHealth.summarize` expects one symbol's selection evidence and reports per-provider
 quality separately from connection telemetry. `ExecutionScenarios` simulates an all-or-none
 fill at the crossing quote with fees, participation and slippage. Portfolio stress uses
 one reporting currency, units per position and daily volume in the same units. Rate and
 spread moves are basis points. Returns and volatility changes are fractions. Bond flows
-use the supplied settlement schedule. Option theta uses elapsed years. Exposures and
+use the supplied settlement schedule. Option scenarios apply the same spot, volatility,
+rate and time changes as the single-holding model. Expiry uses intrinsic value.
+Later horizons require settlement instructions and are rejected. Exposures and
 loss limits in these scenarios are mark-based, so derivatives still require the existing
 notional, margin and trading gates.
 
@@ -156,7 +160,8 @@ Merger consideration excludes tax-lot treatment.
 
 `LoanScenarios.evaluate` requires positive scenario probabilities totaling exactly one,
 ordered due dates, contractual year fractions, positive discount factors and explicit
-floating fixings. Specify residual recovery as a fraction of remaining principal on the
+floating fixings. Opening principal, scheduled repayments and prepayments must each fit
+the currency's minor units. Specify residual recovery as a fraction of remaining principal on the
 final date. The impairment estimate compares principal with expected discounted cash.
 Servicing commands offer explicit-time entry points. Retain the command clock, drawdown,
 accrual, transaction and allocation IDs. Supply allocation identities in emitted order.

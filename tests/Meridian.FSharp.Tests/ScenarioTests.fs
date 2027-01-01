@@ -7,6 +7,7 @@ open Meridian.Contracts.FixedIncome
 open Meridian.FSharp.Domain.MarketEvents
 open Meridian.FSharp.Ledger
 open Meridian.FSharp.Pricing
+open Meridian.FSharp.Risk
 open Meridian.FSharp.Risk.ExecutionScenarios
 
 let private now = DateTimeOffset.UnixEpoch
@@ -67,6 +68,20 @@ let ``Portfolio shock retains gross exposure and does not reuse daily liquidity 
     Assert.Equal(3,result.Breaches.Length)
     Assert.True(stress limits shock [|holding;holding|] |> Result.isError)
     Assert.True(stress limits shock [|holding;{short with DailyVolume=1m}|] |> Result.isError)
+
+[<Fact>]
+let ``Contract stress and single holding moves agree through expiry`` () =
+    let exposure = UnitExposure.Option(terms,0)
+    let unitValue = HoldingScenarios.Value exposure
+    let position = {holding with Exposure=EuropeanOption terms; SignedUnits= -3m; Multiplier=100m}
+    for elapsed in [0.;0.5;terms.Years] do
+        let change = {shock with UnderlyingReturn=0.1m; VolatilityChange=0.05; RateMove= -65m<Bps>; YearsElapsed=elapsed}
+        let move: HoldingMove =
+            { PriceReturn=change.UnderlyingReturn; VolatilityChange=change.VolatilityChange
+              RateBps=decimal change.RateMove; YearsLater=elapsed }
+        let expected = HoldingScenarios.Change(exposure,unitValue,move) * position.SignedUnits * position.Multiplier
+        let result = stress limits change [|position|] |> value
+        Assert.Equal(expected,result.MarketChange)
 
 [<Fact>]
 let ``Bond duration convexity and full revaluation agree on direction`` () =

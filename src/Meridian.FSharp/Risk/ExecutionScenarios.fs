@@ -131,11 +131,9 @@ let private reprice shock = function
         let result = FixedIncome.Revalue(terms,decimal shock.RateMove,decimal shock.SpreadMove)
         result.Baseline.DirtyPrice,result.Stressed.DirtyPrice
     | EuropeanOption spec ->
-        let changed =
-            { spec with Spot = spec.Spot * float (1m + shock.UnderlyingReturn)
-                        Rate = spec.Rate + float (shock.RateMove / 10000m<Bps>)
-                        Years = spec.Years - shock.YearsElapsed
-                        Volatility = spec.Volatility + shock.VolatilityChange }
+        // A horizon beyond expiry needs settlement and reinvestment instructions.
+        if shock.YearsElapsed > spec.Years then invalidArg (nameof shock) "Horizon exceeds option maturity."
+        let changed = OptionMove.apply spec shock.UnderlyingReturn shock.VolatilityChange (decimal shock.RateMove) shock.YearsElapsed
         decimal (BlackScholes.european spec).Price,decimal (BlackScholes.european changed).Price
 
 /// Exit horizons aggregate same-symbol lots before consuming the volume budget.

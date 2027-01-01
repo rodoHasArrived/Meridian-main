@@ -43,6 +43,23 @@ let ``Probability weighted loan cash flows account for caps prepayment impairmen
         Assert.True(LoanScenarios.evaluate loan [|{path with Periods=[|invalid|]}|] |> Result.isError)
 
 [<Fact>]
+let ``Loan principal and each repayment component must fit the currency precision`` () =
+    let evaluate terms payment = LoanScenarios.evaluate terms [|{ path with Periods=[|payment|] }|]
+    // Full recovery rounded to 800.01 would imply a negative loss on 800.009 outstanding.
+    match evaluate { loan with Principal=1000.009m } period with
+    | Error LoanScenarios.InvalidTerms -> ()
+    | other -> failwithf "%A" other
+    // Even if the total is exact, the prepayment amount determines its own penalty.
+    let split = {period with ScheduledPrincipal=99.999m; Prepayment=100.001m}
+    match evaluate loan split with
+    | Error (LoanScenarios.InvalidPeriod(name,due)) ->
+        Assert.Equal(path.Name,name)
+        Assert.Equal(period.Due,due)
+    | other -> failwithf "%A" other
+    let threeDecimals = {loan with Principal=1000.009m; CurrencyDecimals=3}
+    Assert.Equal(0m, (evaluate threeDecimals split |> get).ExpectedPrincipalLoss)
+
+[<Fact>]
 let ``Principal roll forward reconciles under generated amortizations and PIK`` () =
     let property (n:byte) (pik:bool) =
         let payment = { period with ScheduledPrincipal=decimal n; CapitalizeInterest=pik }

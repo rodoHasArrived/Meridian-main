@@ -61,11 +61,11 @@
 
     <!-- Risk and promotion policy -->
     <Compile Include="Risk/RiskTypes.fs" />
-    <Compile Include="Risk/ExecutionScenarios.fs" />
     <Compile Include="Risk/Distribution.fs" />
     <Compile Include="Risk/PortfolioRisk.fs" />
     <Compile Include="Risk/Scenarios.fs" />
     <Compile Include="Risk/HoldingScenarios.fs" />
+    <Compile Include="Risk/ExecutionScenarios.fs" />
     <Compile Include="Risk/OrderValuation.fs" />
     <Compile Include="Risk/RiskRules.fs" />
     <Compile Include="Risk/BracketRules.fs" />
