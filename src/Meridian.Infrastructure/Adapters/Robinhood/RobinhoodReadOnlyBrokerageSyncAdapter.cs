@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Adapters.Core;
+using Read = Meridian.ProviderSdk.ProviderCapabilityKind;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Infrastructure.Adapters.Robinhood;
@@ -42,6 +44,9 @@ public sealed record RobinhoodReadOnlyBrokerageOptions(
 /// This adapter consumes normalized Meridian brokerage DTO payloads from configured endpoints;
 /// it intentionally does not call Robinhood's unofficial trading endpoints or store passwords.
 /// </summary>
+[BrokerageAccountReads(Read.ExecutionHistory, Read.CashTransactions, Read.ReconciliationFeed,
+    Read.SettlementStatus, Read.MarginAndFinancing, Read.MarginRequirements,
+    Read.SecuritiesBorrow, Read.BorrowAvailability, Read.CollateralHoldings)]
 public sealed class RobinhoodReadOnlyBrokerageSyncAdapter :
     IBrokerageAccountCatalog,
     IBrokeragePortfolioSync,

@@ -46,6 +46,73 @@ public sealed class ProviderAccountCapabilityDeclarationTests : IDisposable
 
     // ---- The declarations ----
 
+    // These exact sets predate the move from family exceptions to positive read declarations.
+    [Theory]
+    [InlineData("alpaca", "OrderExecution ExecutionHistory AccountBalances AccountPositions CashTransactions ReconciliationFeed MarginAndFinancing MarginRequirements")]
+    [InlineData("ibkr", "OrderExecution ExecutionHistory AccountBalances AccountPositions ReconciliationFeed SettlementStatus MarginAndFinancing MarginRequirements")]
+    [InlineData("robinhood", "OrderExecution ExecutionHistory AccountBalances AccountPositions CashTransactions ReconciliationFeed SettlementStatus MarginAndFinancing SecuritiesBorrow BorrowAvailability MarginRequirements CollateralHoldings")]
+    [InlineData("snaptrade", "AccountBalances AccountPositions")]
+    [InlineData("schwab", "AccountBalances AccountPositions")]
+    [InlineData("ibkr-web", "AccountBalances AccountPositions")]
+    [InlineData("ib-flex", "ExecutionHistory AccountBalances AccountPositions CashTransactions ReconciliationFeed SettlementStatus MarginAndFinancing SecuritiesBorrow BorrowAvailability MarginRequirements CollateralHoldings")]
+    [InlineData("plaid", "AccountBalances CashTransactions BankStatements ReconciliationFeed")]
+    public void CompatibilityMatrix_PreservesEveryEstablishedAccountOffer(string family, string offers)
+    {
+        ProviderAccountCapabilityCatalog.ForFamily(family).Select(item => item.Capability.ToString())
+            .Should().BeEquivalentTo(offers.Split(' '));
+    }
+
+    [Fact]
+    public void NewReader_OnlyGainsTheOptionalFactsItExplicitlyDeclares()
+    {
+        var minimal = ProviderAccountCapabilityCatalog.DescribeBrokerage("new", null, typeof(MinimalReader));
+        minimal.Select(item => item.Capability).Should().Equal(
+            ProviderCapabilityKind.AccountBalances, ProviderCapabilityKind.AccountPositions);
+
+        var richer = ProviderAccountCapabilityCatalog.DescribeBrokerage("new", null, typeof(SettlementReader));
+        richer.Select(item => item.Capability).Should().BeEquivalentTo(
+            new[] { ProviderCapabilityKind.AccountBalances, ProviderCapabilityKind.AccountPositions, ProviderCapabilityKind.SettlementStatus });
+
+        var supplementary = ProviderAccountCapabilityCatalog.DescribeBrokerage("new", null,
+            typeof(Meridian.Infrastructure.Adapters.Alpaca.AlpacaBrokerageGateway));
+        supplementary.Should().NotContain(item => item.Capability == ProviderCapabilityKind.OrderExecution);
+    }
+
+    [Theory]
+    [InlineData(typeof(InvalidOrderReader))]
+    [InlineData(typeof(MissingActivityContract))]
+    public void InvalidReadDeclaration_CannotPromoteAReader(Type reader)
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            ProviderAccountCapabilityCatalog.DescribeBrokerage("new", null, reader));
+    }
+
+    [Theory]
+    [InlineData("schwab")]
+    [InlineData("ib-flex")]
+    [InlineData("snaptrade")]
+    public void GenericRegistryClaimsCannotPromoteKnownReadOnlyFamilies(string family)
+    {
+        var connection = Connection("test", family, ProviderConnectionType.Brokerage, ProviderConnectionMode.Live);
+        ProviderConnectionCapabilitySupport.Evaluate(connection, new OrdersAdapter(), ProviderCapabilityKind.OrderExecution)
+            .Basis.Should().Be(ProviderCapabilitySupportBasis.NotSupported);
+    }
+
+    private abstract class MinimalReader : IBrokeragePortfolioSync
+    {
+        public abstract string ProviderId { get; }
+        public abstract Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string externalAccountId, CancellationToken ct = default);
+    }
+
+    [BrokerageAccountReads(ProviderCapabilityKind.SettlementStatus)]
+    private abstract class SettlementReader : MinimalReader { }
+
+    [BrokerageAccountReads(ProviderCapabilityKind.OrderExecution)]
+    private abstract class InvalidOrderReader : MinimalReader { }
+
+    [BrokerageAccountReads(ProviderCapabilityKind.CashTransactions)]
+    private abstract class MissingActivityContract : MinimalReader { }
+
     [Fact]
     public void EveryDeclaration_NamesAnAdapterTypeThatImplementsItsContract()
     {

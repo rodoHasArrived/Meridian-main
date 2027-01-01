@@ -101,7 +101,6 @@ public static class ProviderConnectionEntitlementReportBuilder
         IReadOnlyList<HistoricalAccessObservation>? historicalAccess)
     {
         var accounts = new List<ProviderConnectionAccountEntitlementDto>();
-        var matchedStates = new List<BrokerReportedAccountStateDto>();
         var unmatched = new List<ProviderConnectionUnmatchedAccountDto>();
         foreach (var state in states
                      .OrderBy(static state => state.ExternalAccountId, StringComparer.OrdinalIgnoreCase)
@@ -113,7 +112,7 @@ public static class ProviderConnectionEntitlementReportBuilder
                 continue;
             }
 
-            matchedStates.Add(state);
+            var freshness = BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter);
             accounts.Add(new ProviderConnectionAccountEntitlementDto(
                 state.FundAccountId,
                 state.ExternalAccountId,
@@ -130,12 +129,13 @@ public static class ProviderConnectionEntitlementReportBuilder
                 state.Restrictions ?? [],
                 ReadComplete: state.IsComplete)
             {
-                Freshness = BrokerObservationFreshness.Classify(state.ReportedAt, generatedAt, staleAfter)
+                Freshness = freshness,
+                Capabilities = AccountEvidence(report.Capabilities, state, freshness)
             });
         }
 
         var capabilities = report.Capabilities
-            .Select(row => BuildCapability(row, accounts, matchedStates, historicalAccess, generatedAt))
+            .Select(row => BuildCapability(row, accounts, historicalAccess, generatedAt))
             .ToArray();
 
         var notes = new List<string> { ScopeNote, AuthorityNote };
@@ -185,6 +185,15 @@ public static class ProviderConnectionEntitlementReportBuilder
             return $"The linked account was synced through provider '{state.ProviderId}', but this connection belongs to provider family '{report.ProviderFamilyId}'.";
         }
 
+        // A connection identifier may survive a change of environment. ReadOnly describes
+        // authority, so it tells us nothing about whether the account is live or paper.
+        var environment = state.Environment?.Trim();
+        if ((report.ConnectionMode == "Live" && string.Equals(environment, "paper", StringComparison.OrdinalIgnoreCase))
+            || (report.ConnectionMode == "Paper" && string.Equals(environment, "live", StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"The linked account's {environment} environment differs from this connection's {report.ConnectionMode} mode.";
+        }
+
         if (report.Accounts is { Count: > 0 } listed)
         {
             // Listed accounts are compared exactly, as account sync compares them.
@@ -202,10 +211,40 @@ public static class ProviderConnectionEntitlementReportBuilder
         return null;
     }
 
+    // Describe only the account that survived the connection and account scope checks above.
+    // Keep routing state alongside the evidence, even when a read-only connection has trading flags.
+    private static IReadOnlyList<ProviderAccountCapabilityEvidenceDto> AccountEvidence(
+        IReadOnlyList<ProviderConnectionCapabilityRowDto> rows,
+        BrokerReportedAccountStateDto account,
+        BrokerObservationFreshnessDto freshness)
+    {
+        var result = new List<ProviderAccountCapabilityEvidenceDto>();
+        foreach (var row in rows)
+        {
+            if (!Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var kind)
+                || !ProviderAccountCapabilityCatalog.Covers(kind))
+                continue;
+
+            var modeRefusal = row.Support == nameof(ProviderCapabilitySupportBasis.RefusedByConnectionMode);
+            var declared = row.Support == nameof(ProviderCapabilitySupportBasis.DeclaredByAdapter)
+                || (modeRefusal && row.DeclaredBy is not null);
+            var facts = declared && account.ReportedAt.HasValue ? ReportedFigures(kind, account) : [];
+            var assumed = row.Support == nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType)
+                || (modeRefusal && !declared);
+            var state = assumed ? "Unverified"
+                : !declared ? "Unavailable"
+                : facts.Count == 0 ? "Declared"
+                : freshness == BrokerObservationFreshnessDto.Stale ? "Stale"
+                : Reported;
+
+            result.Add(new(row.Capability, row.DeclaredBy, row.State, state, facts));
+        }
+        return result;
+    }
+
     private static ProviderConnectionCapabilityEntitlementDto BuildCapability(
         ProviderConnectionCapabilityRowDto row,
         IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts,
-        IReadOnlyList<BrokerReportedAccountStateDto> states,
         IReadOnlyList<HistoricalAccessObservation>? historicalAccess,
         DateTimeOffset now)
     {
@@ -232,7 +271,7 @@ public static class ProviderConnectionEntitlementReportBuilder
         }
         else if (Enum.TryParse<ProviderCapabilityKind>(row.Capability, out var kind) && ProviderSafetyModes.IsReportedOnly(kind))
         {
-            (entitlement, reason, lastAnswered, var stale) = DescribeReportedFact(row, kind, accounts, states);
+            (entitlement, reason, lastAnswered, var stale) = DescribeReportedFact(row, accounts);
             staleEvidence = stale.Count > 0;
             reason += DescribeStale(stale);
         }
@@ -280,9 +319,7 @@ public static class ProviderConnectionEntitlementReportBuilder
     /// </summary>
     private static (string Entitlement, string Reason, DateTimeOffset? LastReported, IReadOnlyCollection<string> Stale) DescribeReportedFact(
         ProviderConnectionCapabilityRowDto row,
-        ProviderCapabilityKind kind,
-        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts,
-        IReadOnlyList<BrokerReportedAccountStateDto> states)
+        IReadOnlyList<ProviderConnectionAccountEntitlementDto> accounts)
     {
         if (row.Support is not (nameof(ProviderCapabilitySupportBasis.DeclaredByAdapter)
             or nameof(ProviderCapabilitySupportBasis.AssumedFromConnectionType)))
@@ -299,10 +336,9 @@ public static class ProviderConnectionEntitlementReportBuilder
         var unreported = new List<string>();
         var stale = new List<string>();
         DateTimeOffset? last = null;
-        for (var i = 0; i < accounts.Count; i++)
+        foreach (var account in accounts)
         {
-            var account = accounts[i];
-            var figures = account.ReportedAt is null ? [] : ReportedFigures(kind, states[i]);
+            var figures = account.Capabilities.First(item => item.Capability == row.Capability).ReportedFacts;
             if (figures.Count == 0)
             {
                 unreported.Add($"account '{account.ExternalAccountId}' ({(account.ReportedAt is null ? "no account evidence retained" : ReportedDetail(account))})");
@@ -339,6 +375,17 @@ public static class ProviderConnectionEntitlementReportBuilder
 
         switch (kind)
         {
+            case ProviderCapabilityKind.OrderExecution:
+                Add(state.TradingBlocked == true, "trading blocked");
+                Add(state.AccountBlocked == true, "account blocked");
+                Add(state.IsComplete && state.TradingBlocked == false && state.AccountBlocked == false,
+                    "trading and account blocks reported clear");
+                break;
+            case ProviderCapabilityKind.AccountBalances:
+                Add(state.Cash is not null, "cash");
+                Add(state.Equity is not null, "equity");
+                Add(state.BuyingPower is not null, "buying power");
+                break;
             case ProviderCapabilityKind.SettlementStatus:
                 Add(state.SettledCash is not null, "settled cash");
                 Add(state.UnsettledCash is not null, "unsettled cash");
@@ -388,7 +435,7 @@ public static class ProviderConnectionEntitlementReportBuilder
             // and records the omission only as an incomplete read.
             if (account.TradingBlocked == true || account.AccountBlocked == true)
                 blocked.Add(account);
-            else if (account.TradingBlocked == false && account.AccountBlocked == false && account.ReadComplete)
+            else if (account.TradingBlocked == false && account.AccountBlocked == false && account.ReadComplete && account.ReportedAt.HasValue)
                 allowed.Add(account);
             else
                 unreported.Add(account);

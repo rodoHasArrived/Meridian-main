@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { formatTimestamp } from "@/lib/format";
 import { describeApiError } from "@/lib/api-errors";
 import { getProviderConnectionCapabilities, getProviderConnectionEntitlements } from "@/lib/api/provider-ownership.api";
 import { capabilityLabel } from "@/lib/provider-capability-label";
@@ -131,10 +132,31 @@ function institutionCell(row: ProviderConnectionCapabilityRow, entitlements: Pro
   const match: ProviderConnectionCapabilityEntitlement | undefined =
     entitlements.capabilities.find(candidate => candidate.capability === row.capability);
   if (!match) return <span className="text-muted-foreground">Not available</span>;
+  const observations = entitlements.accounts.flatMap(account => {
+    const evidence = account.capabilities?.find(item => item.capability === row.capability);
+    return evidence ? [{ account, evidence }] : [];
+  });
   return <>
     <span className="font-medium">{entitlementText(match)}</span>
     {match.staleEvidence ? <span className="block font-medium">Stale: last said, not current</span> : null}
     <span className="block text-muted-foreground">{match.entitlementReason}</span>
+    {observations.length > 0 ? (
+      <details className="mt-1">
+        <summary className="cursor-pointer font-medium" aria-label={`Account evidence for ${capabilityLabel(row.capability)}`}>By account</summary>
+        <ul className="mt-1 grid gap-2">
+          {observations.map(({ account, evidence }) => (
+            <li key={account.fundAccountId}>
+              <span className="font-medium">{account.externalAccountId} · {evidence.state}</span>
+              {evidence.reportedFacts.length > 0 ? <span className="block">{evidence.reportedFacts.join(", ")}</span> : null}
+              <span className="block text-muted-foreground">
+                {account.reportedAt ? <time dateTime={account.reportedAt}>{formatTimestamp(account.reportedAt)}</time> : "No dated report"}
+                {account.reportedAt && !account.readComplete ? " · Partial read" : null}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    ) : null}
   </>;
 }
 

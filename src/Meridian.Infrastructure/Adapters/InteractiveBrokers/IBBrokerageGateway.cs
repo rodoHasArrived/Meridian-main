@@ -8,6 +8,8 @@ using Meridian.Core.Pipeline;
 using Meridian.Domain.Collectors;
 using Meridian.Domain.Events;
 using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Adapters.Core;
+using Read = Meridian.ProviderSdk.ProviderCapabilityKind;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Microsoft.Extensions.Logging;
@@ -28,6 +30,8 @@ namespace Meridian.Infrastructure.Adapters.InteractiveBrokers;
 [ImplementsAdr("ADR-001", "IB brokerage provider implementation")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
+[BrokerageAccountReads(Read.ExecutionHistory, Read.ReconciliationFeed, Read.SettlementStatus,
+    Read.MarginAndFinancing, Read.MarginRequirements)]
 public sealed partial class IBBrokerageGateway :
     IBrokerageGateway,
     IExecutionGatewayModeProvider,

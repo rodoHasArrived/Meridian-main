@@ -1,8 +1,12 @@
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Adapters.Core;
+using Read = Meridian.ProviderSdk.ProviderCapabilityKind;
 
 namespace Meridian.Infrastructure.Adapters.Alpaca;
 
+[BrokerageAccountReads(Read.ExecutionHistory, Read.CashTransactions, Read.ReconciliationFeed,
+    Read.MarginAndFinancing, Read.MarginRequirements)]
 public sealed partial class AlpacaBrokerageGateway
 {
     /// <inheritdoc />

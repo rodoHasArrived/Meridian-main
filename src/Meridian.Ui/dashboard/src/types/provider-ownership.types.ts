@@ -238,7 +238,17 @@ export interface ProviderConnectionCapabilityEntitlement {
   staleEvidence?: boolean;
 }
 
+export interface ProviderAccountCapabilityEvidence {
+  capability: string;
+  declaredBy: string | null;
+  configurationState: ProviderCapabilityConfigurationState;
+  state: "Unavailable" | "Declared" | "Reported" | "Stale" | "Unverified";
+  reportedFacts: string[];
+}
+
 export interface ProviderConnectionAccountEntitlement {
+  /** Retained evidence only. Older hosts omit the per-account breakdown. */
+  capabilities?: ProviderAccountCapabilityEvidence[];
   fundAccountId: string;
   externalAccountId: string;
   syncedAt: string;

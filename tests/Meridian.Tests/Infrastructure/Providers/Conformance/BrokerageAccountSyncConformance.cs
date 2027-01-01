@@ -1,3 +1,4 @@
+using System.Net;
 using Meridian.Execution.Sdk;
 using Xunit;
 
@@ -45,6 +46,31 @@ internal sealed class BrokerageAccountSyncConformance(string provider, string ac
             Assert.Equal(read.Balance.ReportedEquity, accountState.ReportedEquity);
             Assert.Equal(read.Balance.ReportedBuyingPower, accountState.ReportedBuyingPower);
         }
+    }
+
+    /// <summary>A comparison read with missing information must carry gaps and stay out of live readiness.</summary>
+    internal void PartialComparison(BrokeragePortfolioSnapshotDto read, decimal? cash, decimal? equity,
+        decimal? buyingPower, string? currency)
+    {
+        Portfolio(read, cash, equity, buyingPower, currency);
+        Assert.True(read.ComparisonOnly);
+        Assert.False(read.IsComplete);
+        Assert.NotEmpty(read.CompletenessIssues ?? []);
+        Assert.True(read.Balance.Gaps != BrokerageBalanceGaps.None ||
+            read.Positions.Any(position => position.Gaps != BrokeragePositionGaps.None));
+    }
+
+    /// <summary>Revoked or expired access cannot yield a snapshot, leak a response or retry another account.</summary>
+    internal async Task RefusedPortfolioAsync(IBrokeragePortfolioSync reader, HttpStatusCode expected,
+        IReadOnlyList<HttpMethod> attempts, int expectedAttempts, string sensitiveText)
+    {
+        Assert.Equal(provider, reader.ProviderId);
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() => reader.GetPortfolioSnapshotAsync(account));
+        Assert.Equal(expected, error.StatusCode);
+        Assert.DoesNotContain(sensitiveText, error.ToString());
+        Assert.DoesNotContain(account, error.ToString());
+        Assert.Equal(expectedAttempts, attempts.Count);
+        Assert.All(attempts, method => Assert.Equal(HttpMethod.Get, method));
     }
 
     internal void Activity(BrokerageActivitySnapshotDto read, bool? cashSupported,

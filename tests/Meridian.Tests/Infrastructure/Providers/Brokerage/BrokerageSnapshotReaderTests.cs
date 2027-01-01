@@ -26,7 +26,7 @@ public sealed class BrokerageSnapshotReaderTests
 
         var snapshot = await reader.GetPortfolioSnapshotAsync(SnapAccount);
 
-        new BrokerageAccountSyncConformance("snaptrade", SnapAccount).Portfolio(snapshot, 0m, 13.001m, null, "CAD");
+        new BrokerageAccountSyncConformance("snaptrade", SnapAccount).PartialComparison(snapshot, 0m, 13.001m, null, "CAD");
         snapshot.ComparisonOnly.Should().BeTrue();
         snapshot.RetrievedAt.Should().Be(new DateTimeOffset(2026, 6, 5, 18, 35, 0, TimeSpan.Zero));
         var holding = snapshot.Positions.Single();
@@ -114,7 +114,7 @@ public sealed class BrokerageSnapshotReaderTests
 
         var snapshot = await reader.GetPortfolioSnapshotAsync("1234");
 
-        new BrokerageAccountSyncConformance("schwab", "1234").Portfolio(snapshot, -25.11m, 332.22m, 0m, "USD");
+        new BrokerageAccountSyncConformance("schwab", "1234").PartialComparison(snapshot, -25.11m, 332.22m, 0m, "USD");
         snapshot.ComparisonOnly.Should().BeTrue();
         snapshot.Account.Metadata!["currencyBasis"].Should().Be("operator-confirmed");
         snapshot.Account.Metadata.Values.Should().NotContain("opaque-id");
@@ -227,6 +227,31 @@ public sealed class BrokerageSnapshotReaderTests
         using var reader = new ClientPortalSnapshotReader(Client("https://localhost:5000/v1/api/", null,
             ("portfolio/accounts", accounts), ("portfolio2/U1/positions", positions), ("portfolio/U1/ledger", ledger)), "U1");
         await Assert.ThrowsAsync<InvalidDataException>(() => reader.GetPortfolioSnapshotAsync(scenario == "other-account" ? "U2" : "U1"));
+    }
+
+    [Theory]
+    [InlineData("snaptrade", HttpStatusCode.Unauthorized)]
+    [InlineData("snaptrade", HttpStatusCode.Forbidden)]
+    [InlineData("schwab", HttpStatusCode.Unauthorized)]
+    [InlineData("schwab", HttpStatusCode.Forbidden)]
+    public async Task AccessLostAfterDiscovery_StopsAtTheRestrictedAccount(string provider, HttpStatusCode refusal)
+    {
+        var snap = provider == "snaptrade";
+        var account = snap ? SnapAccount : "1234";
+        var attempts = new List<HttpMethod>();
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            attempts.Add(request.Method);
+            return attempts.Count == 1
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(snap ? SnapAccounts : SchwabAccounts) }
+                : new HttpResponseMessage(refusal) { Content = new StringContent(Token), ReasonPhrase = Token };
+        });
+        using var client = new HttpClient(handler);
+        using BrokerageSnapshotReader reader = snap
+            ? new SnapTradeSnapshotReader(client, account, Token)
+            : new SchwabSnapshotReader(client, account, Token, "USD");
+
+        await new BrokerageAccountSyncConformance(provider, account).RefusedPortfolioAsync(reader, refusal, attempts, 2, Token);
     }
 
     [Fact]
