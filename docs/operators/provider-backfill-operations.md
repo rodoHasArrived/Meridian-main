@@ -367,11 +367,18 @@ the observed window has elapsed. The provider may still publish corrections.
 
 **Plan for an extra download on upgrade.** Resume uses `closed-daily-v2:` for Alpaca SIP
 and `closed-daily-v1:` for other affected providers. A composite or policy route binds its
-key to each provider's version. A policy explicitly pinned to other providers retains its
-earlier key. Changing a provider's permissions today cannot establish which feed was used
+key to each provider's version. An unambiguous policy pinned to a different provider
+retains its earlier key. Changing a provider's permissions today cannot establish which feed was used
 on a past run. Earlier SIP checkpoints cannot prove which cutoff applied.
 The first resume on a route containing SIP may fetch dates again, including bounded requests,
 and use additional quota. Earlier receipts and sealed working sets remain available.
+
+Policy labels used to join names with commas and fields with semicolons. A single
+name containing a comma could look like two providers. Where a label has more than
+one possible meaning, Meridian now records each field and pin separately. Expect a
+fresh download for these policies, including multiple pins or a market with pins.
+An older stock checkpoint can indicate that adjusted prices need a refresh. It
+cannot establish that the requested source supplied those prices.
 
 If a gap overlaps an older checkpoint and the route can return adjusted prices, Meridian
 refreshes the entire requested window together. This includes policy routes where both raw

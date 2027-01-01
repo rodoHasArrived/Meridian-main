@@ -257,7 +257,6 @@ public sealed class HistoricalBackfillService : IDisposable
         var resumeCoverage = new BackfillResumeCoverage(request, provider, _checkpointStore);
         var checkpointFeed = resumeCoverage.Feed;
         var retainedCoverage = resumeCoverage.Current;
-        var checksDailyWindows = resumeCoverage.ChecksDailyWindows;
         if (request.ResumeFromCheckpoint && _checkpointStore is not null)
         {
             if (retainedCoverage is { Count: > 0 })
@@ -359,7 +358,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 // A price refresh can require a coherent series even when some dates are covered.
                 var coveredRanges = retainedCoverage?.GetValueOrDefault(symbol) ?? [];
                 var priorCoverage = coveredRanges;
-                var (fetchRanges, pending, legacy, recheckingLegacy) = resumeCoverage.ForSymbol(symbol, ct);
+                var (fetchRanges, pending, legacy, recheckingLegacy, verifyDailyPrices) = resumeCoverage.ForSymbol(symbol, ct);
                 DateOnly? newestCoveredDate = null;
                 if (request.ResumeFromCheckpoint && coveredRanges.Count > 0 && pending is null)
                 {
@@ -423,7 +422,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 // coverage, and an adjusted replacement must also be durable before a skip.
                 var openDates = new HashSet<DateOnly>();
                 var pendingCoverage = new List<BackfillCoverageUpdate>();
-                var fullDailyRequest = checksDailyWindows && fetchRanges.Count == 1 &&
+                var fullDailyRequest = verifyDailyPrices && fetchRanges.Count == 1 &&
                     fetchRanges[0].From == request.From && fetchRanges[0].To == request.To;
                 DateOnly? lastClosed = null;
                 long closedBars = 0;
@@ -548,7 +547,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 // Resolve the returned extent even on open-ended retries.
                 // Preserve incomplete evidence for a gap inside a pending refresh.
                 var needsRefresh = false;
-                var adjusted = checksDailyWindows && fetchedDaily.Any(HistoricalBarVersions.RequiresSeriesEvidence);
+                var adjusted = verifyDailyPrices && fetchedDaily.Any(HistoricalBarVersions.RequiresSeriesEvidence);
                 var refreshing = !request.ResumeFromCheckpoint || fullDailyRequest || pending is not null || recheckingLegacy;
                 if (_checkpointStore is not null && request.Granularity == DataGranularity.Daily && refreshing
                     && (effectiveFrom ?? firstBarDate) is { } downloadFrom && (effectiveTo ?? lastBarDate) is { } downloadTo
@@ -855,7 +854,7 @@ public sealed class HistoricalBackfillService : IDisposable
                                         .ToArray();
                                 var update = new BackfillCoverageUpdate(symbol, coverage, servingProvider is null ? [] : [servingProvider]);
                                 coveredRanges = BackfillCoverageMath.Merge(coveredRanges.Concat(coverage));
-                                if (checksDailyWindows || partial.Count > 0)
+                                if (verifyDailyPrices || partial.Count > 0)
                                 {
                                     pendingCoverage.Add(update);
                                     foreach (var (date, count) in verified)

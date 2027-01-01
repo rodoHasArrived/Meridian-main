@@ -529,15 +529,26 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
 
     private static string CoverageKey(HistoricalSourcePolicy policy)
     {
-        if (!policy.HasRevisionPins())
+        var revision = policy.HasRevisionPins();
+        var pins = policy.PinnedSources ?? [];
+        var complete = !string.IsNullOrWhiteSpace(policy.Completeness);
+        // Keep unambiguous labels stable. Both readings of an ambiguous label need
+        // fresh coverage, including the apparently ordinary list ["a", "b"] when a
+        // previous run could have named the single provider "a,b".
+        var ambiguousMarket = !string.IsNullOrWhiteSpace(policy.Market) &&
+            (policy.Market.Contains(';') || pins.Count > 0 || complete);
+        var ambiguousPins = pins.Count > 1 || (pins.Count == 1 &&
+            (pins[0].Contains(',') || pins[0].Contains(';') || complete));
+        if (!revision && !ambiguousMarket && !ambiguousPins)
             return "policy:" + policy.Describe();
 
         // Describe is for display. A market or source name can itself contain its delimiters.
         // Frame the five fields and every ordered pin separately in a distinct namespace.
         static string Field(string? value) => value is null ? "-:" : FormattableString.Invariant($"{value.Length}:{value}");
-        return "policy-revision-v1:" + Field(policy.PriceBasis) + Field(policy.Currency) +
+        var prefix = revision ? "policy-revision-v1:" : "policy-v2:";
+        return prefix + Field(policy.PriceBasis) + Field(policy.Currency) +
             Field(policy.Use) + Field(policy.Market) + Field(policy.Completeness) +
-            string.Concat(policy.PinnedSources!.Select(Field));
+            string.Concat(pins.Select(Field));
     }
 
     /// <summary>The policy applied.</summary>

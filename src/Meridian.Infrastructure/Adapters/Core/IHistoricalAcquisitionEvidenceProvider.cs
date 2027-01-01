@@ -59,16 +59,52 @@ public static class HistoricalAcquisitionEvidence
     public static IEnumerable<string> SupersededDailyCheckpointFeeds(IHistoricalDataProvider provider)
     {
         var current = DailyCheckpointFeed(provider);
+        var legacy = CoverageLabel(provider, PolicyLabels.Display);
         if (current == provider.CoverageFeed)
+        {
+            // Date-only sources can also hold adjusted prices under the previous policy label.
+            if (legacy != current)
+                yield return legacy;
             yield break;
+        }
 
+        // A feed cutoff and the policy label can migrate independently. Read each
+        // distinct earlier identity once, never the currently admitted identity.
+        var seen = new HashSet<string>(StringComparer.Ordinal) { current, provider.CoverageFeed };
         yield return provider.CoverageFeed;
-        var first = DailyCheckpointFeed(provider, checkSipCutoff: false);
-        if (first != current)
-            yield return first;
+        if (seen.Add(legacy))
+            yield return legacy;
+        foreach (var labels in new[] { PolicyLabels.Current, PolicyLabels.RevisionPins, PolicyLabels.Display })
+        {
+            var beforeCutoff = DailyCheckpointFeed(provider, checkSipCutoff: false, labels);
+            if (seen.Add(beforeCutoff))
+                yield return beforeCutoff;
+            if (labels != PolicyLabels.Current)
+            {
+                var afterCutoff = DailyCheckpointFeed(provider, checkSipCutoff: true, labels);
+                if (seen.Add(afterCutoff))
+                    yield return afterCutoff;
+            }
+            if (provider is not CompositeHistoricalDataProvider && legacy == provider.CoverageFeed)
+                yield break;
+        }
     }
 
-    private static string DailyCheckpointFeed(IHistoricalDataProvider provider, bool checkSipCutoff)
+    // Revision pins were framed before ordinary allowlists. A composite can contain both.
+    private enum PolicyLabels { Display, RevisionPins, Current }
+
+    // A display label can refer to several different policies. Read it only as
+    // evidence of prices we may have to replace, never as permission to skip.
+    private static string CoverageLabel(IHistoricalDataProvider provider, PolicyLabels labels)
+    {
+        if (labels == PolicyLabels.Current || provider is not SourcePolicyHistoricalDataProvider policy ||
+            (labels == PolicyLabels.RevisionPins && policy.Policy.HasRevisionPins()))
+            return provider.CoverageFeed;
+        return "policy:" + policy.Policy.Describe();
+    }
+
+    private static string DailyCheckpointFeed(
+        IHistoricalDataProvider provider, bool checkSipCutoff, PolicyLabels labels = PolicyLabels.Current)
     {
         const string version = "closed-daily-v1:";
         if (checkSipCutoff && provider is Alpaca.AlpacaHistoricalDataProvider { HistoricalFeed: "sip" })
@@ -84,22 +120,25 @@ public static class HistoricalAcquisitionEvidence
             SourcePolicyHistoricalDataProvider policy => policy.Sources,
             _ => null
         };
+        var label = CoverageLabel(provider, labels);
         if (members is null)
-            return provider.CoverageFeed;
+            return label;
         var identity = new System.Text.StringBuilder();
         var affected = false;
         foreach (var member in members)
         {
-            // The original digest included every member. Keep even excluded members
-            // in that digest. Only a pin in the persisted policy can rule out a past
-            // SIP read. Today's entitlements cannot tell us who served an older run.
-            var feed = DailyCheckpointFeed(member, checkSipCutoff &&
-                (provider is not SourcePolicyHistoricalDataProvider route || AllowsSource(route, member)));
-            affected |= feed != member.CoverageFeed;
+            // Keep excluded members in the ordered digest. When an old label
+            // admits multiple readings, today's pins cannot exclude an earlier SIP read.
+            var mayHaveUsedSip = label != provider.CoverageFeed ||
+                provider is not SourcePolicyHistoricalDataProvider route || AllowsSource(route, member);
+            var feed = DailyCheckpointFeed(member, checkSipCutoff && mayHaveUsedSip, labels);
+            // A wrapper's default feed cannot identify an inner policy, even
+            // if all of that policy's suppliers report only a date.
+            affected |= feed != CoverageLabel(member, labels) ||
+                (labels == PolicyLabels.Current && member is SourcePolicyHistoricalDataProvider);
             identity.Append(FormattableString.Invariant($"{member.Name.Length}:{member.Name}{feed.Length}:{feed}"));
         }
-        return affected ? version + provider.CoverageFeed + ":" + Sha256Digest.ComputeUtf8(identity.ToString())
-            : provider.CoverageFeed;
+        return affected ? version + label + ":" + Sha256Digest.ComputeUtf8(identity.ToString()) : label;
     }
 
     private static bool AllowsSource(SourcePolicyHistoricalDataProvider route, IHistoricalDataProvider member) =>

@@ -25,6 +25,90 @@ namespace Meridian.Tests.Application.Backfill;
 public sealed partial class PartialDailyRecoveryTests
 {
     [Theory]
+    [InlineData("AAPL", 24)]
+    [InlineData("MSFT", 14)]
+    public async Task PolicyMigration_UnrelatedDatesAndSymbolsLeaveHolidayCoverageUnchanged(string legacySymbol, int legacyDay)
+    {
+        _clock.Now = new(2026, 12, 29, 6, 0, 0, TimeSpan.Zero);
+        var store = new BackfillStatusStore(_root.FullName);
+        var times = new[] { 24, 28 }.Select(day =>
+            new DateTimeOffset(2026, 12, day, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds()).ToArray();
+        using var handler = new StubHttpMessageHandler(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                s = "ok",
+                t = times,
+                o = new[] { 25, 25 },
+                h = new[] { 26, 26 },
+                l = new[] { 24, 24 },
+                c = new[] { 25, 25 },
+                v = new[] { 1000, 1000 }
+            }))
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new FinnhubHistoricalDataProvider("sample", http);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store) { ObservationClock = _clock };
+        var policy = new HistoricalSourcePolicy { Market = "US", PinnedSources = ["Finnhub"] };
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, provider.Name, "policy:" + policy.Describe(),
+            [new BackfillCoverageUpdate(legacySymbol, [new(Day(legacyDay), Day(legacyDay), 1)], [provider.Name])]);
+        var request = new AppBackfillRequest(provider.Name, ["MSFT"], Day(24), Day(28), ResumeFromCheckpoint: true)
+        { SourcePolicy = policy };
+        var options = new StorageOptions { RootPath = _root.FullName };
+        await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 1000, enablePeriodicFlush: false);
+
+        await service.RunAsync(request, pipeline);
+        var coverage = store.ReadSymbolCoverage(DataGranularity.Daily, provider.Name, service.ResolveCheckpointFeed(request));
+        coverage.Should().ContainKey("MSFT");
+        var ranges = coverage["MSFT"];
+        BackfillCoverageMath.Covers(ranges, Day(24)).Should().BeTrue();
+        BackfillCoverageMath.Covers(ranges, Day(28)).Should().BeTrue();
+        BackfillCoverageMath.Covers(ranges, Day(25)).Should().BeFalse("there was no observation on Christmas");
+        handler.CallCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AmbiguousPolicyLabel_CannotUseAnOlderSipCheckpointToSkipARestrictedRequest(bool marketLabel)
+    {
+        using var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Planning must stay offline."));
+        using var http = new HttpClient(handler);
+        using var alpaca = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "all", httpClient: http);
+        using var finnhub = new FinnhubHistoricalDataProvider("sample", http);
+        var priorPolicy = marketLabel
+            ? new HistoricalSourcePolicy { Market = "US;pinned=Finnhub" }
+            : new HistoricalSourcePolicy { PinnedSources = ["alpaca", "Finnhub"] };
+        var policy = marketLabel
+            ? new HistoricalSourcePolicy { Market = "US", PinnedSources = ["Finnhub"] }
+            : new HistoricalSourcePolicy { PinnedSources = ["alpaca,Finnhub"] };
+        priorPolicy.Describe().Should().Be(policy.Describe());
+        using var route = new SourcePolicyHistoricalDataProvider("stocks", [alpaca, finnhub], policy);
+        var store = new BackfillStatusStore(_root.FullName);
+        // Version 1 included both members in the digest, regardless of the source allowlist.
+        var old = $"closed-daily-v1:policy:{priorPolicy.Describe()}:623aeb0905b5ec7a107e8f0fbedcd24ba7fce205d15e378760fe616d572de39e";
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, route.Name, old,
+            [new BackfillCoverageUpdate("AAPL", [new(Day(14), Day(15), 2)], [alpaca.Name])]);
+        var request = new AppBackfillRequest(route.Name, ["AAPL"], Day(14), Day(15), ResumeFromCheckpoint: true)
+        { SourcePolicy = policy };
+
+        var resume = new BackfillResumeCoverage(request, route, store);
+        var plan = resume.ForSymbol("AAPL");
+        plan.Ranges.Should().ContainSingle().Which.Should().Be(((DateOnly?)Day(14), (DateOnly?)Day(15)));
+        plan.RecheckingLegacy.Should().BeTrue("the earlier adjusted rows can still require a coherent refresh");
+        plan.Legacy.Should().ContainSingle();
+        store.ReadSymbolCoverage(DataGranularity.Daily, route.Name, old).Should().ContainKey("AAPL");
+        // The same display label could also have permitted SIP after the cutoff changed.
+        using var allowed = new SourcePolicyHistoricalDataProvider("stocks", [alpaca, finnhub], new());
+        var sipDigest = HistoricalAcquisitionEvidence.DailyCheckpointFeed(allowed).Split(':')[^1];
+        var other = $"closed-daily-v1:policy:{priorPolicy.Describe()}:{sipDigest}";
+        other.Should().NotBe(old);
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Should().Contain(other);
+        handler.CallCount.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData(true, false, 15)]
     [InlineData(false, true, 15)]
     [InlineData(false, false, 18)]
@@ -145,7 +229,11 @@ public sealed partial class PartialDailyRecoveryTests
     public Task SipMigration_ExcludedAlpacaDatesDoNotExtendFinnhubHistory() =>
         VerifyFinnhubMigrationAsync(pinFinnhub: false, priorAlpaca: true);
 
-    private async Task VerifyFinnhubMigrationAsync(bool pinFinnhub, bool priorAlpaca)
+    [Fact]
+    public Task SipMigration_AmbiguousMarketAndPin_ReacquiresTheNamedSourceOnlyOnce() =>
+        VerifyFinnhubMigrationAsync(pinFinnhub: true, priorAlpaca: true, market: "US");
+
+    private async Task VerifyFinnhubMigrationAsync(bool pinFinnhub, bool priorAlpaca, string? market = null)
     {
         _clock.Now = new(2026, 12, 15, 15, 0, 0, TimeSpan.Zero);
         var store = new BackfillStatusStore(_root.FullName);
@@ -178,12 +266,13 @@ public sealed partial class PartialDailyRecoveryTests
         };
         var request = new AppBackfillRequest(composite.Name, ["AAPL"], Day(14), Day(14), ResumeFromCheckpoint: true)
         {
-            SourcePolicy = new() { Use = "research", PinnedSources = pinFinnhub ? ["Finnhub"] : null }
+            SourcePolicy = new() { Use = "research", Market = market, PinnedSources = pinFinnhub ? ["Finnhub"] : null }
         };
         var route = service.ResolveRunProvider(request);
         // v1 hashed both ordered members, including any that a pin excluded.
-        var old = $"closed-daily-v1:{route.CoverageFeed}:623aeb0905b5ec7a107e8f0fbedcd24ba7fce205d15e378760fe616d572de39e";
-        if (pinFinnhub)
+        var old = $"closed-daily-v1:policy:{request.SourcePolicy.Describe()}:623aeb0905b5ec7a107e8f0fbedcd24ba7fce205d15e378760fe616d572de39e";
+        var reuse = pinFinnhub && market is null;
+        if (reuse)
             HistoricalAcquisitionEvidence.DailyCheckpointFeed(route).Should().Be(old);
         else
             HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Should().Contain(old);
@@ -196,13 +285,13 @@ public sealed partial class PartialDailyRecoveryTests
             capacity: 1000, enablePeriodicFlush: false);
 
         var first = await service.RunAsync(request, pipeline);
-        if (pinFinnhub)
+        if (reuse)
             first.SkippedSymbols.Should().Equal("AAPL");
         else
             first.SkippedSymbols.Should().BeEmpty();
         (await service.RunAsync(request, pipeline)).SkippedSymbols.Should().Equal("AAPL");
-        handler.CallCount.Should().Be(pinFinnhub ? 0 : 1);
-        if (!pinFinnhub)
+        handler.CallCount.Should().Be(reuse ? 0 : 1);
+        if (!reuse)
             (await EffectiveAsync()).Should().Equal((14, 25m));
         store.TryReadSymbolCoverage(DataGranularity.Daily, alpaca.Name, "closed-daily-v2:sip:all")
             .Should().BeNullOrEmpty();
@@ -211,7 +300,16 @@ public sealed partial class PartialDailyRecoveryTests
     [Theory]
     [InlineData(19, true)]
     [InlineData(22, false)]
-    public async Task SipMigration_AlternativeAdjustedPricesCannotSpliceAChangedPrefix(int today, bool canReplace)
+    public Task SipMigration_AlternativeAdjustedPricesCannotSpliceAChangedPrefix(int today, bool canReplace) =>
+        VerifyAdjustedRefreshAsync(today, canReplace, direct: false);
+
+    [Theory]
+    [InlineData(19, true)]
+    [InlineData(22, false)]
+    public Task PolicyMigration_DirectAdjustedPricesCannotSpliceAChangedPrefix(int today, bool canReplace) =>
+        VerifyAdjustedRefreshAsync(today, canReplace, direct: true);
+
+    private async Task VerifyAdjustedRefreshAsync(int today, bool canReplace, bool direct)
     {
         _clock.Now = new(2026, 12, 19, 5, 0, 0, TimeSpan.Zero);
         var store = new BackfillStatusStore(_root.FullName);
@@ -249,15 +347,19 @@ public sealed partial class PartialDailyRecoveryTests
         using var alpaca = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "all", 1, 200, http);
         using var finnhub = new FinnhubHistoricalDataProvider("sample", http);
         using var composite = new CompositeHistoricalDataProvider([alpaca, finnhub], ownsProviders: false);
-        using var service = new HistoricalBackfillService([composite], checkpointStore: store)
+        IHistoricalDataProvider provider = direct ? finnhub : composite;
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store)
         {
             ObservationClock = _clock,
             SourceDeclarations = [new("alpaca", ["display"])]
         };
-        var request = new AppBackfillRequest(composite.Name, ["AAPL"], Day(14), Day(18), ResumeFromCheckpoint: true)
-        { SourcePolicy = new() { Use = "research" } };
+        var policy = direct
+            ? new HistoricalSourcePolicy { Market = "US", PinnedSources = ["Finnhub"] }
+            : new HistoricalSourcePolicy { Use = "research" };
+        var request = new AppBackfillRequest(provider.Name, ["AAPL"], Day(14), Day(18), ResumeFromCheckpoint: true)
+        { SourcePolicy = policy };
         var route = service.ResolveRunProvider(request);
-        var old = HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Last();
+        var old = direct ? "policy:" + policy.Describe() : HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Last();
         var current = HistoricalAcquisitionEvidence.DailyCheckpointFeed(route);
         await store.WriteSymbolCoverageAsync(DataGranularity.Daily, route.Name, old,
             [new BackfillCoverageUpdate("AAPL", [new(Day(14), Day(15), 2)], [finnhub.Name])]);

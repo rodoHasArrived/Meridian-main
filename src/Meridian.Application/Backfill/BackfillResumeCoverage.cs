@@ -16,7 +16,6 @@ internal sealed class BackfillResumeCoverage
     private readonly IReadOnlyDictionary<string, IReadOnlyList<BackfillCoverageRange>>?[] _previous;
 
     public string Feed { get; }
-    public bool ChecksDailyWindows { get; }
     public IReadOnlyDictionary<string, IReadOnlyList<BackfillCoverageRange>>? Current { get; }
 
     public BackfillResumeCoverage(
@@ -26,14 +25,14 @@ internal sealed class BackfillResumeCoverage
         _route = route;
         _store = store;
         Feed = IntradayBackfillCoverage.CheckpointFeed(request.Granularity, route);
-        ChecksDailyWindows = request.Granularity == DataGranularity.Daily && Feed != route.CoverageFeed;
 
         IReadOnlyDictionary<string, IReadOnlyList<BackfillCoverageRange>>? Read(string feed) => strict
             ? store?.ReadSymbolCoverage(request.Granularity, route.Name, feed)
             : store?.TryReadSymbolCoverage(request.Granularity, route.Name, feed);
 
         Current = Read(Feed);
-        _previous = ChecksDailyWindows && store is not null
+        var daily = request.Granularity == DataGranularity.Daily;
+        _previous = daily && store is not null
             ? HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Select(Read).ToArray()
             : [];
     }
@@ -42,14 +41,17 @@ internal sealed class BackfillResumeCoverage
         IReadOnlyList<(DateOnly? From, DateOnly? To)> Ranges,
         DailyRefreshScope? Pending,
         IReadOnlyList<BackfillCoverageRange> Legacy,
-        bool RecheckingLegacy);
+        bool RecheckingLegacy,
+        bool VerifyDailyPrices);
 
     public SymbolPlan ForSymbol(string symbol, CancellationToken ct = default)
     {
-        var series = ChecksDailyWindows
+        var legacy = _previous.SelectMany(map => map?.GetValueOrDefault(symbol) ?? []).ToArray();
+        var series = _request.Granularity == DataGranularity.Daily && (Feed != _route.CoverageFeed || legacy.Length > 0)
             ? HistoricalAcquisitionEvidence.DailySeries(_route, symbol, _request.From, _request.To).ToArray()
             : [];
-        var pending = series.Any(candidate => candidate.TracksWindows)
+        var tracksWindows = series.Any(candidate => candidate.TracksWindows);
+        var pending = tracksWindows
             ? _store?.SeriesDownloads.PendingRefresh(symbol, _request.To, part =>
                 series.Any(candidate => candidate.CanClose(part.Source, part.Feed, part.PriceBasis)), ct)
             : null;
@@ -58,7 +60,6 @@ internal sealed class BackfillResumeCoverage
             ? BackfillCoverageMath.Missing(_request.From, _request.To, covered)
             : entire;
 
-        var legacy = _previous.SelectMany(map => map?.GetValueOrDefault(symbol) ?? []).ToArray();
         var rechecking = legacy.Any(prior => ranges.Any(range =>
             (range.To is null || prior.From <= range.To) && (range.From is null || prior.To >= range.From)));
 
@@ -66,6 +67,8 @@ internal sealed class BackfillResumeCoverage
         // requires a single coherent series, so a gap-only retry could never complete.
         if (rechecking && series.Any(candidate => candidate.Basis != HistoricalPriceBasis.Raw))
             ranges = entire;
-        return new(ranges, pending, legacy, rechecking);
+        // An older label on a date-only route requires extra evidence only for
+        // the symbol and dates it can affect, including adjusted prices.
+        return new(ranges, pending, legacy, rechecking, tracksWindows || rechecking);
     }
 }
