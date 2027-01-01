@@ -88,6 +88,7 @@ export interface DeclarativeInstrumentResolution {
 }
 
 export interface HistoricalSourceEvaluation {
+  instanceRevision?: string | null;
   sourceId: string;
   kind: "native" | "declarative" | string;
   eligible: boolean;

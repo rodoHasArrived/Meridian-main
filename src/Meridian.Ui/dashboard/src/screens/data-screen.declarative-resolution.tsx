@@ -192,7 +192,7 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [selection, setSelection] = useState<{ query: DeclarativeSourceResolveQuery; sources: string[] } | null>(null);
+  const [selection, setSelection] = useState<{ query: DeclarativeSourceResolveQuery; sources: Map<string, string> } | null>(null);
   const [receipt, setReceipt] = useState<Awaited<ReturnType<typeof triggerBackfill>> | null>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SourceResolutionModel | null>(null);
@@ -215,7 +215,8 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
   }
 
   async function acquire(source: string) {
-    if (!selection?.sources.includes(source) || running) return;
+    const revision = selection?.sources.get(source);
+    if (!selection || !revision || running) return;
     const { symbol, from, to, use, currency, market, priceBasis, completeness } = selection.query;
     if (!/^[A-Za-z0-9.-]{1,20}$/.test(symbol) || symbol === "." || symbol === "..") {
       setFailure("For backfill, use a symbol of up to 20 letters, digits, periods or hyphens. Resolve the corrected symbol again.");
@@ -231,7 +232,7 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
     try {
       const response = await triggerBackfill({
         provider: source, symbols: [symbol], from: from ?? null, to: to ?? null,
-        sourcePolicy: { use, currency, market, priceBasis, completeness, pinnedSources: [source] }
+        sourcePolicy: { use, currency, market, priceBasis, completeness, pinnedSources: [`${source}@${revision}`] }
       });
       setReceipt(response);
     } catch {
@@ -263,7 +264,18 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
       if (!controller.signal.aborted) {
         setResult(buildSourceResolutionModel(response, query));
         if (response.decision.status === "resolved" && response.decision.eligibleInOrder.length) {
-          setSelection({ query, sources: response.decision.eligibleInOrder });
+          const revisions = new Map(response.decision.evaluations
+            .filter(row => row.eligible && row.kind === "declarative")
+            .map(row => [row.sourceId, row.instanceRevision]));
+          const sources = new Map<string, string>();
+          for (const id of response.decision.eligibleInOrder) {
+            const revision = revisions.get(id);
+            if (revision && /^sha256:[a-f0-9]{64}$/i.test(revision)) sources.set(id, revision);
+          }
+          if (sources.size) setSelection({ query, sources });
+          if (sources.size !== response.decision.eligibleInOrder.length) {
+            setFailure("A source has no verifiable configuration revision. Resolve again before using it for backfill.");
+          }
         }
       }
     } catch (cause) {
@@ -316,12 +328,18 @@ function SourceResolutionForm({ api }: { api: DeclarativeConnectorsApi }) {
       {result ? <ResolutionResult model={result} /> : null}
       {selection ? (
         <section className="space-y-2" aria-label="Select historical data">
-          <p className="text-sm">Run a daily backfill from one eligible source. This saves admitted bars. No other source will be tried.</p>
+          <p className="text-sm">Run a daily backfill from one eligible source. This saves admitted bars only if the selected configuration still matches. No other source will be tried.</p>
           <div className="flex flex-wrap gap-2">
-            {selection.sources.map(source => (
-              <Button key={source} type="button" size="sm" disabled={running} onClick={() => void acquire(source)}>
-                Backfill from {source}
-              </Button>
+            {Array.from(selection.sources, ([source, revision]) => (
+              <div key={source}>
+                <Button type="button" size="sm" disabled={running} onClick={() => void acquire(source)}>
+                  Backfill from {source}
+                </Button>
+                <details className="text-xs">
+                  <summary>Configuration pin for {source}</summary>
+                  <code className="break-all">{source}@{revision}</code>
+                </details>
+              </div>
             ))}
           </div>
           {running ? <p role="status">Acquiring daily bars…</p> : null}

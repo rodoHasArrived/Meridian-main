@@ -28,6 +28,8 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         var ct = timeout.Token;
         await using var fixture = await AmortFixture.CreateAsync(premium: true,
             accountingBasis: AccountingBasisKindDto.Gaap, factorPool: true);
+        // Keep evidence, projection and posting in the fixture's open period, after the 18:00 UTC observation.
+        var observed = new DateTimeOffset(FirstPaydown.ToDateTime(new TimeOnly(19, 0)), TimeSpan.Zero);
         const string fund = "amort-fund";
         const string tenant = "factor-approval-tenant";
         const string company = "factor-approval-company";
@@ -58,7 +60,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             // still locks/rechecks the original reference authority configured by AmortFixture.
             await assets.UpsertAsync(positionSnapshot.InstrumentRoles.Single(), retainedPosition, null, 0,
                 new AssetOperationsWriteApprovalDto(approver, "document://factor-test/position",
-                    "Retain the existing owned position for the accounting-event stream.", DateTimeOffset.UtcNow), ct);
+                    "Retain the existing owned position for the accounting-event stream.", observed), ct);
             var books = new PostgresLedgerBookService(fixture.Store);
             var policies = new AccountingPolicyService();
             await policies.CreatePolicyAsync(new CreateAccountingPolicyRequest(AccountingBasisKindDto.Gaap,
@@ -112,18 +114,18 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             var sourceHash = Sha256Digest.ComputeUtf8("retained-factor:" + fixture.PositionId.ToString("D"));
             var projectedFactor = FactorPaydownTestData.Projection([fixture.Lot.ToOpenLot()], 0.95m, 0.90m,
                 date: FirstPaydown, sourceHash: sourceHash);
-            var now = DateTimeOffset.UtcNow;
+            var reviewed = observed.AddMinutes(1);
             var factorEvidence = new RetainedEvidenceIdentityDto("factor-schedule-approval-bridge",
                 "document://factor-test/reviewed-schedule", sourceHash, "custodian", projectedFactor.EconomicEvent!.SourceEntityId!,
-                RetainedEvidenceIdentityValidator.AcceptedReviewStatus, "source-controller", now, FirstPaydown,
-                1, now, "retention-service", AssetAccountingEvidenceSubjects.Event, projectedFactor.EconomicEvent.EventId.ToString("D"));
+                RetainedEvidenceIdentityValidator.AcceptedReviewStatus, "source-controller", reviewed, FirstPaydown,
+                1, reviewed, "retention-service", AssetAccountingEvidenceSubjects.Event, projectedFactor.EconomicEvent.EventId.ToString("D"));
             var preparation = await new FactorPaydownLotInstructionService(fixture.Store, fixture.Securities,
                 fixture.Positions, new FactorPaydownProjectionService()).PrepareAsync(new FactorPaydownPreparationRequest(
                     fixture.BookId, security.SecurityId, fixture.PositionId, fixture.Period.PeriodId, fixture.Period.Version,
                     AccountingBasisKindDto.Gaap, fund, FirstPaydown, 0.95m, 0.90m,
                     projectedFactor.EconomicEvent.SourceDomain!, projectedFactor.EconomicEvent.SourceEntityId!, sourceHash,
                     projectedFactor.EconomicEvent.OccurredAtUtc, [factorEvidence], cashPath, carryingPath, gainPath, lossPath,
-                    tenant, company, dimensions), preparer, DateTimeOffset.UtcNow, ct);
+                    tenant, company, dimensions), preparer, observed.AddMinutes(2), ct);
             // Publish the independently reviewed prospective factor model using the full graph
             // projection contract: approved next position version N and projector-produced state
             // N+1. The dedicated position/state tuple contract instead commits equal versions.
@@ -170,7 +172,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 new AssetOperationSubjectDto(security.SecurityId, security.AssetClass, security.DisplayName,
                     security.PrimaryIdentifierValue, ["FactorProcessing"]), [], [], [], [], [], [], [], [],
                 new AssetOperationsReadinessDto(security.SecurityId, "ReviewRequired", [], [], [], [],
-                    DateTimeOffset.UtcNow, "SecurityMaster", security.SecurityId.ToString("D")), [])
+                    observed.AddMinutes(3), "SecurityMaster", security.SecurityId.ToString("D")), [])
             {
                 InstrumentRoles = positionSnapshot.InstrumentRoles,
                 BookPositions = [observedPosition],
@@ -179,7 +181,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 RetainedEvidence = preparation.ProjectRequest.RetainedEvidence
             };
             var sourceApproval = new AssetOperationsWriteApprovalDto("source-controller",
-                factorEvidence.EvidenceUri, "Retain the reviewed prospective factor graph before accounting.", DateTimeOffset.UtcNow);
+                factorEvidence.EvidenceUri, "Retain the reviewed prospective factor graph before accounting.", observed.AddMinutes(4));
             await fixture.Positions.UpsertAsync(observation, sourceApproval, ct);
             await assets.UpsertAsync(observation, sourceApproval, ct);
             preparation = await new FactorPaydownLotInstructionService(fixture.Store, fixture.Securities,
@@ -188,7 +190,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                     AccountingBasisKindDto.Gaap, fund, FirstPaydown, 0.95m, 0.90m,
                     projectedFactor.EconomicEvent.SourceDomain!, projectedFactor.EconomicEvent.SourceEntityId!, sourceHash,
                     projectedFactor.EconomicEvent.OccurredAtUtc, [factorEvidence], "assets/missing-proposed-cash", carryingPath, gainPath, lossPath,
-                    tenant, company, dimensions), preparer, DateTimeOffset.UtcNow, ct);
+                    tenant, company, dimensions), preparer, observed.AddMinutes(5), ct);
             var projected = await spine.ProjectAsync(preparation.ProjectRequest, ct);
             var originalProjected = (await assets.GetAsync(projected.Spine.EventId, projected.Spine.EventVersion,
                 projected.Spine.SpineVersion, ct))!;
@@ -198,7 +200,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                 preparation.ProjectRequest.EventKind, preparation.ProjectRequest.Scope,
                 preparation.ProjectRequest.EconomicEvent, preparation.ProjectRequest.ProjectionLineage,
                 preparation.ProjectRequest.EventAmount, preparation.ProjectRequest.Currency, preparer,
-                DateTimeOffset.UtcNow, "Refuse the unmatched proposed cash account", projected.Spine.SpineVersion,
+                observed.AddMinutes(6), "Refuse the unmatched proposed cash account", projected.Spine.SpineVersion,
                 fixture.Period.Version, preparation.ProjectRequest.RetainedEvidence, preparation.LotMutation), ct);
             await failCandidate.Should().ThrowAsync<InvalidOperationException>();
             (await assets.GetLatestAsync(projected.Spine.EventId, projected.Spine.EventVersion, ct))!
@@ -211,7 +213,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
                     AccountingBasisKindDto.Gaap, fund, FirstPaydown, 0.95m, 0.90m,
                     projectedFactor.EconomicEvent.SourceDomain!, projectedFactor.EconomicEvent.SourceEntityId!, sourceHash,
                     projectedFactor.EconomicEvent.OccurredAtUtc, [factorEvidence], cashPath, carryingPath, gainPath, lossPath,
-                    tenant, company, dimensions), preparer, DateTimeOffset.UtcNow, ct);
+                    tenant, company, dimensions), preparer, observed.AddMinutes(7), ct);
             projected = await spine.ReprepareUnpostedFactorPaydownAsync(preparation.ProjectRequest, preparation.LotMutation,
                 originalProjected.Projection.SpineVersion, originalProjected.CanonicalFingerprint, ct);
             var revision = projected.Spine.PreparationRevision!;
@@ -235,7 +237,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
 
             // PostgreSQL retains microseconds; force seven additional ticks in the immutable
             // original timestamp so restart replay must prove that exact schema equivalence.
-            var accountingTicks = DateTimeOffset.UtcNow.UtcTicks;
+            var accountingTicks = observed.AddMinutes(8).UtcTicks;
             var accountingAt = new DateTimeOffset(accountingTicks - accountingTicks % 10 + 7, TimeSpan.Zero);
             var candidate = await spine.BuildPostingCandidateAsync(new AssetAccountingPostingCandidateRequestDto(
                 preparation.ProjectRequest.EventKind, preparation.ProjectRequest.Scope,
