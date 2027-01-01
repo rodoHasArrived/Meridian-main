@@ -5,6 +5,13 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2027-01-01 · #5135 hosted follow-up · n=1 each, UTC, seconds, attempt 1
+PR fc853699f4 on 5e0aac67a3, 53127337766 10:44:13–11:08:35. Both gates 1,461 vs 1,519 baseline median.
+.NET/browser/docs/integration/quality 1453/1205/646/1357/3, job creation to start median 1, 77.73 raw runner-min.
+Main a4a112350bef9ae0bb7c0767342d048ecc3624f4, 53130001177 11:09:31–11:56:43. Both gates 2,831.
+1663/1058/879/946/5, job wait median 2, 75.85 runner-min. First job started 1,148s after workflow creation
+behind a prior push. No speed claim. Failed 53119470361 excluded from successful durations.
+
 ### 2027-01-01 · main c9704a692ae25d0f38dfcc165cdb61cf396a5239 · week 1
 UTC Dec 18 09 to Jan 1 09, 18,437 runs, 85 partitions max 972. 864 runs / 2,327 jobs sampled.
 Dec 28 07 onward Meridian CI completed PR n=264 latest attempts 16,425 raw runner-min, 975 cancelled.
@@ -85,8 +92,9 @@ PR cancelled share 14%. #4701 .NET artifact 33.5 to 18.4 MB.
   452,948 to 21,188 KiB median peak RSS, 5.945 to 2.692s, same receipt. Expect seconds on integration only.
 - **cicd-optimization-033** Require actual passing results in merge-dotnet-shard-summaries.py and match
   Actions SHA/run/attempt. Baseline accepted all 29 dry-run entries without evidence. Reliability only.
-  Both raised/reviewed Jan 1, unresolved on main, draft [#5135](https://github.com/rodoHasArrived/Meridian-main/pull/5135)
-  2e202dc95e. Human governance review required. Measure 30 matched successes over >=7 days, integrity first.
+  Both raised/reviewed Jan 1, implemented on main via [#5135](https://github.com/rodoHasArrived/Meridian-main/pull/5135)
+  2e202dc95e → fc853699f4 → a4a112350b. 032 receipt 13.490s PR, 8.358s push. 033 accepted all 29 on both.
+  Human governance review required, not verified. Await 30 matched successes over >=7 days before claiming savings.
 - **cicd-optimization-034** Rejected Jan 1. Two-worker ordering replay on those 30 logs saves 0.33s median, map slice 516s later.
 - 012 green 52238398046. 030/031 merged incl #4986. 52993761892 ten pilot passes, six files.
   22 Golden PR greens pilot 404.5s, browser 47. Wait for 30 and WPF. 025 five Vitest pairs 53009711347 green,
@@ -255,9 +263,13 @@ New findings therefore start at 011. Search both places before numbering.
 
 ### 2027-01-01 · week 1 · merge gate, builds and tests
 37 workflows, deep Meridian CI, shared PostgreSQL, certification. Compared Dec 6/27/28. All 33 PR references merged.
-.NET last 116/166. 032/033 #5135, 157 passed 3 pwsh skipped, hygiene clean. 53119470361 pending at submission,
-Maintenance 53119470442 started. No full local financial, Windows or release run. Separate PR run 53115039158
-two tax-lot failures Jan 1 posting vs 2026 period. Preserve failures. Next check TRX summary counters and #5135.
+.NET last 116/166. 032/033 #5135, 157 local passes 3 pwsh skips. 53119470361 quality green, integration red:
+two factor-paydown tests used Jan 1 outside 2026 period. Same on base 53117808247. Synced main #5126 fixture
+fix db1e285e7a into work, unchanged five-file PR diff. Hygiene and 37 focused tests passed locally.
+53127337766 and main 53130001177 all five jobs green, 2,428 integration passes, zero skipped, 29 roster entries,
+3,797 script tests including 18 skips each. Maintenance 53127337797, CI 53129986261, CodeQL 53129986395,
+Windows 53129986217 passed after duplicate runs were superseded. No manual reruns. External ready events,
+restored draft twice. External merge at 11:09:28 UTC after third ready event, work deleted. Next check TRX counters.
 
 ### 2026-12-28 · week 4 · Golden Path evidence follow-up
 031 #4986 on work. Fresh Linux pilot 10/10, six files, eight ready stages, real empty filter rejected.
@@ -270,31 +282,10 @@ No manual validation dispatch. 030 performance and hosted Golden Path proof rema
 #4962 merged. 52229785803 hygiene failed on temporary directory cleanup. Fixed edad69a49f.
 52237811013 green. 3,772 script tests, 18 hosted skips. Golden Path skipped on draft.
 
-### 2026-12-23–24 · week 4 (compressed)
-
-#4701, #4742, #4818, #4849 merged. See 008, 011–013, 017, 019–020 and 023–027 above.
-Test workflow fixtures with pwsh and cleanup tolerance. Recovery split rejected. Cache eviction API 403.
-
-### 2026-12-15 · week 3 (compressed)
-
-ci-health-016 follow-up #4405, merged Dec 16. Synthetic replay 308 to 208 GETs with identical output.
-
-### 2026-12-12 · week 2 (compressed)
-
-006 #4167 merged. Exact-SHA fallback after 49018011972. CI 49019465097 and schema 49019465112 passed.
-Fixed schema fixture log race. Extra shards and cross-job binary reuse deferred under contention.
-
-### 2026-12-06 run 2 · security override (compressed)
-
-005 implemented in #3957, merged. Rejected first-parent only (2.2x slower) and `-m` with a longer
-timeout (37 min, 1,604 findings).
-
-### 2026-12-06 · week 1 · merge-gate critical path (compressed)
-
-002 implemented in #3947, merged and verified. Local old flow 758 s against 441 s + 18 s builds.
-
-### 2026-12-05 · week 1 (compressed)
-
-First run. Focus: measurement and gate evidence. Implemented ci-health-016 (PR #3933, merged).
-Raised cicd-optimization-001. Sharding deferred pending matched benchmarks; cache-key retune rejected
-(exact hits). Full local four-lane gate not run.
+### 2026-12-05–24 (compressed)
+Dec 23–24 #4701 #4742 #4818 #4849 merged. See 008, 011–013, 017, 019–020, 023–027. Use pwsh and cleanup tolerance.
+Dec 15 ci-health-016 #4405 merged Dec 16, synthetic replay 308 to 208 GETs, same output.
+Dec 12 006 #4167 merged. Exact-SHA fallback after 49018011972, CI 49019465097 and schema 49019465112 passed.
+Dec 6 005 #3957 merged. Rejected first-parent only (2.2x slower) and longer -m (37 min, 1,604 findings).
+Dec 6 002 #3947 verified. Local 758s vs 441s plus 18s builds.
+Dec 5 ci-health-016 #3933 merged. 001 raised. Sharding and binary reuse deferred, cache retune rejected (exact hits).
