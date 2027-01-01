@@ -13,7 +13,7 @@
     "canonicalSymbol": "AAPL",
     "canonicalVenue": "ARCX",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["FormT_ExtendedHours"]
   }

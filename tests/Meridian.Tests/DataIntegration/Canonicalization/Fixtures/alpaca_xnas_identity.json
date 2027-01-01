@@ -1,9 +1,9 @@
 {
-  "description": "Same AAPL trade on NASDAQ reported by Alpaca (venue 'V') and Polygon (venue '4'). Both should resolve to XNAS.",
+  "description": "Same AAPL trade on NASDAQ reported by Alpaca (venue 'Q') and Polygon (venue '12'). Both should resolve to XNAS.",
   "raw": {
     "symbol": "AAPL",
     "source": "ALPACA",
-    "venue": "V",
+    "venue": "Q",
     "conditions": ["@"],
     "price": 183.45,
     "size": 100,
@@ -13,7 +13,7 @@
     "canonicalSymbol": "AAPL",
     "canonicalVenue": "XNAS",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["Regular"]
   }

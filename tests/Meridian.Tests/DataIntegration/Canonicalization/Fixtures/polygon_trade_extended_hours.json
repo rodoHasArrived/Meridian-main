@@ -13,7 +13,7 @@
     "canonicalSymbol": "MSFT",
     "canonicalVenue": "XNYS",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["FormT_ExtendedHours"]
   }

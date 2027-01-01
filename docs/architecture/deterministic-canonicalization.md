@@ -104,8 +104,8 @@ The following tables document the concrete differences discovered by reading eac
 
 | Provider | Method | Effective Coverage | Notes |
 |----------|--------|--------------------|-------|
-| Alpaca | None | 0% — always `Unknown` | Alpaca stock stream doesn't expose condition codes that indicate side |
-| Polygon | Condition codes `c:[29-33]` → `Sell` | ~5% of trades | Only sell-side codes are definitive; no buyer-initiated codes in Polygon spec |
+| Alpaca stocks | Unknown on the wire | No explicit side | The collector may infer a side from a qualifying quote. A settlement code cannot identify the aggressor. |
+| Massive stocks | Unknown on the wire | No explicit side | Sale conditions describe settlement and reporting. The crypto taker-side rules apply only to crypto. |
 | IB | None | 0% — always `Unknown` | `tickType` could theoretically be inferred but isn't today |
 | StockSharp | `msg.OriginSide` → `Sides.Buy`/`Sides.Sell` | Connector-dependent | Full coverage when underlying connector supports it (Rithmic: yes, IQFeed: no) |
 
@@ -115,8 +115,8 @@ The following tables document the concrete differences discovered by reading eac
 
 | Provider | Format | Examples | Mapping needed |
 |----------|--------|---------|----------------|
-| Alpaca | Text strings | `"NASDAQ"`, `"V"`, `"P"`, `"NYSE_ARCA"` | Partial — some are already readable, single-char codes need lookup |
-| Polygon | Numeric exchange ID | `1`→NYSE, `4`→NASDAQ, `8`→BATS, `9`→IEX, `16`→MEMX (19 codes) | Complete — all numeric, existing `MapExchangeCode()` in `PolygonMarketDataClient` |
+| Alpaca | Feed and participant | `V` on IEX, `B` on SIP or BOATS | The same code can represent two venues. |
+| Massive | Numeric ID | 1 NYSE American, 4 FINRA, 12 Nasdaq | Retained exchange reference and reporting-facility evidence take precedence. |
 | IB | TWS routing names | `"SMART"`, `"ISLAND"`, `"ARCA"`, `"NYSE"` | Partial — `"SMART"` is IB-specific (best-execution router), not an exchange |
 | StockSharp | `SecurityId.BoardCode` | Varies by connector | Connector-dependent |
 
@@ -124,8 +124,8 @@ The following tables document the concrete differences discovered by reading eac
 
 | Provider | System | Raw format | Scope |
 |----------|--------|-----------|-------|
-| Alpaca | CTA plan codes | Single-char strings: `"@"`, `"T"`, `"I"` | ~20 defined codes |
-| Polygon | SEC numeric codes | Integer array: `[0, 12, 37]` | 54 codes (0–53), only 5 codes (29–33) are definitive for aggressor |
+| Alpaca | Tape-specific stock conditions | `[" ","I","F"]` | The single space is meaningful. |
+| Massive | Stock modifiers | `[0,12,37]` | An unknown code remains available in the original array. |
 | IB | Field-code callbacks | Integer `tickType` values + `specialConditions` string | ~50 IB field codes, separate from trade conditions |
 | StockSharp | Connector-specific | Varies | Unknown coverage |
 
@@ -134,7 +134,7 @@ The following tables document the concrete differences discovered by reading eac
 | Provider | Source | Reliability | Gap detection possible |
 |----------|--------|-------------|----------------------|
 | Alpaca | Trade ID from `i` field | Sparse (not sequential) | No — IDs are not contiguous |
-| Polygon | Local `Interlocked.Increment` counter | Sequential but collector-local | Only within a single collector process lifetime |
+| Massive | Native `q` when supplied | Sparse within a ticker and trading date | A skipped number alone does not prove data loss. |
 | IB | None (always `0`) | N/A | No |
 | StockSharp | `msg.SeqNum` (optional) | Connector-dependent | Only when connector provides it |
 
@@ -143,12 +143,12 @@ The following tables document the concrete differences discovered by reading eac
 | Concept | Alpaca JSON | Polygon JSON | IB Callback | StockSharp |
 |---------|-------------|-------------|-------------|------------|
 | Trade price | `p` | `p` | `price` (double) | `msg.TradePrice` (decimal?) |
-| Trade size | `s` | `s` | `size` (double) | `msg.TradeVolume` (decimal?) |
+| Trade size | `s` | `ds` when supplied, otherwise `s` | `size` (double) | `msg.TradeVolume` (decimal?) |
 | Timestamp | `t` (ISO 8601) | `t` (epoch ms) | `time` (epoch s) | `msg.ServerTime` |
 | Symbol | `S` | `sym` | reqId→symbol map | `symbol` parameter |
 | Venue | `x` (text) | `x` (numeric) | `exchange` (text) | `msg.SecurityId.BoardCode` |
 | Trade ID | `i` (long) | `i` (string) | N/A | `msg.TradeId` |
-| Conditions | (implicit) | `c` (int array) | `specialConditions` | (connector-specific) |
+| Conditions | `c` (string array) | `c` (int array) | `specialConditions` | (connector-specific) |
 
 ## Detailed Design
 
@@ -201,63 +201,7 @@ public interface IEventCanonicalizer
 }
 ```
 
-The `EventCanonicalizer` implementation:
-
-```csharp
-public sealed class EventCanonicalizer : IEventCanonicalizer
-{
-    private readonly ICanonicalSymbolRegistry _symbols;
-    private readonly ConditionCodeMapper _conditions;
-    private readonly VenueMicMapper _venues;
-    private readonly byte _version;
-
-    public MarketEvent Canonicalize(MarketEvent raw, CancellationToken ct = default)
-    {
-        // Skip heartbeats and already-canonicalized events
-        if (raw.Type == MarketEventType.Heartbeat || raw.CanonicalizationVersion > 0)
-            return raw;
-
-        // Symbol resolution: use generic resolution (aliases, ISIN, FIGI, provider mappings)
-        var canonicalSymbol = _symbols.ResolveToCanonical(raw.Symbol);
-
-        // Venue normalization
-        var rawVenue = ExtractVenue(raw.Payload);
-        var canonicalVenue = _venues.TryMapVenue(rawVenue, raw.Source);
-
-        var result = raw with
-        {
-            CanonicalSymbol = canonicalSymbol,
-            CanonicalVenue = canonicalVenue,
-            CanonicalizationVersion = _version,
-            Tier = raw.Tier < MarketEventTier.Enriched ? MarketEventTier.Enriched : raw.Tier
-        };
-
-        // Condition code mapping: Trade payloads with raw conditions only
-        if (raw.Payload is Trade trade && trade.RawConditions is { Length: > 0 })
-        {
-            var (canonical, _) = _conditions.MapConditions(raw.Source, trade.RawConditions);
-            result = result with { Payload = trade with { CanonicalConditions = canonical } };
-        }
-
-        return result;
-    }
-}
-```
-
-**Venue extraction** covers all payload types with a `Venue` field:
-
-```csharp
-private static string? ExtractVenue(ContractPayload payload) => payload switch
-{
-    Trade trade => trade.Venue,
-    BboQuotePayload bbo => bbo.Venue,
-    LOBSnapshot lob => lob.Venue,
-    L2SnapshotPayload l2 => l2.Venue,
-    OrderFlowStatistics ofs => ofs.Venue,
-    IntegrityEvent integrity => integrity.Venue,
-    _ => null
-};
-```
+[EventCanonicalizer](../../src/Meridian.DataIntegration/Canonicalization/EventCanonicalizer.cs) resolves each symbol with its provider and then uses the generic symbol mapping if needed. For executions it reads the feed, tape and retained venue evidence before deriving a MIC and conditions. The enriched copy preserves the original codes, order, quantity, source clocks and native identity. Heartbeats and events that already have a positive version pass through unchanged.
 
 **Placement in the pipeline:**
 
@@ -293,82 +237,24 @@ Storage sinks use `EffectiveSymbol` for path generation, buffer keys, and column
 
 ### C. Condition Code Mapping
 
-Trade condition codes from different providers are stored on the `Trade` payload alongside their canonical equivalents. Raw codes are preserved for auditability.
+Version 4 uses the [stock condition table](../../config/condition-codes.json). The [condition enum](../../src/Meridian.Contracts/Domain/Enums/CanonicalTradeCondition.cs) keeps the numeric assignments of older persisted events. A stock trade with an unknown modifier retains its place in the array as `Unknown`. Option and crypto trades carrying explicit feed origins do not use the stock table.
 
-```csharp
-// Canonical condition codes (provider-agnostic), defined in Contracts/Domain/Enums/
-public enum CanonicalTradeCondition
-{
-    Regular = 0,
-    FormT_ExtendedHours = 1,
-    OddLot = 2,
-    AveragePrice = 3,
-    Intermarket_Sweep = 4,
-    OpeningPrint = 5,
-    ClosingPrint = 6,
-    DerivativelyPriced = 7,
-    CrossTrade = 8,
-    StockOption = 9,
-    Halted = 10,
-    CorrectedConsolidated = 11,
-    CircuitBreakerLevel1 = 12,
-    CircuitBreakerLevel2 = 13,
-    CircuitBreakerLevel3 = 14,
-    LuldPause = 15,
-    RegulatoryHalt = 16,
-    IpoHalt = 17,
-    TradingResumed = 18,
-    // ... additional codes
-    Unknown = 255
-}
-```
+| Alpaca | Massive | Condition |
+| --- | --- | --- |
+| Single space or `@` | 0 | Regular |
+| `F` | 14 | Intermarket sweep |
+| `I` | 37 | Odd lot |
+| `H` | 21 | Price variation |
+| `U` | 13 | Extended hours, out of sequence |
+| `B` on tapes A and B, or `W` | 2 | Average price |
+| `B` on tape C | 4 | Bunched trade |
+| `V` / `7` | 52 / 53 | Contingent / qualified contingent |
+| `R` | 29 | Seller's option settlement |
+| `M` / `Q` / `9` | 15 / 16 / 38 | Official close / official open / corrected close |
 
-`ConditionCodeMapper` uses a `FrozenDictionary` keyed by `(provider, rawCode)`, loaded from `config/condition-codes.json` at startup:
+The adapter routes official prices to separate price reports before enrichment. Their reported sizes add no execution volume. Settlement, sold-last and out-of-sequence codes do not identify an aggressor. A tape-specific Alpaca entry overrides its common entry. Without a known tape the built-in table leaves condition `B` unresolved.
 
-```csharp
-public sealed class ConditionCodeMapper
-{
-    private readonly FrozenDictionary<(string Provider, string RawCode), CanonicalTradeCondition> _map;
-
-    public (CanonicalTradeCondition[] Canonical, string[] Raw) MapConditions(
-        string provider, string[]? rawConditions);
-
-    public CanonicalTradeCondition MapSingle(string provider, string rawCode);
-
-    // Halt detection helpers
-    public static bool ContainsHaltCondition(CanonicalTradeCondition[] conditions);
-    public static bool IsHaltCondition(CanonicalTradeCondition condition);
-    public static bool IsResumedCondition(CanonicalTradeCondition condition);
-}
-```
-
-**Mapping examples:**
-
-| Provider | Raw Code | Canonical |
-|----------|----------|-----------|
-| ALPACA | `"@"` | `Regular` |
-| ALPACA | `"T"` | `FormT_ExtendedHours` |
-| ALPACA | `"I"` | `Intermarket_Sweep` |
-| ALPACA | `"U"` | `OddLot` |
-| ALPACA | `"H"` | `Halted` |
-| POLYGON | `"0"` | `Regular` |
-| POLYGON | `"12"` | `FormT_ExtendedHours` |
-| POLYGON | `"15"` | `OddLot` |
-| POLYGON | `"37"` | `OddLot` |
-| IB | `"RegularTrade"` | `Regular` |
-| IB | `"OddLot"` | `OddLot` |
-
-**Polygon aggressor-side condition codes:**
-
-| Polygon Code | Meaning | Aggressor Inference |
-|-------------|---------|---------------------|
-| 29 | Seller (`OriginatedBySeller`) | `AggressorSide.Sell` |
-| 30 | Seller Down Exempt (`SellerDownExempt`) | `AggressorSide.Sell` |
-| 31–33 | Additional seller codes | `AggressorSide.Sell` |
-| 0–28, 34–53 | Informational/ambiguous | `AggressorSide.Unknown` |
-| 14 | Intermarket Sweep | `AggressorSide.Unknown` (can be buy or sell) |
-
-Note: Polygon does not define buyer-initiated codes. Only ~5% of trades carry definitive aggressor inference. The canonicalization layer preserves `Unknown` as a valid canonical value rather than attempting inference.
+Sources include the [Alpaca market data FAQ](https://docs.alpaca.markets/us/docs/market-data-faq), [Massive stock modifiers](https://massive.com/glossary/conditions-indicators), [CTA specification](https://www.ctaplan.com/publicdocs/ctaplan/CTS_Pillar_Output_Specification.pdf) and [UTP specification](https://utpplan.com/DOC/UtpBinaryOutputSpec.pdf).
 
 **Enriched payload contract:** Condition codes are added alongside raw conditions — both arrays travel together on the `Trade` payload:
 
@@ -379,52 +265,29 @@ public CanonicalTradeCondition[]? CanonicalConditions { get; init; }  // Mapped 
 
 ### D. Venue Normalization
 
-Freeform venue strings are normalized to [ISO 10383 MIC codes](https://www.iso20022.org/market-identifier-codes) stored in `MarketEvent.CanonicalVenue`. `VenueMicMapper` uses a `FrozenDictionary` keyed by `(provider, rawVenue)` with case-insensitive fallback:
+The [venue table](../../config/venue-mapping.json) maps raw identifiers to [ISO 10383 MICs](https://www.iso20022.org/market-identifier-codes). The [Alpaca exchange reference](https://docs.alpaca.markets/us/reference/stockmetaexchanges-1) documents how one participant code can refer to different venues by feed.
 
-| Provider | Raw Venue | Canonical MIC |
-|----------|-----------|---------------|
-| ALPACA | `"V"`, `"Q"` | `"XNAS"` |
-| ALPACA | `"N"` | `"XNYS"` |
-| ALPACA | `"P"` | `"ARCX"` |
-| ALPACA | `"Z"`, `"Y"` | `"BATS"`, `"BATY"` |
-| ALPACA | `"IEX"` | `"IEXG"` |
-| POLYGON | `"4"` | `"XNAS"` |
-| POLYGON | `"1"` | `"XNYS"` |
-| IB | `"ISLAND"` | `"XNAS"` |
-| IB | `"NYSE"` | `"XNYS"` |
-| IB | `"ARCA"` | `"ARCX"` |
-| IB | `"SMART"` | `null` (routing directive, not an exchange) |
-| NYSE | `"NYSE"` | `"XNYS"` |
-| NYSE | `"ARCA"` | `"ARCX"` |
-| NYSE | `"AMEX"` | `"XASE"` |
+| Provider | Venue evidence | Canonical MIC |
+| --- | --- | --- |
+| Alpaca | `V` on IEX or SIP | `IEXG` |
+| Alpaca | Different participant on the IEX-only feed | Unresolved. Preserve the inconsistent code. |
+| Alpaca | `X` on SIP | `XPSX` for Nasdaq PSX equities |
+| Alpaca | `Q` or `T` on SIP | `XNAS` |
+| Alpaca | `B` on SIP or delayed SIP | `XBOS` |
+| Alpaca | `B` on BOATS | `OCEA` |
+| Alpaca | `B` without feed or on derived overnight | Unresolved |
+| Alpaca | `D` | Unresolved execution venue. Preserve the native reporting facility. |
+| Massive | 1 / 12 / 15 | `XASE` / `XNAS` / `IEXG` |
+| Massive | 17 | `XPHL` in the provider's reference |
+| Massive | 4 or a TRF report | Unresolved execution venue |
+| IB | `ISLAND` / `SMART` | `XNAS` / unresolved routing directive |
 
-**Polygon full exchange mapping** (all 19 codes from `config/venue-mapping.json`):
-
-| Polygon ID | Name | ISO 10383 MIC |
-|-----------|------|---------------|
-| 1 | NYSE | `XNYS` |
-| 2 | AMEX | `XASE` |
-| 3 | ARCA | `ARCX` |
-| 4 | NASDAQ | `XNAS` |
-| 5 | NASDAQ BX | `XBOS` |
-| 6 | NASDAQ PSX | `XPHL` |
-| 7 | BATS Y | `BATY` |
-| 8 | BATS | `BATS` |
-| 9 | IEX | `IEXG` |
-| 10 | EDGX | `EDGX` |
-| 11 | EDGA | `EDGA` |
-| 12 | CHX | `XCHI` |
-| 14 | FINRA ADF | `FINN` |
-| 15 | CBOE | `XCBO` |
-| 16 | MEMX | `MEMX` |
-| 17 | MIAX | `MIHI` |
-| 19 | LTSE | `LTSE` |
-
-Stored in `config/venue-mapping.json`, loaded at startup. `null` values in the JSON represent unmappable venues (e.g., IB `"SMART"` is a best-execution routing directive).
+For Massive trades the retained [exchange reference](https://massive.com/docs/rest/stocks/market-operations/exchanges) takes precedence, even if the provider ID was unresolved. An off-exchange report never inherits the listing market's MIC. For quotes with side provenance both prices must be present and both sides must resolve to the same exchange for a shared MIC. The individual bid and ask identities stay on the quote. A rolling order-flow window from either provider can include multiple venues. Its triggering trade cannot establish a MIC for the whole window.
 
 **Mapping file changelog**
 
-- Version 3: added the `NYSE` provider section. Events from the NYSE feed previously had no `CanonicalVenue`.
+- Version 4 corrects Alpaca and Massive stock modifiers, scopes participant and condition codes to the feed and tape, and leaves ambiguous attributions unresolved.
+- Version 3 added NYSE venues.
 
 ### E. Timestamp Semantics
 
@@ -510,16 +373,13 @@ public static class CanonicalizationMetrics
 
 ### I. Versioning and Schema Evolution
 
-- `CanonicalizationVersion` (a `byte`) starts at `1` for the initial mapping tables.
-- Any change to mapping tables (new condition codes, venue renames, symbol alias updates) bumps the version in the JSON file and the `EventCanonicalizer` constructor.
-- Mapping table files (`config/condition-codes.json`, `config/venue-mapping.json`) are versioned in git alongside the source code.
-- Backtests can pin to `CanonicalizationVersion = N` by replaying raw events through the canonicalizer at that version via `JsonlReplayer` + `EventCanonicalizer`.
-- The `EventSchema.Version` field and `DataDictionary` already support this pattern.
+The feature remains off by default. When enabled, both publisher registrations load the same embedded copies of the reviewed JSON files. A configured `ConditionCodesPath` or `VenueMappingPath` selects that file instead. A missing explicit file prevents startup with the wrong mappings. Relative overrides resolve from the process working directory.
 
-**Backward compatibility:**
-- All existing JSONL files have `CanonicalizationVersion = 0` (field absent due to `WhenWritingNull`/default omission = backward compatible).
-- Consumers that don't read `CanonicalSymbol` continue using `Symbol` unchanged; `EffectiveSymbol` smooths the transition.
-- No migration of existing files is required.
+Both tables must declare a positive version. The version on new events and in runtime metrics is the largest of the configured minimum and both table versions. Version 0 is reserved for raw events. The highest supported stamp is 255.
+
+The bundled version is reserved for the reviewed pair of mappings. A matching historical pair can still use its own older stamp. If you change a mapping or pin only one older table, set `Canonicalization.Version` above the bundled version and every previously used custom version. For example, the legacy conditions file and bundled venues cannot share version 4. Retain the exact files with the research inputs. A version number alone cannot reproduce the tables.
+
+Keep previously enriched rows and sealed datasets unchanged. To apply a different mapping, replay the raw observations with the chosen files in a separate working set.
 
 ## Test Strategy
 
@@ -529,14 +389,14 @@ Eight parameterized fixtures are in `tests/Meridian.Tests/DataIntegration/Canoni
 
 | Fixture | Provider | Event | Venue | Expected MIC | Condition |
 |---------|----------|-------|-------|-------------|-----------|
-| `alpaca_trade_regular.json` | ALPACA | Trade | V | XNAS | `@` → Regular |
+| `alpaca_trade_regular.json` | ALPACA | Trade | V | IEXG | `@` → Regular |
 | `alpaca_trade_extended_hours.json` | ALPACA | Trade | P | ARCX | `T` → FormT_ExtendedHours |
-| `alpaca_trade_odd_lot.json` | ALPACA | Trade | N | XNYS | `U` → OddLot |
-| `alpaca_xnas_identity.json` | ALPACA | Trade | V | XNAS | `@` → Regular |
-| `polygon_trade_regular.json` | POLYGON | Trade | 4 | XNAS | `0` → Regular |
-| `polygon_trade_extended_hours.json` | POLYGON | Trade | 1 | XNYS | `12` → FormT_ExtendedHours |
-| `polygon_trade_odd_lot.json` | POLYGON | Trade | 3 | ARCX | `15` → OddLot |
-| `polygon_xnas_identity.json` | POLYGON | Trade | 4 | XNAS | `0` → Regular |
+| `alpaca_trade_odd_lot.json` | ALPACA | Trade | N | XNYS | `I` → OddLot |
+| `alpaca_xnas_identity.json` | ALPACA | Trade | Q | XNAS | `@` → Regular |
+| `polygon_trade_regular.json` | POLYGON | Trade | 12 | XNAS | `0` → Regular |
+| `polygon_trade_extended_hours.json` | POLYGON | Trade | 10 | XNYS | `12` → FormT_ExtendedHours |
+| `polygon_trade_odd_lot.json` | POLYGON | Trade | 11 | ARCX | `37` → OddLot |
+| `polygon_xnas_identity.json` | POLYGON | Trade | 12 | XNAS | `0` → Regular |
 
 Each fixture has `"raw"` and `"expected"` sections. `CanonicalizationGoldenFixtureTests` loads the production mapping files and detects regressions immediately when mappings change.
 
@@ -549,7 +409,7 @@ Each fixture has `"raw"` and `"expected"` sections. `CanonicalizationGoldenFixtu
 - **Preservation:** `canonicalized.Symbol == raw.Symbol` — raw symbol is never overwritten.
 - **Tier progression:** `canonicalized.Tier >= raw.Tier` — tier only increases.
 - **Skip conditions:** Heartbeats and already-canonicalized events pass through unchanged.
-- **Cross-provider convergence:** Alpaca `"V"` and Polygon `"4"` both map to `"XNAS"` for the same symbol.
+- Alpaca `Q` and Massive `12` both map to `XNAS` in the built-in tables. Custom-table tests use independent fixture mappings.
 
 `CanonicalizingPublisherTests` covers dual-write mode, pilot symbol filtering, backpressure handling, quarantine routing, and all metrics counters.
 
@@ -685,8 +545,8 @@ All items listed below were delivered as part of Phases 1–3.
 | `src/Meridian.Storage/Sinks/CatalogSyncSink.cs` | Uses `EffectiveSymbol` for catalog metadata |
 | `src/Meridian.Application/Pipeline/PersistentDedupLedger.cs` | Uses `EffectiveSymbol` for dedup key |
 | `src/Meridian.Application/Pipeline/DroppedEventAuditTrail.cs` | Uses `EffectiveSymbol` for audit trail grouping |
-| `config/condition-codes.json` | Provider condition code mapping table (version 1) |
-| `config/venue-mapping.json` | Raw venue to ISO 10383 MIC mapping (version 3) |
+| `config/condition-codes.json` | Provider condition code mapping table (version 4) |
+| `config/venue-mapping.json` | Raw venue to ISO 10383 MIC mapping (version 4) |
 | `config/appsettings.sample.json` | Added `Canonicalization` section |
 | `tests/Meridian.Tests/DataIntegration/Canonicalization/EventCanonicalizerTests.cs` | 27 tests |
 | `tests/Meridian.Tests/DataIntegration/Canonicalization/CanonicalizingPublisherTests.cs` | Dual-write, pilot filtering, backpressure, quarantine, and metrics tests |

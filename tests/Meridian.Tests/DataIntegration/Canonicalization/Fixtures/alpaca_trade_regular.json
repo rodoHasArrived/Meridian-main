@@ -1,5 +1,5 @@
 {
-  "description": "Alpaca regular-session trade on NASDAQ (venue code 'V') with condition '@' (Regular).",
+  "description": "Alpaca regular-session trade on IEX (venue code 'V') with condition '@' (Regular).",
   "raw": {
     "symbol": "AAPL",
     "source": "ALPACA",
@@ -11,9 +11,9 @@
   },
   "expected": {
     "canonicalSymbol": "AAPL",
-    "canonicalVenue": "XNAS",
+    "canonicalVenue": "IEXG",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["Regular"]
   }

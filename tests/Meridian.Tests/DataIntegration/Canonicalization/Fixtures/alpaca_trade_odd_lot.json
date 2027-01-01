@@ -1,10 +1,10 @@
 {
-  "description": "Alpaca odd-lot trade on NYSE (venue code 'N') with condition 'U' (OddLot).",
+  "description": "Alpaca odd-lot trade on NYSE (venue code 'N') with condition 'I' (OddLot).",
   "raw": {
     "symbol": "AAPL",
     "source": "ALPACA",
     "venue": "N",
-    "conditions": ["U"],
+    "conditions": ["I"],
     "price": 183.45,
     "size": 7,
     "sequenceNumber": 1002
@@ -13,7 +13,7 @@
     "canonicalSymbol": "AAPL",
     "canonicalVenue": "XNYS",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["OddLot"]
   }

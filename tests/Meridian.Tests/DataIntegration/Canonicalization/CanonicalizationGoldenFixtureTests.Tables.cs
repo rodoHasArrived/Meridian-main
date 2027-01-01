@@ -1,0 +1,192 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Contracts.Catalog;
+using Meridian.Contracts.Domain.Enums;
+using Meridian.Contracts.Domain.Models;
+using Meridian.DataIntegration.Canonicalization;
+using Meridian.Domain.Events;
+using NSubstitute;
+using Xunit;
+
+namespace Meridian.Tests.DataIntegration.Canonicalization;
+
+public sealed partial class CanonicalizationGoldenFixtureTests
+{
+    [Fact]
+    public void PublishedDefaults_MatchEveryReviewedMapping()
+    {
+        var config = Path.Combine(ResolveRepoRoot(), "config");
+        var conditions = CanonicalMappingTables.Conditions();
+        var venues = CanonicalMappingTables.Venues();
+        conditions.Version.Should().Be(4);
+        venues.Version.Should().Be(4);
+
+        using var codes = JsonDocument.Parse(File.ReadAllText(Path.Combine(config, "condition-codes.json")));
+        var count = 0;
+        foreach (var provider in codes.RootElement.GetProperty("mappings").EnumerateObject())
+        {
+            foreach (var item in provider.Value.EnumerateObject())
+            {
+                var condition = conditions.MapSingle(provider.Name, item.Name);
+                condition.Should().NotBe(CanonicalTradeCondition.Unknown);
+                condition.ToString().Should().Be(item.Value.GetString());
+                count++;
+            }
+        }
+        conditions.MappingCount.Should().Be(count);
+
+        using var exchanges = JsonDocument.Parse(File.ReadAllText(Path.Combine(config, "venue-mapping.json")));
+        count = 0;
+        foreach (var provider in exchanges.RootElement.GetProperty("mappings").EnumerateObject())
+        {
+            foreach (var item in provider.Value.EnumerateObject())
+            {
+                venues.TryMapVenue(item.Name, provider.Name).Should().Be(item.Value.GetString());
+                count++;
+            }
+        }
+        venues.MappingCount.Should().Be(count);
+    }
+
+    [Fact]
+    public void FileOverrides_ApplyOnlyTheirOwnMappingsAndHonorTheHighestVersion()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var codes = Path.Combine(root.FullName, "rules.json");
+            var mics = Path.Combine(root.FullName, "participants.json");
+            File.WriteAllText(codes, """
+                {"version":7, "mappings":{"ALPACA":{"B":"Cash"}, "ALPACA:C":{"B":"Bunched"}}}
+                """);
+            File.WriteAllText(mics, """
+                {"version":9, "mappings":{"ALPACA":{"V":"TEST"}}}
+                """);
+
+            var registry = Substitute.For<ICanonicalSymbolRegistry>();
+            var conditions = CanonicalMappingTables.Conditions(codes);
+            var venues = CanonicalMappingTables.Venues(mics);
+            var pinned = new EventCanonicalizer(registry, conditions, venues);
+            var raw = StockPrint("ALPACA", "V", "sip", "A", "I", "B");
+            var enriched = pinned.Canonicalize(raw);
+
+            enriched.CanonicalizationVersion.Should().Be(9);
+            enriched.CanonicalVenue.Should().Be("TEST");
+            ((Trade)enriched.Payload).CanonicalConditions.Should().Equal(
+                CanonicalTradeCondition.Unknown, CanonicalTradeCondition.Cash);
+            conditions.MapConditions("ALPACA", ["B"], "C").Canonical.Should().Equal(CanonicalTradeCondition.Bunched);
+            new EventCanonicalizer(registry, conditions, CanonicalMappingTables.Venues()).Version.Should().Be(7);
+            new EventCanonicalizer(registry, conditions, venues, 10).Canonicalize(raw).CanonicalizationVersion.Should().Be(10);
+            _canonicalizer.Canonicalize(enriched).Should().BeSameAs(enriched);
+            _canonicalizer.Canonicalize(raw).CanonicalVenue.Should().Be("IEXG");
+
+            File.Delete(mics);
+            File.Delete(codes);
+            FluentActions.Invoking(() => CanonicalMappingTables.Conditions(codes)).Should().Throw<FileNotFoundException>();
+            FluentActions.Invoking(() => CanonicalMappingTables.Venues(mics)).Should().Throw<FileNotFoundException>();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void AStaleOrAlteredTable_CannotMasqueradeAsThePublishedPair()
+    {
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var current = CanonicalMappingTables.Conditions();
+        var venues = CanonicalMappingTables.Venues();
+        var old = ConditionCodeMapper.LoadFromJson("""
+            {"version":1,"mappings":{"ALPACA":{"H":"Halted"},"POLYGON":{"52":"Halted"}}}
+            """);
+        var altered = VenueMicMapper.LoadFromJson("""{"version":4,"mappings":{"ALPACA":{"V":"XNAS"}}}""");
+        var earlier = VenueMicMapper.LoadFromJson("""{"version":3,"mappings":{"ALPACA":{"V":"XNAS"}}}""");
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, old, venues))
+            .Should().Throw<InvalidDataException>();
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, old, earlier))
+            .Should().Throw<InvalidDataException>();
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, current, altered))
+            .Should().Throw<InvalidDataException>();
+        var pinned = new EventCanonicalizer(registry, old, venues, 5);
+        var raw = StockPrint("ALPACA", "V", "iex", "C", "H");
+        var result = pinned.Canonicalize(raw);
+        result.CanonicalizationVersion.Should().Be(5);
+        ((Trade)result.Payload).CanonicalConditions.Should().Equal(CanonicalTradeCondition.Halted);
+        var corrected = _canonicalizer.Canonicalize(raw);
+        corrected.CanonicalizationVersion.Should().Be(4);
+        ((Trade)corrected.Payload).CanonicalConditions.Should().Equal(CanonicalTradeCondition.PriceVariation);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"version\":0}")]
+    [InlineData("{\"version\":-1}")]
+    public void UnversionedOverrides_CannotReuseThePublishedStamp(string json)
+    {
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var conditions = ConditionCodeMapper.LoadFromJson(json);
+        var venues = VenueMicMapper.LoadFromJson(json);
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, conditions, CanonicalMappingTables.Venues()))
+            .Should().Throw<InvalidDataException>();
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, CanonicalMappingTables.Conditions(), venues))
+            .Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
+    public void InvalidVersions_CannotMarkAnEnrichedEventAsRaw()
+    {
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var conditions = CanonicalMappingTables.Conditions();
+        var venues = CanonicalMappingTables.Venues();
+        var oversized = VenueMicMapper.LoadFromJson("""{"version":256,"mappings":{}}""");
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, conditions, venues, 0))
+            .Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => new EventCanonicalizer(registry, conditions, oversized))
+            .Should().Throw<OverflowException>();
+    }
+
+    [Theory]
+    [InlineData("stocks:live", "exchange", "XASE", null, "XASE")]
+    [InlineData("stocks:rest", "TRF", "FINY", null, null)]
+    [InlineData("stocks:delayed", "exchange", "XNAS", 201, null)]
+    [InlineData("stocks:live", null, null, null, null)]
+    public void RetainedReference_OutranksAnApparentNasdaqCode(
+        string feed, string? type, string? mic, int? reportingFacility, string? expected)
+    {
+        var row = StockPrint("POLYGON", "12", feed, "3", "37", "14");
+        var original = (Trade)row.Payload;
+        var reference = new ExchangeReference(1, "stocks", null, mic, null, type, "retained");
+        var trade = original with
+        {
+            Origin = original.Origin! with { Exchange = reference, ReportingFacilityId = reportingFacility }
+        };
+        var result = _canonicalizer.Canonicalize(row with { Payload = trade });
+        result.CanonicalVenue.Should().Be(expected);
+        var enriched = (Trade)result.Payload;
+        enriched.Origin.Should().BeSameAs(trade.Origin);
+        enriched.CanonicalConditions.Should().Equal(CanonicalTradeCondition.OddLot, CanonicalTradeCondition.Intermarket_Sweep);
+    }
+
+    [Fact]
+    public void Quote_WithdrawnSideAndReportingFacilitiesCannotSupplyAVenue()
+    {
+        var at = new DateTimeOffset(2026, 12, 30, 14, 31, 0, TimeSpan.Zero);
+        var venue = new ExchangeReference(1, "stocks", "NYSE American", "XASE", "XNYS", "exchange", "ref1");
+        var origin = new QuoteOrigin("stocks:live", QuoteSizeUnit.Shares, venue, venue, at, null, null, 1);
+        var quote = new BboQuotePayload(at, "SPY", 24.80m, 300, 25.20m, 100, 25m, 0.40m, 1)
+        {
+            Origin = origin
+        };
+
+        string? Canonical(BboQuotePayload update) =>
+            _canonicalizer.Canonicalize(MarketEvent.BboQuote(at, "SPY", update, "POLYGON")).CanonicalVenue;
+
+        Canonical(quote).Should().Be("XASE");
+        Canonical(quote with { AskPrice = 0, AskSize = 0 }).Should().BeNull();
+        Canonical(quote with { Origin = origin with { AskExchange = null } }).Should().BeNull();
+        var facility = venue with { Id = 4, Type = "TRF", Mic = "FINY" };
+        Canonical(quote with { Origin = origin with { BidExchange = facility, AskExchange = facility } }).Should().BeNull();
+        Canonical(quote).Should().Be("XASE");
+    }
+}
