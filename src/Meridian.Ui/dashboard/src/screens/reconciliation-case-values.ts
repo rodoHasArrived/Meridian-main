@@ -34,10 +34,10 @@ export function reconciliationUnitLabel(unit?: string | null, kind?: Reconciliat
 export function retainedMeasureResidual(measure: ReconciliationBreakMeasure): string | number | null {
   const actual = caseMeasureAmount(measure, "actual");
   const expected = caseMeasureAmount(measure, "expected");
-  if (measure.unavailableReason || !parseExactDecimal(actual) || !parseExactDecimal(expected)
+  if (measure.unavailableReason || actual == null || expected == null
     || reconciliationValueUnavailableReason(actual) || reconciliationValueUnavailableReason(expected)) return null;
   const value = caseMeasureAmount(measure, "variance");
-  return !reconciliationValueUnavailableReason(value) && parseExactDecimal(value) ? value : null;
+  return value == null || reconciliationValueUnavailableReason(value) ? null : value;
 }
 
 export function caseQueueResidual(item: ReconciliationBreakQueueItem): { amount: string; unit: string | null } {
@@ -51,21 +51,34 @@ export function caseQueueResidual(item: ReconciliationBreakQueueItem): { amount:
   const measures = item.measures ?? [];
   // Partially covered dimensions stay distinct; one available residual never stands in for the case.
   if (measures.length > 1) return { amount: "Multiple", unit: null };
-  const reported = measures.filter((measure) => retainedMeasureResidual(measure) !== null);
-  if (reported.length === 1) {
-    const measure = reported[0];
-    const unit = measure.unit?.trim();
-    return { amount: formatReconciliationValue(caseMeasureAmount(measure, "variance"), unit, true),
-      unit: reconciliationUnitLabel(unit, measure.kind) };
-  }
-  if (measures.length > 0) return { amount: VALUE_STATE_LABELS.unavailable, unit: null };
+  if (measures.length === 1) return measureDisplay(measures[0], retainedMeasureResidual(measures[0]));
   const value = item.varianceExact === undefined ? item.variance : item.varianceExact;
   return { amount: formatReconciliationValue(value, undefined, true), unit: !reconciliationValueUnavailableReason(value) && parseExactDecimal(value) ? "Unit unavailable" : null };
 }
 
-export function caseVarianceLabel(item: ReconciliationBreakQueueItem): string {
-  const { amount, unit } = caseQueueResidual(item);
+function measureDisplay(measure: ReconciliationBreakMeasure, residual: string | number | null) {
+  if (residual === null) return { amount: VALUE_STATE_LABELS.unavailable, unit: null };
+  const unit = measure.unit?.trim();
+  return { amount: formatReconciliationValue(residual, unit, true), unit: reconciliationUnitLabel(unit, measure.kind) };
+}
+
+/** A handoff needs both the raw unit and the display fallback. Validate a single typed measure once per row. */
+export function caseHandoffVariance(item: ReconciliationBreakQueueItem) {
+  const residual = caseResidual(item);
+  if (!item.statementEvidence && item.measures?.length === 1) {
+    const measure = item.measures[0];
+    const display = measureDisplay(measure, residual);
+    return { residual, unit: residual === null ? undefined : measure.unit?.trim(), label: varianceLabel(display) };
+  }
+  return { residual, unit: caseResidualUnit(item), label: caseVarianceLabel(item) };
+}
+
+function varianceLabel({ amount, unit }: { amount: string; unit: string | null }): string {
   return [amount, unit].filter(Boolean).join(" ");
+}
+
+export function caseVarianceLabel(item: ReconciliationBreakQueueItem): string {
+  return varianceLabel(caseQueueResidual(item));
 }
 
 /** Close keeps each typed measure separate; legacy scalars have no declared unit. */
@@ -108,8 +121,7 @@ export function caseResidual(item: ReconciliationBreakQueueItem): string | numbe
     return reconciliationValueUnavailableReason(value) ? null : value;
   }
   const measures = item.measures ?? [];
-  const reported = measures.filter((measure) => retainedMeasureResidual(measure) !== null);
-  if (measures.length) return measures.length === 1 && reported.length === 1 ? retainedMeasureResidual(reported[0]) : null;
+  if (measures.length) return measures.length === 1 ? retainedMeasureResidual(measures[0]) : null;
   const value = item.varianceExact === undefined ? item.variance : item.varianceExact;
   return reconciliationValueUnavailableReason(value) ? null : value;
 }
