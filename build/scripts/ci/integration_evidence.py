@@ -108,6 +108,20 @@ def artifact_name(value: str) -> str:
     return value
 
 
+class _CoverageRoot:
+    """Keep only root metadata while the parser validates the entire Cobertura document."""
+
+    def __init__(self):
+        self.root = None
+
+    def start(self, tag, attributes):
+        if self.root is None:
+            self.root = ET.Element(tag, attributes)
+
+    def close(self):
+        return self.root
+
+
 def evidence(root: Path) -> dict:
     if not root.is_dir() or root.is_symlink():
         raise ValueError("Integration evidence must be a regular directory")
@@ -116,7 +130,8 @@ def evidence(root: Path) -> dict:
         if path.is_symlink() or (not path.is_file() and not path.is_dir()):
             raise ValueError("Integration evidence contains a link or special file")
         if path.is_file() and path.relative_to(root).as_posix() != RECEIPT:
-            inventory[path.relative_to(root).as_posix()] = digest(path.read_bytes())
+            with path.open("rb") as stream:
+                inventory[path.relative_to(root).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
     for name in (*SCHEMA_FILES, "skip-evidence.json"):
         if name not in inventory or not (root / name).stat().st_size:
             raise ValueError(f"Required integration evidence is missing or empty: {name}")
@@ -145,7 +160,8 @@ def evidence(root: Path) -> dict:
         if not coverage:
             raise ValueError(f"Integration suite {prefix} must retain its own coverage evidence")
         for path in coverage:
-            xml = ET.parse(path).getroot()
+            # Do not stop at the first start tag. A truncated report must still fail.
+            xml = ET.parse(path, parser=ET.XMLParser(target=_CoverageRoot())).getroot()
             rate = float(xml.attrib.get("line-rate", "nan"))
             if xml.tag != "coverage" or not 0 <= rate <= 1:
                 raise ValueError(f"Malformed integration coverage evidence for {prefix}")
