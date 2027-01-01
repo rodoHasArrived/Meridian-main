@@ -135,7 +135,7 @@ public sealed class ResolvedHistoricalSourceReader
     {
         ArgumentNullException.ThrowIfNull(providers);
         _log = log ?? Log.ForContext<ResolvedHistoricalSourceReader>();
-        _healthSnapshot = observeHealth ? new Lazy<Task>(ObserveHealthAsync) : null;
+        _healthSnapshot = observeHealth ? new Lazy<Task>(() => Task.Run(ObserveHealthAsync)) : null;
         _providers = new(StringComparer.OrdinalIgnoreCase);
         _candidates = new(StringComparer.OrdinalIgnoreCase);
         foreach (var provider in providers)
@@ -174,7 +174,14 @@ public sealed class ResolvedHistoricalSourceReader
 
                 if (revision is not null)
                 {
-                    _candidates[candidate.SourceId] = Describe(live);
+                    var active = Describe(live);
+                    if (candidate.PermittedUses is { } restriction)
+                    {
+                        var allowed = active.PermittedUses ?? HistoricalSourceResolver.InternalUses;
+                        active = active with { PermittedUses = allowed.Intersect(restriction).ToArray() };
+                    }
+
+                    _candidates[candidate.SourceId] = active;
                     continue;
                 }
             }
@@ -501,6 +508,7 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
         {
             PinnedSources = Array.AsReadOnly(policy.PinnedSources.ToArray())
         };
+        CoverageFeed = CoverageKey(_policy);
         _log = log ?? Log.ForContext<SourcePolicyHistoricalDataProvider>();
         Sources = sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider)
             .DistinctBy(static s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -517,7 +525,20 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
     public string Description => $"Sources eligible for {_policy.Describe()}, tried in resolved order.";
 
     /// <inheritdoc />
-    public string CoverageFeed => "policy:" + _policy.Describe();
+    public string CoverageFeed { get; }
+
+    private static string CoverageKey(HistoricalSourcePolicy policy)
+    {
+        if (!policy.HasRevisionPins())
+            return "policy:" + policy.Describe();
+
+        // Describe is for display. A market or source name can itself contain its delimiters.
+        // Frame the five fields and every ordered pin separately in a distinct namespace.
+        static string Field(string? value) => value is null ? "-:" : FormattableString.Invariant($"{value.Length}:{value}");
+        return "policy-revision-v1:" + Field(policy.PriceBasis) + Field(policy.Currency) +
+            Field(policy.Use) + Field(policy.Market) + Field(policy.Completeness) +
+            string.Concat(policy.PinnedSources!.Select(Field));
+    }
 
     /// <summary>The policy applied.</summary>
     public HistoricalSourcePolicy Policy => _policy;

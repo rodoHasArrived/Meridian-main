@@ -403,6 +403,13 @@ Security Master results or guaranteeing the vendor will return identical data. F
 reproduction retain permitted observations and verify the original receipt. See the
 [architecture review and roadmap](provider-orchestration-review.md).
 
+For scheduled or queued jobs with any revision pin, choose full backfill and
+disable both `SkipExistingData` and `FillGapsOnly`. The archive gap scan sees dates
+without verifying the source revision, so these jobs reject either shortcut.
+On-demand checkpoint resume uses a separate `policy-revision-v1` feed for qualified
+pins. The first run reacquires dates recorded under the old ambiguous label.
+Bare and unpinned policies retain their existing checkpoint keys.
+
 ### Purpose-specific completeness
 
 `HistoricalSourceRequirement.Completeness` (policy field `completeness`) states how complete an
