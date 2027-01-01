@@ -272,18 +272,20 @@ public partial class AlpacaMarketDataClient
     }
 }
 
-/// <summary>Classify the same US tape conditions on both Alpaca trades routes.</summary>
+/// <summary>Recognize US equity price reports across Alpaca's stock trade routes.</summary>
 internal static class AlpacaPriceReports
 {
+    internal static bool IsReportCondition(string code) => code is "M" or "Q" or "9";
+
     public static EquityPriceReportKind? Classify(string feed, string? venue, string? tape, string? id,
         string[]? conditions)
     {
         if (conditions is null || !UsEquityTradeDate.IsAlpacaStockFeed(feed) ||
-            !Array.Exists(conditions, static c => c is "M" or "Q" or "9"))
+            !Array.Exists(conditions, IsReportCondition))
             return null;
 
         if (EquityPriceReport.ClassifyAlpaca(tape, conditions) is not { } kind ||
-            conditions.Count(static c => c is "M" or "Q" or "9") != 1 ||
+            conditions.Count(IsReportCondition) != 1 ||
             conditions.Any(static c => c.Length != 1 || char.IsControl(c[0])) ||
             venue is not { Length: 1 } || char.IsWhiteSpace(venue[0]) || char.IsControl(venue[0]) ||
             string.IsNullOrWhiteSpace(id) || id.Any(char.IsControl))

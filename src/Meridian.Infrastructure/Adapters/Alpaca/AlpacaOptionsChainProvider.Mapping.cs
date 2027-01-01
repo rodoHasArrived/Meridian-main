@@ -26,7 +26,39 @@ public sealed partial class AlpacaOptionsChainProvider
             fields.TryGetValue("x", out var exchange) &&
             (exchange.ValueKind != JsonValueKind.String || !exchange.ValueEquals("V")))
             throw Failure(0, "underlying-exchange-mismatch");
+        RequireStockExecution(result.Value.Trade);
         return result;
+    }
+
+    // The latest stock trade route can repeat the auction size in a later official
+    // price report. Even a positive size and a recent timestamp cannot make it a sale.
+    // Option trades have their own scalar condition codes and never enter this check.
+    private static void RequireStockExecution(AlpacaOptionTrade trade)
+    {
+        // Required fields of the single-symbol stock_trade response. Only "u" is
+        // optional among the fields checked here. An omitted condition array can
+        // hide a price report. An explicitly empty one has no flags.
+        if (trade.AdditionalFields is not { } fields || !fields.TryGetValue("c", out var conditions) ||
+            conditions.ValueKind != JsonValueKind.Array)
+            throw Failure(0, "invalid-underlying-conditions");
+        foreach (var condition in conditions.EnumerateArray())
+        {
+            if (condition.ValueKind != JsonValueKind.String || condition.GetString() is not { Length: 1 } code ||
+                char.IsControl(code[0]))
+                throw Failure(0, "invalid-underlying-conditions");
+            if (AlpacaPriceReports.IsReportCondition(code))
+                throw Failure(0, "underlying-price-report");
+        }
+
+        if (trade.Size is not (> 0 and <= uint.MaxValue))
+            throw Failure(0, "underlying-size-unavailable");
+        if (!fields.TryGetValue("i", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetUInt64(out _) ||
+            NativeCode(fields, "x") is not { Length: 1 } venue || !char.IsAsciiLetterOrDigit(venue[0]) ||
+            NativeCode(fields, "z") is not ("A" or "B" or "C" or "N" or "O"))
+            throw Failure(0, "invalid-underlying-trade-identity");
+        if (fields.TryGetValue("u", out var update) &&
+            (update.ValueKind != JsonValueKind.String || !update.ValueEquals("corrected")))
+            throw Failure(0, "underlying-trade-unavailable");
     }
 
     private static Dictionary<string, AlpacaObserved<AlpacaOptionSnapshot>> ValidateSnapshotPopulation(
