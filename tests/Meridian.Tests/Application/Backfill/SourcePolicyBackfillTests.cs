@@ -9,6 +9,8 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
 using Meridian.Tests.Integration;
 using Xunit;
+using static Meridian.Tests.Infrastructure.Providers.Declarative.DeclarativeConnectorFixtures;
+using Meridian.Tests.Infrastructure.Providers.Declarative;
 using AppBackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 
 namespace Meridian.Tests.Application.Backfill;
@@ -37,6 +39,36 @@ public sealed class SourcePolicyBackfillTests : IAsyncLifetime
 
     private static HistoricalSourcePolicy Raw(string? use = null, string? currency = null)
         => new() { PriceBasis = "raw", Use = use, Currency = currency };
+
+    [Fact]
+    public async Task ReviewedInstance_StoresOnlyApprovedBars_AndUsesDistinctCoverage()
+    {
+        var handler = StubHandler.Json(GoodPage);
+        using var runtime = Runtime(handler, ("acme-api-key", "fixture"));
+        var definition = Definitions(("acme.json", AcmeDefinition));
+        var instance = Instance("acme-us");
+        var reviewed = runtime.Discover([instance], definition).Instances.Single();
+        var changed = runtime.Discover([instance with { Priority = 8 }], definition).Instances.Single();
+        using var adapter = runtime.Activate(reviewed, out _)!;
+        using var service = new HistoricalBackfillService([adapter]);
+        var request = new AppBackfillRequest("acme-us", ["AAPL"], new DateOnly(2026, 1, 5), new DateOnly(2026, 1, 6))
+        {
+            SourcePolicy = Raw() with { PinnedSources = [$"acme-us@{reviewed.Provenance.InstanceRevision}"] }
+        };
+        var mismatch = request with
+        {
+            SourcePolicy = Raw() with { PinnedSources = [$"acme-us@{changed.Provenance.InstanceRevision}"] }
+        };
+        service.ResolveCheckpointFeed(request).Should().NotBe(service.ResolveCheckpointFeed(mismatch));
+        var refused = await service.RunAsync(mismatch, _pipeline);
+        refused.Success.Should().BeFalse();
+        handler.Requests.Should().BeEmpty();
+        var accepted = await service.RunAsync(request, _pipeline);
+        await _pipeline.FlushAsync();
+        accepted.Success.Should().BeTrue(accepted.Error);
+        handler.Requests.Should().ContainSingle();
+        _sink.StoredEvents.Should().HaveCount(2).And.OnlyContain(e => e.Source == "acme-us");
+    }
 
     [Fact]
     public async Task CompositeBackfill_WithRawPolicy_SkipsAHigherPriorityAdjustedSource_AndStoresOnlyRawBars()

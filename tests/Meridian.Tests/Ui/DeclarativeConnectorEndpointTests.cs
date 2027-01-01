@@ -124,6 +124,15 @@ public sealed class DeclarativeConnectorEndpointTests : IDisposable
         var decision = document.RootElement.GetProperty("decision");
         decision.GetProperty("status").GetString().Should().Be("resolved");
         decision.GetProperty("eligibleInOrder").EnumerateArray().Select(e => e.GetString()).Should().Equal("acme-us");
+        var revision = decision.GetProperty("evaluations")[0].GetProperty("instanceRevision").GetString();
+        revision.Should().MatchRegex("^sha256:[0-9a-fA-F]{64}$");
+        var pin = Uri.EscapeDataString($"acme-us@{revision}");
+        using var reviewed = JsonDocument.Parse(await client.GetStringAsync(
+            $"/api/providers/declarative-connectors/resolve?symbol=AAPL&pin={pin}"));
+        reviewed.RootElement.GetProperty("decision").GetProperty("eligibleInOrder").EnumerateArray()
+            .Select(e => e.GetString()).Should().Equal("acme-us");
+        using var malformed = await client.GetAsync("/api/providers/declarative-connectors/resolve?symbol=AAPL&pin=acme-us@sha256:bad");
+        malformed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var excluded = decision.GetProperty("evaluations").EnumerateArray()
             .Where(e => !e.GetProperty("eligible").GetBoolean())
             .ToDictionary(e => e.GetProperty("sourceId").GetString()!, e => e.GetProperty("findings").EnumerateArray().Select(f => f.GetProperty("code").GetString()).ToArray());
