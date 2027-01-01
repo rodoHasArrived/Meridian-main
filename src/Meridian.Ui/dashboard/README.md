@@ -11,6 +11,27 @@ last_reviewed: 2027-01-01
 
 # src/Meridian.Ui/dashboard
 
+Accounting → Close → Check the month opens the [monthly close review](../../../docs/operators/monthly-close.md#inspect-a-locked-month).
+The Close hub passes the canonical ledger period for a locked workflow to `/accounting/workflow#month-lock`.
+The read-only inspector uses the selected lock version and keeps the current posted journal in a separate tab.
+`AccountingMonthRoute` mounts the ledger review independently of the strategy and reconciliation overview.
+The `#month-close` checklist withholds preparation commands until that overview loads. `#month-lock` always
+shows just the selected lock and its return links. An unresolved workflow period or a book change requires
+a fresh read of the selected period before preparation commands appear.
+A bookmark carries only `ledgerBookId`, `periodId` and `lockVersion` on that route. Version digits stay
+as text. A changed lock requires explicit review. Existing links without a version follow the current lock.
+The lock actor identifies who closed the period. Check the [book approval policy](../../../docs/operators/one-person-approval.md)
+and the server's self-attestation labels separately before describing a review as independent.
+
+Run `MERIDIAN_DEV_MODE=fixture-only VITE_MERIDIAN_DEV_MODE=fixture-only npm run dev -- --port 5164 --strictPort`
+from this package. In another terminal run `node scripts/e2e-month-lock.mjs 5164` with Playwright Chromium
+installed or `MERIDIAN_CHROMIUM_PATH` pointing to a local Chromium. Set `MERIDIAN_EVIDENCE_DIR` to an existing
+directory to capture the expanded synthetic journal. The browser test supplies synthetic HTTP responses.
+It also checks that applying a suggested subject and reloading a bookmark preserves the book, period
+and lock version without filtering the retained journals. Changing only the subject leaves an expanded
+journal and draft reference in place. Changing the account, book, period or version resets the review.
+`LedgerPeriodCloseSnapshotTests` covers the server, including a PostgreSQL restart scenario when configured.
+
 Use Accounting → Security Master for duplicate review, file preview, independent batch
 decisions and restatement cases. The reference tab on a pool shows its factor history.
 The [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md)
@@ -1718,7 +1739,14 @@ originating workflow is shown as such until replaced. The bar prints the window 
 `Period 2026-11-01 to 2026-11-14` (a same-day range prints the day once).
 Navigating to another workflow disposes nested view-control dialogs and their keyboard listeners
 before the disclosure closes; screen-local table URL updates retain the current control session.
+The scope picker and command palette share `searchSymbolsQuery`. The picker starts after two characters.
+`GET /api/symbols/search` takes `q` and returns the query and configured matches in `results`.
+The reader also accepts the legacy list. Suggestions require `ViewMarketData`. They show exchange
+and currency when supplied. Selecting a subject leaves Provider unchanged. Apply and Save as my
+default reject identifiers that would lose characters during normalization.
 Symbol suggestions support arrow keys, Enter, Escape, search progress, no matches and Retry.
+Retry returns focus to the input. The fields scroll separately so Apply stays visible. A late route
+target or workbench fallback cannot take keyboard focus from an active modal dialog.
 Escape dismisses suggestions before closing the dialog. Navigation reveals the active destination
 after route changes while respecting manual collapse until the next navigation. Applying a scope
 replaces the route's scope query parameters (`appendOperatingScopeToRoute`), so the URL, Copy link
@@ -2643,6 +2671,7 @@ instead of introducing one-off screen styling.
 - `src/app-shell.command-palette.ts` - app-shell command-palette trigger and keyboard shortcut view models.
 - `src/app-shell.development-fixture-notice.ts` - app-shell no-host demo-data notice and evidence path view models.
 - `src/app-shell.route-focus.ts` - app-shell route announcement, document title, and hash-target focus view models.
+- `src/app-shell.route-target.ts` - focus and scroll for direct links, late destinations and the workbench fallback.
 - `src/app-shell.status-panel.ts` - app-shell bootstrap, degraded workspace, and recovery status view models.
 - `src/app-shell.trust-strip.ts` - app-shell environment badge plus build, mode, source, and provider posture view models.
 - `src/app-shell.attention.ts` - the single shell attention state behind the masthead pill, page status rows, Today, and the status bar.
@@ -4205,8 +4234,11 @@ loaded fonts, workspace navigation, proof-dialog keyboard behavior, density,
 native Accounting borders/selection, the populated Cash Ladder and Portfolio tools
 in light and dark, a forced Cash Ladder failure, and fresh accessibility scans.
 Requests the fixture server leaves unanswered are listed in `knownFixtureGaps` with
-the reason for each; any other unanswered request fails the run. The signed-in
-operator is synthetic and has no permissions. None of this is backend validation.
+the reason for each. Any other unanswered request fails the run. The Strategy overview has
+sample recent runs but no full run history. When the fixture reports this gap, the check
+requires the exact history request, a visible explanation and a retry that keeps the
+loaded runs. A connected server's failure is still an error. The signed-in operator is
+synthetic and has no permissions. None of this is backend validation.
 
 The full PR #3501 adoption review is recorded in
 `Meridian Design System/api/project-compatibility.json`. It covers every browser

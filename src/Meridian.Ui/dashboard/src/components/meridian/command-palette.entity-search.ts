@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson, type ApiRequestOptions } from "@/lib/api";
+import { searchSymbolsQuery, type ConfiguredSymbolMatch } from "@/lib/api/market-data.api";
 import { isApiError } from "@/lib/api-errors";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import { WORKSTATION_ROUTE_CATALOG, appendRouteQuery } from "@/lib/workspace";
@@ -30,13 +31,8 @@ interface CommandPaletteEntitySearchState {
   error: string | null;
 }
 
-interface PaletteSymbol {
-  symbol: string;
-  status?: string;
-}
-
 export interface CommandPaletteEntitySearchServices {
-  searchSymbols: (query: string, options?: ApiRequestOptions) => Promise<PaletteSymbol[]>;
+  searchSymbols: typeof searchSymbolsQuery;
   searchRecords: (query: string, options?: ApiRequestOptions) => Promise<WorkstationRecordSearchResult>;
 }
 
@@ -44,15 +40,7 @@ const idleState: CommandPaletteEntitySearchState = { items: [], status: "idle", 
 const searchingState: CommandPaletteEntitySearchState = { items: [], status: "searching", error: null };
 
 const defaultSearchServices: CommandPaletteEntitySearchServices = {
-  searchSymbols: async (query, options) => {
-    const response = await getJson<{ results: PaletteSymbol[] } | PaletteSymbol[]>(
-      `${UI_API_ROUTES.SymbolsSearch}?${new URLSearchParams({ q: query })}`, options);
-    const results = Array.isArray(response) ? response : response?.results;
-    if (!Array.isArray(results)) {
-      throw new Error("Invalid market symbol search response");
-    }
-    return results;
-  },
+  searchSymbols: searchSymbolsQuery,
   searchRecords: (query, options) => getJson(
     `${UI_API_ROUTES.WorkstationRecordSearch}?${new URLSearchParams({ q: query })}`, options)
 };
@@ -132,7 +120,7 @@ function isAccessRefusal(reason: unknown) {
 
 export function buildCommandPaletteEntityItems(
   records: WorkstationRecordSearchHit[],
-  symbols: PaletteSymbol[],
+  symbols: ConfiguredSymbolMatch[],
   query: string
 ): CommandPaletteEntityItem[] {
   const term = query.toUpperCase();
@@ -165,7 +153,7 @@ function buildRecordEntityItem(record: WorkstationRecordSearchHit): CommandPalet
   };
 }
 
-function buildSymbolEntityItem(record: PaletteSymbol): CommandPaletteEntityItem {
+function buildSymbolEntityItem(record: ConfiguredSymbolMatch): CommandPaletteEntityItem {
   const symbol = record.symbol.toUpperCase();
   return {
     id: `symbol:${symbol}`,

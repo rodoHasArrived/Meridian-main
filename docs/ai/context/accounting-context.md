@@ -40,6 +40,10 @@
 
 - [Measured activity](../../reference/account-activity-exchange.md#measured-activity-preview) retains source parts and proposes one journal. Use source cash, preserve missing amounts, and route changed splits through adjustment review.
 
+- [Locked month evidence](../../operators/monthly-close.md#inspect-a-locked-month) uses the exact version of the
+  selected hard close. Other periods in the snapshot can overlap the selected month. Current posted evidence
+  and retained close evidence have different cutoffs.
+
 ## AI Usage
 
 External GL provider work also follows [External GL Providers](../../operators/external-gl-providers.md).

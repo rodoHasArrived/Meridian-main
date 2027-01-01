@@ -162,17 +162,25 @@ test("only the controlled interaction profile supplies active choices for the ca
 });
 
 test("command-palette symbol support is limited to its exact read-only query", () => {
-  const endpoint = "/api/symbols/search?query=portfolio";
+  assertPaletteRead("/api/symbols/search", "symbol", { query: "portfolio", results: [] });
+});
+
+test("command-palette record support is limited to its exact read-only query", () => {
+  assertPaletteRead("/api/workstation/search/records", "record", { items: [], isPartial: false });
+});
+
+function assertPaletteRead(path, kind, body) {
+  const endpoint = path + "?q=portfolio";
   const response = readOnlySmokeResponse(endpoint, "GET");
   assert.equal(response.status, 200);
-  assert.deepEqual(response.body, []);
-  assert.match(response.smokeFixture.limitation, /empty symbol search/);
+  assert.deepEqual(response.body, body);
+  assert.match(response.smokeFixture.limitation, new RegExp("empty " + kind + " search"));
   assert.equal(response.headers["x-meridian-dev-fixture"], "true");
-  for (const value of ["/api/symbols/search", "/api/symbols/search?query=MSFT", endpoint + "&extra=true", "/api/symbols/search/unknown?query=portfolio"]) {
-    assert.equal(readOnlySmokeResponse(value, "GET"), null);
+  for (const suffix of ["", "?query=portfolio", "?q=MSFT", "?q=portfolio&extra=true", "/unknown?q=portfolio"]) {
+    assert.equal(readOnlySmokeResponse(path + suffix, "GET"), null);
   }
   assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
-});
+}
 
 test("contrast math covers alpha washes and exposes the original selected-row failure", () => {
   assert.equal(contrastRatio(parseCssColor("#FFFFFF"), parseCssColor("#000000")), 21);

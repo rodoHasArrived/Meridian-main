@@ -4,6 +4,7 @@ export type LedgerMonthCloseStatus = "NeedsWork" | "ReadyToLock" | "Locked";
 export type LedgerMonthCloseCheckStatus = "Done" | "Open" | "NotChecked" | "NotNeeded";
 
 export interface LedgerMonthClosePeriod {
+  version?: string | null;
   periodId: string;
   label: string;
   startDate: string;

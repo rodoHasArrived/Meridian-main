@@ -15,6 +15,8 @@ public static partial class LedgerEndpoints
     /// <summary>What one month of a book still needs before it can be locked, and the list of statements it waits for.</summary>
     private static void MapMonthCloseEndpoints(WebApplication app, JsonSerializerOptions jsonOptions)
     {
+        MapMonthCloseEvidence(app);
+
         app.MapGet(UiApiRoutes.LedgerMonthClose, (Guid ledgerBookId, Guid? periodId, HttpContext context)
                 => MonthCloseAsync(context, jsonOptions, ledgerBookId, periodId, null))
             .WithName("GetLedgerMonthClose")

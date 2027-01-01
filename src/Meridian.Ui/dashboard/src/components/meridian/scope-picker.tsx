@@ -5,7 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ScopePeriodField } from "@/components/meridian/scope-period-field";
-import { searchSymbolsQuery } from "@/lib/api";
+import { searchSymbolsQuery, type ConfiguredSymbolMatch } from "@/lib/api/market-data.api";
+import { isApiError } from "@/lib/api-errors";
 import {
   normalizeOperatingContextSymbol,
   type AppShellOperatingScopeInput,
@@ -24,7 +25,6 @@ import {
   UNAVAILABLE_SCOPE_STRUCTURE,
   type ScopeStructureOptions
 } from "@/lib/operating-scope/structure-options";
-import type { SymbolRecord } from "@/types";
 
 const SYMBOL_SEARCH_DEBOUNCE_MS = 250;
 const SYMBOL_SEARCH_MIN_LENGTH = 2;
@@ -33,7 +33,11 @@ const RETAINED_FIELDS = [
   ["runId", "Run", "runId"]
 ] as const;
 
-type SymbolSearchState = { query: string; status: "idle" | "loading" | "ready" | "error"; records: SymbolRecord[] };
+type SymbolSearchState = {
+  query: string;
+  status: "idle" | "loading" | "ready" | "denied" | "error";
+  records: ConfiguredSymbolMatch[];
+};
 
 export interface ScopePickerProps {
   open: boolean;
@@ -104,6 +108,8 @@ export function ScopePicker({
   const id = useId();
   const suggestionsId = `${id}-suggestions`;
   const symbolQuery = symbol.trim();
+  const symbolError = symbolQuery && normalizeOperatingContextSymbol(symbolQuery) !== symbolQuery.toUpperCase()
+    ? "Applying this scope would change the symbol. Correct the identifier or clear it." : null;
   const currentSearch = search.query === symbolQuery ? search : { query: symbolQuery, status: "loading", records: [] };
   const suggestions = currentSearch.records;
   const listOpen = symbolFocused && !dismissed && suggestions.length > 0;
@@ -169,8 +175,9 @@ export function ScopePicker({
     const timer = window.setTimeout(() => {
       void searchSymbols(symbolQuery, { signal: controller.signal }).then((records) => {
         if (active) setSearch({ query: symbolQuery, status: "ready", records: records.slice(0, SYMBOL_SUGGESTION_LIMIT) });
-      }).catch(() => {
-        if (active) setSearch({ query: symbolQuery, status: "error", records: [] });
+      }).catch(error => {
+        const denied = isApiError(error) && (error.status === 401 || error.status === 403);
+        if (active) setSearch({ query: symbolQuery, status: denied ? "denied" : "error", records: [] });
       });
     }, SYMBOL_SEARCH_DEBOUNCE_MS);
     return () => {
@@ -186,7 +193,7 @@ export function ScopePicker({
     }
   }, [activeIndex, listOpen]);
 
-  const chooseSymbol = (record: SymbolRecord) => {
+  const chooseSymbol = (record: ConfiguredSymbolMatch) => {
     setSymbol(record.symbol);
     setDismissed(true);
     setActiveIndex(-1);
@@ -267,14 +274,14 @@ export function ScopePicker({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
+      <DialogContent aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`} className="flex flex-col">
         <DialogHeader>
           <DialogTitle id={`${id}-title`}>Operating scope</DialogTitle>
           <DialogDescription id={`${id}-description`}>
             Set the entity, fund, fund account, period, subject, and provider carried across the workstation. Each screen applies the dimensions it supports. Changes take effect when you apply.
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 pt-2">
+        <div className="-mx-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1 py-2">
           <div>
             <label className="text-sm font-medium text-foreground" htmlFor={`${id}-entity`}>Entity</label>
             {structure.entities.length > 0 ? (
@@ -312,6 +319,7 @@ export function ScopePicker({
               role="combobox"
               aria-autocomplete="list"
               aria-expanded={listOpen}
+              aria-invalid={!!symbolError}
               aria-controls={listOpen ? suggestionsId : undefined}
               aria-activedescendant={listOpen && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
               aria-describedby={`${id}-symbol-help ${id}-search-status`}
@@ -338,22 +346,28 @@ export function ScopePicker({
                 }
               }}
             />
-            <p id={`${id}-symbol-help`} className="mt-1 text-xs text-muted-foreground">{applicability("symbol")}. You can also enter a symbol manually.</p>
+            <p id={`${id}-symbol-help`} className="mt-1 text-xs text-muted-foreground">
+              {applicability("symbol")}. {symbolError ?? "You can also enter a symbol manually."}
+            </p>
             <p id={`${id}-search-status`} role="status" className="mt-1 text-xs text-muted-foreground">
               {!dismissed && symbolQuery.length >= SYMBOL_SEARCH_MIN_LENGTH ? (
                 currentSearch.status === "loading" ? "Searching symbols…" :
+                currentSearch.status === "denied" ? "Sign in with market data access for suggestions. Your input is retained." :
                 currentSearch.status === "error" ? "Symbol search failed. Your input is retained." :
-                currentSearch.status === "ready" ? suggestions.length > 0 ? `${suggestions.length} symbol suggestions available.` : "No matching symbols. You can enter a symbol manually." : null
+                currentSearch.status === "ready" ? suggestions.length > 0 ? `${suggestions.length} symbol suggestion${suggestions.length === 1 ? "" : "s"} available.` : "No matching symbols. You can enter a symbol manually." : null
               ) : null}
             </p>
-            {!dismissed && currentSearch.status === "error" && symbolQuery.length >= SYMBOL_SEARCH_MIN_LENGTH ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry symbol search</Button>
+            {!dismissed && (currentSearch.status === "error" || currentSearch.status === "denied") && symbolQuery.length >= SYMBOL_SEARCH_MIN_LENGTH ? (
+              <Button type="button" size="sm" variant="outline" onClick={() => {
+                symbolRef.current?.focus();
+                setRetry(value => value + 1);
+              }}>Retry symbol search</Button>
             ) : null}
             {listOpen ? (
               <ul ref={suggestionsRef} id={suggestionsId} role="listbox" className="mt-1 max-h-40 overflow-y-auto rounded-md border border-border/70 bg-background" aria-label="Symbol suggestions">
                 {suggestions.map((record, index) => (
                   <li
-                    key={`${record.symbol}-${record.provider ?? ""}`}
+                    key={`${record.symbol}-${record.exchange ?? record.provider ?? ""}-${record.currency ?? ""}-${index}`}
                     id={`${id}-option-${index}`}
                     role="option"
                     aria-selected={activeIndex === index}
@@ -362,7 +376,9 @@ export function ScopePicker({
                     onClick={() => chooseSymbol(record)}
                   >
                     <span className="font-mono">{record.symbol}</span>
-                    {record.provider ? <span className="text-xs text-muted-foreground">{record.provider}</span> : null}
+                    <span className="text-xs text-muted-foreground">
+                      {[record.exchange, record.currency, record.provider].filter(Boolean).join(" · ")}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -443,7 +459,8 @@ export function ScopePicker({
                   </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {defaultScope ? <Button type="button" size="sm" variant="ghost" onClick={() => loadDraft(defaultScope)}>Use my default</Button> : null}
-                    <Button type="button" size="sm" variant="ghost" onClick={() => void saveDefault(draftScope())}>Save as my default</Button>
+                    <Button type="button" size="sm" variant="ghost" disabled={!!symbolError} disabledReason={symbolError}
+                      onClick={() => void saveDefault(draftScope())}>Save as my default</Button>
                     {defaultScope ? <Button type="button" size="sm" variant="ghost" onClick={() => void saveDefault(null)}>Clear default</Button> : null}
                   </div>
                   {defaultStatus ? <p role="status" className="mt-1 text-xs text-muted-foreground">{defaultStatus}</p> : null}
@@ -452,24 +469,24 @@ export function ScopePicker({
             </section>
           ) : null}
           {clearStaged ? <p role="status" className="text-sm text-muted-foreground">Scope reset staged, including entity, fund, period and run context. Apply scope to save these changes, or Cancel to keep the current scope.</p> : null}
-          <div className="flex items-center justify-between gap-3 pt-2">
-            <Button type="button" size="sm" variant="ghost" onClick={clearAll}>Clear scope</Button>
-            <div className="flex items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button type="button" size="sm" onClick={apply}>Apply scope</Button>
+          {workflowContext ? (
+            <div
+              className="scope-picker-workflow-context"
+              onClick={(event) => {
+                if ((event.target as Element).closest("a")) onOpenChange(false);
+              }}
+            >
+              {workflowContext}
             </div>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+          <Button type="button" size="sm" variant="ghost" onClick={clearAll}>Clear scope</Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="button" size="sm" disabled={!!symbolError} disabledReason={symbolError} onClick={apply}>Apply scope</Button>
           </div>
         </div>
-        {workflowContext ? (
-          <div
-            className="scope-picker-workflow-context"
-            onClick={(event) => {
-              if ((event.target as Element).closest("a")) onOpenChange(false);
-            }}
-          >
-            {workflowContext}
-          </div>
-        ) : null}
       </DialogContent>
     </Dialog>
   );

@@ -501,6 +501,10 @@ nullable value, oldest first) with a `HistoryBasis`; a null value is a day the s
 `LedgerJournalEntryDto.Execution` (`LedgerJournalExecutionLineageDto`) carries the order, fill and
 strategy run a posting recorded; absent for entries not posted from an execution. The execution
 journal-entries route returns the same DTO for a book's postings from a given fill or order.
+`LedgerMonthClosePeriodDto.Version` binds the [month inspector](../../docs/reference/api-reference.md#locked-month-evidence)
+to a lock without numeric conversion. `LedgerMonthCloseEvidenceDto` separates journals assigned to the period
+from the other journals retained through cutoff. It carries exact decimal text, optional currency evidence
+and the identity of the complete snapshot on every page.
 `Ledger/FiscalYearClosePlanDtos.cs` carries the read-only fiscal-year close plan: named blockers,
 per-period snapshot evidence, pre/post-closing trial balances, posted and proposed closing transfers,
 next-year openings and the plan hash (see `docs/domain/fiscal-year-close.md`).

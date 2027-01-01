@@ -2,7 +2,7 @@
 title: API Reference
 status: active
 owner: core-team
-reviewed: 2026-12-16
+reviewed: 2027-01-01
 audience: developers-and-operators
 ---
 
@@ -601,6 +601,26 @@ month and returns the month again. It needs `ManageLedgerReports` and a signed-i
 listed as they are. An inaccessible book, account or month returns `404`; a month that is not open, or an account that is
 not ready for statements, `409`; a host without a PostgreSQL ledger and Security Master `501`; a month that cannot be read
 `503`. See the [operator guide](../operators/monthly-close.md).
+
+### Locked month evidence
+
+`GET /api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/month-close/evidence` returns a
+`LedgerMonthCloseEvidenceDto` for the current hard close. The required `periodVersion` query parameter
+is the positive decimal integer **string** in the selected month row's `version` field. Keep it as text even
+when it exceeds the browser's safe integer range. The request requires an authenticated workstation session,
+a ledger read permission and verified tenant and company ownership of the book.
+
+| Optional input | Effect |
+| --- | --- |
+| `history=true` | Select all other periods retained through the cutoff, including possible overlapping adjustments. The default population contains journals assigned to the selected period. |
+| `referenceId` | Match a GUID against journal, source event, source journal, line, security or instrument IDs. Both sides of each matching journal remain visible. |
+| `offset` | Skip this many matching journals in snapshot order. Start at zero. Read up to `pageSize` journals per request until `matchingCount` is reached. |
+
+The response identifies the period, version, close event, actor, time and digest of the retained payload.
+Amounts and rates are exact decimal strings. A missing currency block means the line lacks original currency
+evidence. A read never posts or certifies anything. Invalid input returns `400`, a missing or invalid workstation session `401`, insufficient permission `403`, an
+absent or out-of-scope record `404`, and a changed or unverifiable lock `409`. Missing snapshot support
+returns `501` and temporary read failures return `503`. See [Inspect a locked month](../operators/monthly-close.md#inspect-a-locked-month).
 
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 

@@ -11,6 +11,13 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+### Month close
+
+`Accounting/MonthClose/MonthCloseReadService` returns the authoritative version of each ledger period as
+invariant integer text. Current checks can still need attention in a hard-closed month. The [month
+inspector](../../docs/operators/monthly-close.md#inspect-a-locked-month) uses the selected version to
+retrieve the retained journal population independently of those checks.
+
 ### Security Master consumer safeguards
 
 The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers

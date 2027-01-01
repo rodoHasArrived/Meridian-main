@@ -1,6 +1,7 @@
 // Symbol management, data quality monitoring, and live market data endpoints. Re-exported through @/lib/api.
 import { QUALITY_API_ENDPOINTS, SYMBOL_API_ENDPOINTS, historicalBarsEndpoint, marketDataOrderbookEndpoint, marketDataQuoteEndpoint, marketDataQuotesSnapshotEndpoint, marketDataTradesEndpoint, symbolArchiveEndpoint, symbolRemoveEndpoint, symbolSearchEndpoint } from "@/lib/workstation-endpoints";
 import { getJson, postJson, postReceipt, type ApiRequestOptions } from "@/lib/api/http-client";
+import { ApiResponseFormatError } from "@/lib/api-errors";
 
 // --- Symbol management ---
 
@@ -16,8 +17,28 @@ export function getSymbolsStatistics(options: ApiRequestOptions = {}) {
   return getJson<import("@/types").SymbolStatistics>(SYMBOL_API_ENDPOINTS.statistics, options);
 }
 
-export function searchSymbolsQuery(query: string, options: ApiRequestOptions = {}) {
-  return getJson<import("@/types").SymbolRecord[]>(symbolSearchEndpoint(query), options);
+/** Search returns configured identifiers. Only the older list shape supplies monitoring details. */
+export interface ConfiguredSymbolMatch {
+  symbol: string;
+  exchange?: string | null;
+  currency?: string | null;
+  provider?: string | null;
+  status?: string;
+}
+
+export async function searchSymbolsQuery(query: string, options: ApiRequestOptions = {}): Promise<ConfiguredSymbolMatch[]> {
+  const term = query.trim();
+  if (!term) return [];
+  const path = symbolSearchEndpoint(term);
+  const result = await getJson<ConfiguredSymbolMatch[] | { query?: string; results: ConfiguredSymbolMatch[] }>(
+    path, { ...options, allowDevelopmentFallback: false });
+  const rows = Array.isArray(result) ? result : result?.results;
+  if ((!Array.isArray(result) && result?.query !== undefined && result.query !== term) || !Array.isArray(rows)
+    || rows.some(row => typeof row?.symbol !== "string" || !row.symbol.trim()
+      || [row.exchange, row.currency, row.provider, row.status].some(value => value != null && typeof value !== "string"))) {
+    throw new ApiResponseFormatError(path, new Error("Invalid configured symbol search response."));
+  }
+  return rows;
 }
 
 export function addSymbol(symbol: string, provider?: string) {

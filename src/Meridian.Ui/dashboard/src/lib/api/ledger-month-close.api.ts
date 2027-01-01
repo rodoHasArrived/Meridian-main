@@ -28,7 +28,11 @@ const strict = { allowDevelopmentFallback: false } as const;
 function checked(month: LedgerMonthClose, ledgerBookId: string, periodId?: string): LedgerMonthClose {
   const checks = month?.accounts?.flatMap(account => account.checks).concat(month.bookChecks) ?? [];
   const open = checks.filter(check => check.status !== "Done" && check.status !== "NotNeeded").length;
+  const selected = month?.periods?.filter(row => same(row.periodId, month.periodId)) ?? [];
   if (!same(month?.ledgerBookId, ledgerBookId) || !Array.isArray(month.accounts) || (periodId && !same(month.periodId, periodId)) ||
+      !Array.isArray(month.periods) || !Array.isArray(month.notes) || !Array.isArray(month.bookChecks) ||
+      (month.periodId ? selected.length !== 1 : month.periods.length > 0) ||
+      (month.status === "Locked") !== (selected[0]?.status === "HardClosed") ||
       open !== month.openChecks || (month.status === "ReadyToLock" && open > 0) ||
       (month.trialBalance && ![month.trialBalance.debits, month.trialBalance.credits].every(isExactDecimal))) {
     throw new Error("Meridian returned an incomplete or mismatched month. Reload it.");
@@ -39,7 +43,7 @@ function checked(month: LedgerMonthClose, ledgerBookId: string, periodId?: strin
 /** Reads what one month still needs. Without a period the server picks the earliest one that is not locked. */
 export async function getLedgerMonthClose(ledgerBookId: string, periodId: string | undefined, signal: AbortSignal) {
   const suffix = periodId ? `?${new URLSearchParams({ periodId })}` : "";
-  return checked(await apiGetJson<LedgerMonthClose>(`${path(UI_API_ROUTES.LedgerMonthClose, ledgerBookId)}${suffix}`, { ...strict, signal }), ledgerBookId, periodId);
+  return checked(await apiGetJson<LedgerMonthClose>(`${path(UI_API_ROUTES.LedgerMonthClose, ledgerBookId)}${suffix}`, { ...strict, signal, requireCompleteResponse: true }), ledgerBookId, periodId);
 }
 
 /** Lists the statements an account needs for the whole month. Statements already listed stay as they are. */

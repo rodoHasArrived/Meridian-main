@@ -41,7 +41,11 @@ let fixtureServer = provenance.headers.get("x-meridian-dev-fixture") === "true";
 // Requests the fixture server may leave unanswered, each with its reason. Any other 501 fails the
 // run. A live server is never allowed this exception; fixture-provenance headers prove scope.
 const hostOnly = "Reports the running host's own state; a sample would read as a real one.";
+const runHistoryPath = "/api/workstation/runs/history";
+const runHistoryRead = origin + runHistoryPath + "?limit=500";
 const knownFixtureGaps = [
+  ["GET", /^\/api\/workstation\/runs\/history$/,
+    "The fixture supplies recent runs only. Strategy must disclose missing history and preserve loaded results on retry."],
   ["GET", /^\/api\/workstation\/operations\/financial-operations-command-center$/,
     "Composite of close, continuity, reconciliation and reporting decisions; a sample would have to invent cross-domain readiness."],
   ["GET", /^\/api\/config\/changes$/, `Saved-versus-applied settings. ${hostOnly}`],
@@ -105,6 +109,14 @@ async function monitor(page) {
       if (response.status() === 501 && fixtureServer && hasFixture(response.request().method(), url.pathname)) {
         report.assetFailures.push(`Fixture regression: ${response.request().method()} ${url.pathname} returned 501`);
       } else if (response.status() === 501 && gapReason) {
+        if (url.pathname === runHistoryPath) {
+          const problem = await response.json().catch(() => null);
+          if (response.url() !== runHistoryRead || page.url() !== base + "/strategy"
+            || problem?.mode !== "fixture-only" || problem.title !== "Development fixture unavailable") {
+            report.assetFailures.push("Unexpected run history failure: " + response.url());
+            return;
+          }
+        }
         report.fixtureLimitations.push({ method: response.request().method(), path: url.pathname, reason: gapReason });
       } else report.assetFailures.push(`HTTP ${response.status()}: ${response.url()}`);
     })());
@@ -122,6 +134,28 @@ async function ready(page, workspace) {
   assert.equal(await page.locator(".workstation-frame").count(), 1, "The real workstation shell is rendered");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${workspace}: page-level horizontal overflow`);
   assert.equal(await page.locator("vite-error-overlay").count(), 0, "No Vite overlay");
+  if (workspace === "Strategy" && report.fixtureLimitations.some(item => item.path === runHistoryPath)) {
+    await unavailableRunHistory(page);
+  }
+}
+
+async function unavailableRunHistory(page) {
+  const banner = page.getByRole("status").filter({ hasText: "Run history unavailable. Showing loaded results." });
+  await banner.waitFor();
+  const recent = page.locator("main tbody tr").filter({ hasText: /run-dev-[12]/ });
+  const before = await recent.allInnerTexts();
+  for (const id of ["run-dev-1", "run-dev-2"]) assert(before.some(row => row.includes(id)), "Loaded result " + id);
+  const [response] = await Promise.all([
+    page.waitForResponse(runHistoryRead),
+    banner.getByRole("button", { name: "Retry history", exact: true }).click()
+  ]);
+  assert.equal(response.request().method(), "GET");
+  assert.equal(response.status(), 501);
+  await page.waitForLoadState("networkidle");
+  await Promise.all(pendingResponses);
+  await banner.waitFor();
+  assert.deepEqual(await recent.allInnerTexts(), before, "A failed history retry preserves the recent results");
+  report.runHistoryRetry = { status: response.status(), retainedRows: before.length };
 }
 
 async function portfolioProofRecord(page) {
@@ -440,7 +474,16 @@ try {
   await page.keyboard.press("Control+k");
   const search = page.getByRole("searchbox", { name: "Search command palette", exact: true });
   await search.waitFor(); assert(await search.evaluate(element => element === document.activeElement));
-  await search.fill("portfolio"); await page.keyboard.press("ArrowDown");
+  // Keep the palette open through its debounce. Closing early can hide broken search contracts.
+  const searches = fixtureServer ? ["/api/symbols/search", "/api/workstation/search/records"]
+    .map(path => page.waitForResponse(origin + path + "?q=portfolio")) : [];
+  await search.fill("portfolio");
+  for (const response of await Promise.all(searches)) {
+    assert.equal(response.request().method(), "GET");
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()["x-meridian-smoke-support"], "empty-read-only");
+  }
+  await page.keyboard.press("ArrowDown");
   assert.equal(await search.evaluate(element => element === document.activeElement), false, "ArrowDown moves into commands");
   await page.keyboard.press("Escape"); await search.waitFor({ state: "hidden" });
   report.checks.push({ case: "command-palette-keyboard", screenshot: await screenshot(page, "after-preferences-1440") });
@@ -457,6 +500,9 @@ try {
   report.unexpectedConsoleErrors = report.consoleErrors.filter(item => !expected501s.includes(item));
   report.accessibilityViolations = report.accessibility.reduce((sum, result) => sum + result.violations.length, 0);
   assert.equal(report.checks.length, 27, "All twenty-seven workstation cases ran");
+  if (report.fixtureLimitations.some(item => item.path === runHistoryPath)) {
+    assert(report.runHistoryRetry, "A missing history fixture requires a visible explanation and a verified retry");
+  }
   assert.deepEqual(report.exceptions, [], "No application exceptions");
   assert.deepEqual(report.assetFailures, [], "No missing/failed assets or unexpected API errors");
   assert.deepEqual(report.unexpectedConsoleErrors, [], "No unexpected console errors");

@@ -1397,6 +1397,7 @@ public static class UiApiRoutes
     public const string LedgerAccountOpening = "/api/ledger/books/{ledgerBookId:guid}/account-opening";
     public const string LedgerStatementTrades = "/api/ledger/books/{ledgerBookId:guid}/statement-trades";
     public const string LedgerMonthClose = "/api/ledger/books/{ledgerBookId:guid}/month-close";
+    public const string LedgerMonthCloseEvidence = "/api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/month-close/evidence";
     public const string LedgerMonthCloseExpectedStatements = "/api/ledger/books/{ledgerBookId:guid}/month-close/expected-statements";
     public const string LedgerBookOperation = "/api/ledger/books/{ledgerBookId:guid}/operation";
     public const string LedgerYearTaxRecord = "/api/ledger/books/{ledgerBookId:guid}/tax-record/{year:int}";

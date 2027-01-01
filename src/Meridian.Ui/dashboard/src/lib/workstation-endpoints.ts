@@ -1971,7 +1971,7 @@ export function providerTestEndpoint(providerId: string): string {
 }
 
 export function symbolSearchEndpoint(query: string): string {
-  return `${SYMBOL_API_ENDPOINTS.search}${queryString({ query })}`;
+  return `${SYMBOL_API_ENDPOINTS.search}${queryString({ q: query })}`;
 }
 
 export function symbolEndpoint(symbol: string): string {

@@ -52,8 +52,10 @@ public sealed record LedgerMonthCloseDto(
     IReadOnlyList<string> Notes,
     bool CanManage = false);
 
+/// <summary>Version is decimal text so browser clients can identify the exact lock even beyond safe integers.</summary>
 public sealed record LedgerMonthClosePeriodDto(
-    Guid PeriodId, string Label, DateOnly StartDate, DateOnly EndDate, LedgerPeriodStatusDto Status);
+    Guid PeriodId, string Label, DateOnly StartDate, DateOnly EndDate, LedgerPeriodStatusDto Status,
+    string? Version = null);
 
 public sealed record LedgerMonthCloseAccountDto(
     Guid AccountId, string DisplayName, string? Institution, Guid? EntityId, IReadOnlyList<LedgerMonthCloseCheckDto> Checks);
