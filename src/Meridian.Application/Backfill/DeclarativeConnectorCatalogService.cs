@@ -289,11 +289,9 @@ public sealed class DeclarativeConnectorCatalogService
             : pin.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (pins is { Length: 0 })
             return (null, "Specify at least one pinned source or omit pin.");
-        var policy = new HistoricalSourcePolicy { Use = use, Completeness = completeness };
+        var policy = new HistoricalSourcePolicy { Use = use, Completeness = completeness, PinnedSources = pins };
         if (policy.Validate().FirstOrDefault() is { } problem)
             return (null, problem);
-        if (pins is { Length: > 32 })
-            return (null, "At most 32 sources may be pinned.");
 
         return (new HistoricalSourceRequirement(symbol.Trim(), start, end, basis,
             requiredCurrency, intended,
