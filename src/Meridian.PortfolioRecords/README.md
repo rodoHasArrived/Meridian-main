@@ -21,7 +21,13 @@ statements are declared, a missing or competing accepted winner blocks the curre
 reverting to legacy observations. Legacy-only observations keep their existing read behavior.
 See [reviewed bond imports](../../docs/operators/bond-workflows.md).
 
-Account reconciliation run summaries total only cash-denominated variances (Cash and Continuity checks) in `BreakAmountTotal`; the position-count check's line-count variance still counts as a break but no longer enters the monetary total.
+Both fund-account services select evidence for the requested account and date, then call
+[`AccountReconciliationChecks.BuildAccountRun`](FundAccounts/AccountReconciliationChecks.cs).
+It compares the latest recorded cash balance with the bank close, checks run-derived cash against
+brokerage sync, then compares position counts. Missing checks are omitted. Unverified results remain
+visible. Only absolute cash and continuity variances contribute to this run's `BreakAmountTotal`.
+Position-count discrepancies contribute to the number of breaks. Each service retains the run and
+its results through its own store. Statement tie-outs use a separate set of checks.
 
 `BankStatementClosingBalanceAuthority` projects complete highest-revision batches before selecting
 balances or aggregating cash flows. Competing batches at the same account/header-date/revision remain

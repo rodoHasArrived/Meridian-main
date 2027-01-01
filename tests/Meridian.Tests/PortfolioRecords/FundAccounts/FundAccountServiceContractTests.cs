@@ -1129,6 +1129,56 @@ public abstract partial class FundAccountServiceContractTests
             "a position-count disagreement must surface on the position break queue");
     }
 
+    protected async Task ReconcileAccountAsync_MixedBreaks_RetainsOnlyCashInMonetaryTotal_Core()
+    {
+        var service = CreateService();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = cts.Token;
+        var account = await service.CreateAccountAsync(MakeCustodyRequest(), ct);
+        var id = account.AccountId;
+        var date = Today().AddDays(-1);
+        var sync = await service.RecordBalanceSnapshotAsync(
+            MakeSnapshotRequest(id, date, 1040.25m) with { Source = "brokerage-sync:test" }, ct);
+
+        // Legacy statements retain both positions, but the latest header declares one.
+        await service.IngestCustodianStatementAsync(MakeCustodianStatementRequest(id, date, 1), ct);
+        var second = MakeCustodianStatementRequest(id, date, 1);
+        await service.IngestCustodianStatementAsync(second with
+        {
+            Lines = [second.Lines[0] with { Identifier = "US5949181045" }]
+        }, ct);
+        var batch = Guid.NewGuid();
+        await service.IngestBankStatementAsync(new IngestBankStatementRequest(
+            batch, id, date, "JPM", null,
+            [MakeBankLine(batch, id, date, 100m) with { ClosingBalance = 749.90m }], "ops"), ct);
+        // Separate the observations even with a coarse clock and PostgreSQL microsecond precision.
+        while (DateTimeOffset.UtcNow <= sync.RecordedAt.AddMicroseconds(1))
+            await Task.Delay(1, ct);
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(id, date, 1000m), ct);
+        await service.RecordBalanceSnapshotAsync(MakeSnapshotRequest(id, date.AddDays(1), 7000m), ct);
+
+        var run = await service.ReconcileAccountAsync(new(id, date, "ops"), ct);
+        var retained = (await service.GetReconciliationRunsAsync(id, ct))
+            .Single(r => r.ReconciliationRunId == run.ReconciliationRunId);
+        retained.AccountId.Should().Be(id);
+        retained.AsOfDate.Should().Be(date);
+        retained.RequestedBy.Should().Be("ops");
+        retained.Status.Should().Be("Breaks");
+        retained.TotalChecks.Should().Be(3);
+        retained.TotalMatched.Should().Be(0);
+        retained.TotalBreaks.Should().Be(3);
+        // |749.90 - 1000| + |1040.25 - 1000|. The extra position is not a dollar.
+        retained.BreakAmountTotal.Should().Be(290.35m);
+        run.BreakAmountTotal.Should().Be(retained.BreakAmountTotal);
+
+        var results = await service.GetReconciliationResultsAsync(run.ReconciliationRunId, ct);
+        results.Should().HaveCount(3).And.OnlyContain(r =>
+            r.ReconciliationRunId == run.ReconciliationRunId && r.Status == "Break" && !r.IsMatch);
+        results.Single(r => r.Category == "Cash").Variance.Should().Be(-250.10m);
+        results.Single(r => r.Category == "Continuity").Variance.Should().Be(40.25m);
+        results.Single(r => r.Category == "Positions").Variance.Should().Be(1m);
+    }
+
     protected async Task ReconcileAccountAsync_DivergentBrokerageSyncCash_ProducesContinuityBreak_Core()
     {
         var service = CreateService();

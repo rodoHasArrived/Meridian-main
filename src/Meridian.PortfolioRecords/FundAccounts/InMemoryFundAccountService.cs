@@ -568,10 +568,9 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
         ct.ThrowIfCancellationRequested();
         var now = DateTimeOffset.UtcNow;
 
-        AccountBalanceSnapshotDto? snapshot;
         List<AccountBalanceSnapshotDto> snapshots;
-        List<CustodianPositionLineDto> positions;
-        List<CustodianStatementBatchDto> custodianBatches;
+        IReadOnlyList<CustodianPositionLineDto> positions;
+        IReadOnlyList<CustodianStatementBatchDto> custodianBatches;
         List<BankStatementLineDto> bankLines;
 
         lock (_gate)
@@ -581,9 +580,6 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             snapshots = stored.Snapshots
                 .Where(s => s.AsOfDate == request.AsOfDate)
                 .ToList();
-            snapshot = snapshots
-                .OrderByDescending(s => s.RecordedAt)
-                .FirstOrDefault();
 
             positions = stored.CustodianPositions
                 .Where(p => p.AsOfDate == request.AsOfDate)
@@ -593,39 +589,15 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
                 .Where(b => b.AsOfDate == request.AsOfDate)
                 .ToList();
 
-            var custodianState = AccountReconciliationChecks.SelectCustodianState(request.AccountId,
+            (positions, custodianBatches) = AccountReconciliationChecks.SelectCustodianState(request.AccountId,
                 request.AsOfDate, positions, custodianBatches);
-            positions = custodianState.Positions.ToList();
-            custodianBatches = custodianState.Batches.ToList();
 
             bankLines = BankStatementClosingBalanceAuthority.ForStatementDate(BankLinesWithAuthority(stored), request.AsOfDate)
                 .ToList();
         }
 
-        var runId = Guid.NewGuid();
-        var results = new List<AccountReconciliationResultDto>();
-
-        var cashCheck = AccountReconciliationChecks.BuildCashBalanceCheck(runId, snapshot, bankLines);
-        if (cashCheck is not null)
-        {
-            results.Add(cashCheck);
-        }
-
-        var continuityCheck = AccountReconciliationChecks.BuildCashContinuityCheck(runId, snapshots);
-        if (continuityCheck is not null)
-        {
-            results.Add(continuityCheck);
-        }
-
-        var positionCheck = AccountReconciliationChecks.BuildPositionCountCheck(runId, positions, custodianBatches);
-        if (positionCheck is not null)
-        {
-            results.Add(positionCheck);
-        }
-
-        var run = AccountReconciliationChecks.BuildRunSummary(
-            runId, request.AccountId, request.AsOfDate, request.RequestedBy, now, results);
-
+        var (run, results) = AccountReconciliationChecks.BuildAccountRun(
+            request, now, snapshots, bankLines, positions, custodianBatches);
         await RetainReconciliationAsync(run, results, ct).ConfigureAwait(false);
         return run;
     }

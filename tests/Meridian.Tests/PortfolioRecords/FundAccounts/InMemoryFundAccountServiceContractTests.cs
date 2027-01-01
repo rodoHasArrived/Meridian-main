@@ -134,6 +134,9 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task ReconcileAccountAsync_PositionCountDivergingFromDeclaredLineCount_ProducesPositionBreak() => ReconcileAccountAsync_PositionCountDivergingFromDeclaredLineCount_ProducesPositionBreak_Core();
 
     [Fact]
+    public Task ReconcileAccountAsync_MixedBreaks_RetainsOnlyCashInMonetaryTotal() => ReconcileAccountAsync_MixedBreaks_RetainsOnlyCashInMonetaryTotal_Core();
+
+    [Fact]
     public Task ReconcileAccountAsync_DivergentBrokerageSyncCash_ProducesContinuityBreak() => ReconcileAccountAsync_DivergentBrokerageSyncCash_ProducesContinuityBreak_Core();
 
     [Fact]
