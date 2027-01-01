@@ -44,6 +44,10 @@ module TradeValidationConfig =
         LastSequenceNumber = Some lastSeq
     }
 
+    /// Use strict bounds when the caller does not maintain per-stream sequence state.
+    [<CompiledName("CreateRealTimeUnsequenced")>]
+    let createRealTimeUnsequenced () = { createRealTime 0L with LastSequenceNumber = None }
+
     /// Create configuration for historical validation (more lenient)
     [<CompiledName("CreateHistorical")>]
     let createHistorical () = {
@@ -56,8 +60,8 @@ module TradeValidationConfig =
 
 /// Validate a trade event with the given configuration.
 /// Uses applicative style to accumulate all validation errors.
-[<CompiledName("ValidateTrade")>]
-let validateTrade (config: TradeValidationConfig) (trade: TradeEvent) : ValidationResult<TradeEvent> =
+[<CompiledName("ValidateTradeAt")>]
+let validateTradeAt now (config: TradeValidationConfig) (trade: TradeEvent) : ValidationResult<TradeEvent> =
 
     // Validate individual fields
     let symbolResult = Validate.symbol config.MaxSymbolLength trade.Symbol
@@ -71,7 +75,7 @@ let validateTrade (config: TradeValidationConfig) (trade: TradeEvent) : Validati
         | None -> Ok trade.SequenceNumber
 
     // Combine all validations using applicative style
-    let createValidatedTrade sym price qty seq =
+    let createValidatedTrade sym price qty seq _ =
         { trade with
             Symbol = sym
             Price = price
@@ -83,6 +87,10 @@ let validateTrade (config: TradeValidationConfig) (trade: TradeEvent) : Validati
     <*> priceResult
     <*> quantityResult
     <*> sequenceResult
+    <*> Validate.timestampAt now config.MaxTimestampAge trade.Timestamp
+
+[<CompiledName("ValidateTrade")>]
+let validateTrade config trade = validateTradeAt DateTimeOffset.UtcNow config trade
 
 /// Validate a trade event with default configuration.
 [<CompiledName("ValidateTradeDefault")>]
@@ -108,18 +116,21 @@ let isValidTrade (trade: TradeEvent) : bool =
     | Error _ -> false
 
 /// Validate a batch of trades, returning all valid trades and accumulated errors.
-[<CompiledName("ValidateTrades")>]
-let validateTrades (config: TradeValidationConfig) (trades: TradeEvent list) : TradeEvent list * ValidationError list =
-    let mutable allErrors = []
+[<CompiledName("ValidateTradesAt")>]
+let validateTradesAt now (config: TradeValidationConfig) (trades: TradeEvent list) : TradeEvent list * ValidationError list =
+    let allErrors = ResizeArray<ValidationError>()
     let validTrades =
         trades
         |> List.choose (fun trade ->
-            match validateTrade config trade with
+            match validateTradeAt now config trade with
             | Ok t -> Some t
             | Error errors ->
-                allErrors <- allErrors @ errors
+                allErrors.AddRange errors
                 None)
-    (validTrades, allErrors)
+    (validTrades, List.ofSeq allErrors)
+
+[<CompiledName("ValidateTrades")>]
+let validateTrades config trades = validateTradesAt DateTimeOffset.UtcNow config trades
 
 /// Validate a trade and transform it on success.
 [<CompiledName("ValidateAndTransform")>]

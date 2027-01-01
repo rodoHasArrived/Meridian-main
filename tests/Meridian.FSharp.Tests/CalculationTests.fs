@@ -507,3 +507,110 @@ let ``createOhlcvBars folds trades into sorted interval bars`` () =
     bars.[0].Open |> should equal 100.00m
     bars.[0].Close |> should equal 105.00m
     bars.[1].Open |> should equal 102.00m
+
+[<Fact>]
+let ``Spread statistics consume one stream once and ignore invalid pairs`` () =
+    let mutable passes = 0
+    let quotes = seq {
+        passes <- passes + 1
+        Assert.Equal(1, passes)
+        yield createTestQuote 100m 1L 101m 1L
+        yield createTestQuote 101m 1L 100m 1L
+    }
+    let stats = SpreadCalc.calculateStatistics quotes |> Option.get
+    Assert.Equal(1, stats.Count)
+    Assert.Equal(1m / 100.5m * 10000m, stats.AvgSpreadBps)
+
+module Quality = Meridian.FSharp.Calculations.MarketQuality
+
+[<Fact>]
+let ``Session uses half open boundaries deduplicates and does not backfill the opening gap`` () =
+    let at = DateTimeOffset.UnixEpoch
+    let trade seqNo seconds price =
+        { createTestTrade price 10L AggressorSide.Buyer seqNo with Timestamp = at.AddSeconds seconds }
+    let first = trade 1L 10. 100m
+    let last = trade 2L 40. 102m
+    let run opening events = Quality.analyzeSession first.Symbol at (at.AddSeconds 60.) opening 100m events
+    let get = function Ok s -> s | Error e -> failwithf "%A" e
+    let result = run (Some 98m) [last;first;first;trade 3L 60. 1000m] |> get
+    Assert.Equal(20L,result.Bar.Volume)
+    Assert.Equal(Some 101m,result.Bar.Vwap)
+    Assert.Equal(Some (6020m/60m),result.TimeWeightedPrice)
+    Assert.Equal(3,result.Issues.Length)
+    let gap = run None [first;last] |> get
+    Assert.Equal(50m/60m,gap.Coverage)
+    Assert.True(gap.TimeWeightedPrice.IsNone)
+    match run None [first;{first with Price=1m}] with
+    | Error (Quality.ConflictingSequence 1L) -> ()
+    | other -> failwithf "%A" other
+
+[<Fact>]
+let ``Liquidity respects size and age and microprice is bounded by the spread`` () =
+    let q = createTestQuote 99m 3L 101m 1L
+    let config = Meridian.FSharp.Validation.QuoteValidator.QuoteValidationConfig.createStrict()
+    let test = Quality.assessQuote q.Timestamp config 200m 1L
+    match test q with
+    | Ok liquidity ->
+        Assert.Equal(100.5m,liquidity.Microprice)
+        Assert.Equal(0.5m,liquidity.Imbalance)
+    | Error reason -> failwithf "%A" reason
+    Assert.True(test { q with Timestamp=q.Timestamp.AddHours(-1.) } |> Result.isError)
+    Assert.True(test { q with BidSize=0L } |> Result.isError)
+    let buy = { createTestTrade 101m 1L AggressorSide.Buyer 1L with Timestamp=q.Timestamp.AddSeconds(-1.) }
+    Assert.Equal(Some 2m,Quality.realizedSpread buy q)
+    Assert.True((Quality.realizedSpread buy { q with Timestamp=buy.Timestamp }).IsNone)
+    Assert.Equal(Some 200m,Quality.spreadPercentileBps 100m [q;createTestQuote 99.5m 1L 100.5m 1L])
+    Assert.Equal(0.,Quality.rollingVolatility 2 252 [100m;100m;100m] |> Seq.exactlyOne)
+
+[<Fact>]
+let ``Positive volume implies bounded VWAP for generated trade prices`` () =
+    let bounded (xs: int16 list) =
+        let rows =
+            1s::xs |> List.mapi (fun i n ->
+                createTestTrade (abs (decimal n) + 1m) (int64 i + 1L) AggressorSide.Buyer (int64 i))
+        let prices = rows |> List.map (fun t -> t.Price)
+        match vwap rows with
+        | Some p -> p >= List.min prices && p <= List.max prices
+        | None -> false
+    FsCheck.Check.One(FsCheck.Config.QuickThrowOnFailure.WithMaxTest(250),bounded)
+
+[<Fact>]
+let ``Extreme valid decimal spreads do not overflow the mean median or variance`` () =
+    let maximum = createTestQuote 1m 1L Decimal.MaxValue 1L
+    let stats = SpreadCalc.calculateStatistics [maximum;maximum] |> Option.get
+    Assert.Equal(Decimal.MaxValue - 1m,stats.AvgSpread)
+    Assert.Equal(stats.AvgSpread,stats.MedianSpread)
+    Assert.Equal(0m,stats.StdDevSpread)
+    Assert.Equal(2,stats.Count)
+
+[<Fact>]
+let ``Depth metrics reject negative sizes and stay bounded on large and tiny inputs`` () =
+    let level price size : BookLevel = { Price=price; Quantity=size; OrderCount=1 }
+    let large = Int64.MaxValue
+    let book: OrderBookSnapshot =
+        { Symbol="TEST"; SequenceNumber=1L; Timestamp=DateTimeOffset.UnixEpoch; StreamId=None
+          Bids=[level 100m large; level 99m large]; Asks=[level 101m large] }
+    Assert.Equal(Some (1m/3m),ImbalanceCalc.volumeWeightedImbalance book)
+    Assert.Equal(Some 0m,ImbalanceCalc.fromOrderBookWeighted 1 0.5m book)
+    Assert.True((ImbalanceCalc.fromOrderBookWeighted 1 1.1m book).IsNone)
+    Assert.True((ImbalanceCalc.calculate -1L 3L).IsNone)
+    let invalid = {book with Bids = [level 100m -1L]}
+    for compute in [ImbalanceCalc.microprice;ImbalanceCalc.volumeWeightedImbalance;ImbalanceCalc.priceWeightedImbalance] do
+        Assert.True((compute invalid).IsNone)
+    let tiny = {book with Bids=[level 1e-28m large];Asks=[level 2e-28m large]}
+    Assert.Equal(Some 0m,ImbalanceCalc.priceWeightedImbalance tiny)
+    let big = Decimal.MaxValue
+    Assert.Equal(Some (big - 1m),ImbalanceCalc.micropriceFromLevels (big - 2m) big large large)
+
+[<Fact>]
+let ``Rolling imbalance and single-pass moments agree with the direct definitions`` () =
+    let quotes = [createTestQuote 1m 1L 2m 0L;createTestQuote 1m 0L 2m 1L;createTestQuote 1m -1L 2m 2L]
+    let stats = ImbalanceCalc.calculateStatistics (singleUseSeq quotes) |> Option.get
+    Assert.Equal(2,stats.Count)
+    Assert.Equal(1m,stats.StdDev)
+    Assert.Equal(0m,stats.Average)
+    Assert.Equal(50m,stats.BuyPressurePercent)
+    FsCheck.Check.One(FsCheck.Config.QuickThrowOnFailure.WithMaxTest(250),fun (n:byte) (values:int16 list) ->
+        let window = int n % 10 + 1
+        let data = List.map decimal values
+        ImbalanceCalc.rollingAverage window data = (data |> List.windowed window |> List.map List.average))

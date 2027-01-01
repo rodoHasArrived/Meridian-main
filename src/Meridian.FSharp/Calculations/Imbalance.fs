@@ -17,7 +17,7 @@ let calculate (bidQuantity: int64) (askQuantity: int64) : decimal option =
     let askQty = decimal askQuantity
     let total = bidQty + askQty
 
-    if total > 0m then
+    if bidQuantity >= 0L && askQuantity >= 0L && total > 0m then
         Some ((bidQty - askQty) / total)
     else
         None
@@ -34,83 +34,66 @@ let fromOrderBook (book: OrderBookSnapshot) : decimal option =
     | bid :: _, ask :: _ -> calculate bid.Quantity ask.Quantity
     | _ -> None
 
-/// Calculate imbalance using multiple levels of the order book.
-/// Weights deeper levels less than top-of-book.
+let private ratio bid ask =
+    if bid < 0m || ask < 0m || bid + ask = 0m then None
+    else Some ((bid - ask) / (bid + ask))
+
+/// Weight levels in order, applying the decay at each step. Accumulate in decimal
+/// because a side can exceed Int64.MaxValue even though each level fits.
 [<CompiledName("FromOrderBookWeighted")>]
-let fromOrderBookWeighted (levels: int) (decayFactor: decimal) (book: OrderBookSnapshot) : decimal option =
-    let weightedSum (bookLevels: BookLevel list) =
-        bookLevels
-        |> List.truncate levels
-        |> List.mapi (fun i level ->
-            let weight = pown decayFactor i
-            decimal level.Quantity * weight)
-        |> List.sum
-
-    let bidSum = weightedSum book.Bids
-    let askSum = weightedSum book.Asks
-    let total = bidSum + askSum
-
-    if total > 0m then
-        Some ((bidSum - askSum) / total)
-    else
-        None
+let fromOrderBookWeighted (levels: int) (decayFactor: decimal) (book: OrderBookSnapshot) =
+    let rec amount remaining weight total (side: BookLevel list) =
+        match side with
+        | [] -> total
+        | _ when remaining = 0 -> total
+        | level :: _ when level.Quantity < 0L -> -1m
+        | level :: rest ->
+            amount (remaining-1) (weight * decayFactor) (total + decimal level.Quantity * weight) rest
+    if levels <= 0 || decayFactor < 0m || decayFactor > 1m then None
+    else ratio (amount levels 1m 0m book.Bids) (amount levels 1m 0m book.Asks)
 
 /// Calculate volume-weighted imbalance across all levels.
 [<CompiledName("VolumeWeightedImbalance")>]
-let volumeWeightedImbalance (book: OrderBookSnapshot) : decimal option =
-    let totalBidVolume =
-        book.Bids |> List.sumBy (fun l -> l.Quantity) |> decimal
+let volumeWeightedImbalance book = fromOrderBookWeighted Int32.MaxValue 1m book
 
-    let totalAskVolume =
-        book.Asks |> List.sumBy (fun l -> l.Quantity) |> decimal
-
-    let total = totalBidVolume + totalAskVolume
-
-    if total > 0m then
-        Some ((totalBidVolume - totalAskVolume) / total)
-    else
-        None
-
-/// Calculate price-weighted imbalance.
-/// Weights volume by proximity to mid-price.
+/// Weight by inverse distance from the midpoint. Scaling all weights by the
+/// half-spread preserves their ratios without multiplying sizes by a huge reciprocal.
 [<CompiledName("PriceWeightedImbalance")>]
-let priceWeightedImbalance (book: OrderBookSnapshot) : decimal option =
-    match book.Bids, book.Asks with
-    | [], _ | _, [] -> None
-    | bidTop :: _, askTop :: _ ->
-        let midPrice = (bidTop.Price + askTop.Price) / 2m
+let priceWeightedImbalance (book: OrderBookSnapshot) =
+    match book.Bids,book.Asks with
+    | bid :: _,ask :: _ when bid.Price > 0m && bid.Price < ask.Price ->
+        let spread = ask.Price - bid.Price
+        let rec amount isBid total (side: BookLevel list) =
+            match side with
+            | [] -> total
+            | level :: _ when level.Price <= 0m || level.Quantity < 0L -> -1m
+            | level :: rest ->
+                let edge = if isBid then bid.Price - level.Price else level.Price - ask.Price
+                if edge < 0m then -1m
+                else
+                    // Express distance as two positive ratios to keep decimal-range
+                    // bounds even for a one-tick spread or a very distant level.
+                    let weight =
+                        if edge = 0m then 1m
+                        elif edge <= spread then 1m / (1m + 2m * (edge / spread))
+                        else
+                            let relative = spread / edge
+                            relative / (relative + 2m)
+                    amount isBid (total + decimal level.Quantity * weight) rest
+        ratio (amount true 0m book.Bids) (amount false 0m book.Asks)
+    | _ -> None
 
-        let weightedVolume (levels: BookLevel list) (isBid: bool) =
-            levels
-            |> List.sumBy (fun level ->
-                let distance = abs(level.Price - midPrice)
-                let weight = if distance > 0m then 1m / distance else 1m
-                decimal level.Quantity * weight)
+/// Interpolate within the spread to avoid price-times-size overflow.
+[<CompiledName("MicropriceFromLevels")>]
+let micropriceFromLevels bid ask (bidSize: int64) (askSize: int64) =
+    let total = decimal bidSize + decimal askSize
+    if bid <= 0m || ask <= bid || bidSize < 0L || askSize < 0L || total = 0m then None
+    else Some (bid + (ask - bid) * (decimal bidSize / total))
 
-        let bidWeighted = weightedVolume book.Bids true
-        let askWeighted = weightedVolume book.Asks false
-        let total = bidWeighted + askWeighted
-
-        if total > 0m then
-            Some ((bidWeighted - askWeighted) / total)
-        else
-            None
-
-/// Microprice calculation (volume-weighted mid-price).
-/// Gives a more accurate estimate of fair value than simple mid-price.
 [<CompiledName("Microprice")>]
-let microprice (book: OrderBookSnapshot) : decimal option =
+let microprice (book: OrderBookSnapshot) =
     match book.Bids, book.Asks with
-    | bid :: _, ask :: _ ->
-        let bidQty = decimal bid.Quantity
-        let askQty = decimal ask.Quantity
-        let total = bidQty + askQty
-
-        if total > 0m then
-            // Microprice = (bid_price * ask_qty + ask_price * bid_qty) / (bid_qty + ask_qty)
-            Some ((bid.Price * askQty + ask.Price * bidQty) / total)
-        else
-            None
+    | bid :: _, ask :: _ -> micropriceFromLevels bid.Price ask.Price bid.Quantity ask.Quantity
     | _ -> None
 
 /// Calculate the imbalance direction.
@@ -151,44 +134,43 @@ type ImbalanceStatistics = {
 /// Calculate imbalance statistics from a sequence of quotes.
 [<CompiledName("CalculateStatistics")>]
 let calculateStatistics (quotes: QuoteEvent seq) : ImbalanceStatistics option =
-    let imbalances =
-        quotes
-        |> Seq.choose fromQuote
-        |> Seq.toList
-
-    match imbalances with
-    | [] -> None
-    | _ ->
-        let count = List.length imbalances
-        let sum = List.sum imbalances
-        let avg = sum / decimal count
-
-        let variance =
-            imbalances
-            |> List.map (fun i -> (i - avg) * (i - avg))
-            |> List.sum
-            |> fun v -> v / decimal count
-
-        let stdDev = decimal (sqrt (float variance))
-
-        let buyCount = imbalances |> List.filter (fun i -> i > 0.1m) |> List.length
-        let sellCount = imbalances |> List.filter (fun i -> i < -0.1m) |> List.length
-
+    let mutable count,buys,sells = 0,0,0
+    let mutable average,m2,high,low = 0m,0m,-1m,1m
+    for quote in quotes do
+        match fromQuote quote with
+        | None -> ()
+        | Some pressure ->
+            count <- count + 1
+            if pressure > 0.1m then buys <- buys + 1
+            if pressure < -0.1m then sells <- sells + 1
+            high <- max high pressure
+            low <- min low pressure
+            let delta = pressure - average
+            average <- average + delta / decimal count
+            m2 <- m2 + delta * (pressure - average)
+    if count = 0 then None
+    else
         Some {
-            Average = avg
-            StdDev = stdDev
-            BuyPressurePercent = decimal buyCount / decimal count * 100m
-            SellPressurePercent = decimal sellCount / decimal count * 100m
-            MaxBuyPressure = List.max imbalances
-            MaxSellPressure = List.min imbalances
+            Average = average
+            StdDev = decimal (sqrt (float (max 0m m2 / decimal count)))
+            BuyPressurePercent = decimal buys / decimal count * 100m
+            SellPressurePercent = decimal sells / decimal count * 100m
+            MaxBuyPressure = high
+            MaxSellPressure = low
             Count = count
         }
 
-/// Calculate rolling imbalance average.
+/// Use two cursors over the same immutable list so rolling means take linear time.
 [<CompiledName("RollingAverage")>]
 let rollingAverage (window: int) (imbalances: decimal list) : decimal list =
-    if window <= 0 || List.isEmpty imbalances then []
+    if window <= 0 then []
     else
-        imbalances
-        |> List.windowed window
-        |> List.map (fun w -> List.sum w / decimal (List.length w))
+        let mutable trailing = imbalances
+        let mutable count,total = 0,0m
+        [ for value in imbalances do
+            total <- total + value
+            count <- count + 1
+            if count >= window then
+                yield total / decimal window
+                total <- total - trailing.Head
+                trailing <- trailing.Tail ]

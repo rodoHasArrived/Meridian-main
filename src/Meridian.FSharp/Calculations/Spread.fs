@@ -26,11 +26,16 @@ let fromOrderBook (book: OrderBookSnapshot) : decimal option =
     | bid :: _, ask :: _ -> calculate bid.Price ask.Price
     | _ -> None
 
+// Positive prices may each fit decimal while their sum does not.
+let private midpoint (a: decimal) (b: decimal) =
+    if a <= Decimal.MaxValue - b then (a + b) / 2m
+    else a + (b - a) / 2m
+
 /// Calculate the mid-price (midpoint of bid and ask).
 [<CompiledName("MidPrice")>]
 let midPrice (bidPrice: decimal) (askPrice: decimal) : decimal option =
     if bidPrice > 0m && askPrice > 0m then
-        Some ((bidPrice + askPrice) / 2m)
+        Some (midpoint bidPrice askPrice)
     else
         None
 
@@ -119,49 +124,38 @@ type SpreadStatistics = {
 /// Calculate spread statistics from a sequence of quotes.
 [<CompiledName("CalculateStatistics")>]
 let calculateStatistics (quotes: QuoteEvent seq) : SpreadStatistics option =
-    let spreads =
-        quotes
-        |> Seq.choose fromQuote
-        |> Seq.toList
+    // A live feed may only be enumerable once. Retain only spreads for the median.
+    let spreads = ResizeArray<decimal>()
+    let mutable totalBps = 0m
+    for quote in quotes do
+        let bid,ask = quote.BidPrice,quote.AskPrice
+        if bid > 0m && ask > bid then
+            let spread = ask - bid
+            spreads.Add spread
+            totalBps <- totalBps + spread / midpoint bid ask * 10000m
 
-    let spreadBpsList =
-        quotes
-        |> Seq.choose spreadBpsFromQuote
-        |> Seq.toList
-
-    match spreads with
-    | [] -> None
-    | _ ->
-        let sortedSpreads = spreads |> List.sort
-        let count = List.length sortedSpreads
-        let sum = List.sum sortedSpreads
-        let avg = sum / decimal count
-
-        let variance =
-            sortedSpreads
-            |> List.map (fun s -> (s - avg) * (s - avg))
-            |> List.sum
-            |> fun v -> v / decimal count
-
-        let stdDev = decimal (sqrt (float variance))
-
+    if spreads.Count = 0 then None
+    else
+        spreads.Sort()
+        let count = spreads.Count
+        // Keep the ordinary decimal path exact. Normalize very large observations
+        // before summing or squaring, then restore the scale after taking the root.
+        let maximum = spreads.[count-1]
+        let scale = if maximum > 1_000_000_000m then maximum else 1m
+        let mean = spreads |> Seq.averageBy (fun s -> s / scale)
+        let variance = spreads |> Seq.averageBy (fun s -> let delta = s / scale - mean in delta * delta)
         let median =
             if count % 2 = 0 then
-                (sortedSpreads.[count / 2 - 1] + sortedSpreads.[count / 2]) / 2m
-            else
-                sortedSpreads.[count / 2]
-
-        let avgBps =
-            if List.isEmpty spreadBpsList then 0m
-            else List.sum spreadBpsList / decimal (List.length spreadBpsList)
+                midpoint spreads.[count / 2 - 1] spreads.[count / 2]
+            else spreads.[count / 2]
 
         Some {
-            MinSpread = List.min sortedSpreads
-            MaxSpread = List.max sortedSpreads
-            AvgSpread = avg
+            MinSpread = spreads.[0]
+            MaxSpread = spreads.[count - 1]
+            AvgSpread = mean * scale
             MedianSpread = median
-            StdDevSpread = stdDev
-            AvgSpreadBps = avgBps
+            StdDevSpread = decimal (sqrt (float variance)) * scale
+            AvgSpreadBps = totalBps / decimal count
             Count = count
         }
 

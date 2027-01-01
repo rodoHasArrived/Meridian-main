@@ -108,16 +108,19 @@ module MarketEventValidation =
               ValidationDuration = endTime - startTime }
 
     /// Validate any market event
-    [<CompiledName("ValidateMarketEvent")>]
-    let validateMarketEvent (event: MarketEvent) : ValidationResult<MarketEvent> =
+    [<CompiledName("ValidateMarketEventAt")>]
+    let validateMarketEventAt now (event: MarketEvent) : ValidationResult<MarketEvent> =
         match event with
         | MarketEvent.Trade trade ->
-            validateTradeDefault trade
+            validateTradeAt now (TradeValidationConfig.createDefault()) trade
             |> ValidationResult.map MarketEvent.Trade
         | MarketEvent.Quote quote ->
-            validateQuoteDefault quote
+            validateQuoteAt now (QuoteValidationConfig.createDefault()) quote
             |> ValidationResult.map MarketEvent.Quote
         | other -> Ok other // Other events pass through without validation
+
+    [<CompiledName("ValidateMarketEvent")>]
+    let validateMarketEvent event = validateMarketEventAt DateTimeOffset.UtcNow event
 
     /// Filter a sequence of events, keeping only valid ones
     [<CompiledName("FilterValid")>]

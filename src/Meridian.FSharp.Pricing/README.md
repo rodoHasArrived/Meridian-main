@@ -23,6 +23,7 @@ The library has no service, broker, clock or persistence dependencies.
 
 ## Key folders and files
 
+- PriceSelection.fs selects eligible observations, compares quotation bases and records advisory evidence. The host supplies storage cutoffs and owns receipt persistence.
 - Normal.fs supplies the density, cumulative probability and quantile for pricing and research.
 - BlackScholes.fs evaluates European options and solves implied volatility.
 - OptionModels.fs contains American exercise, strategy values and a volatility surface.

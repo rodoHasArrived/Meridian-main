@@ -1,3 +1,4 @@
+using Meridian.FSharp.Pricing;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging;
@@ -90,41 +91,18 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             return null;
         }
 
-        var priceMap = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
-        SecurityRawPriceDto? selected = null;
-        StaleMarkDecision? freshness = null;
-        foreach (var entry in hierarchy.Entries.OrderBy(e => e.Priority).ThenBy(e => e.SourceId, StringComparer.Ordinal))
-        {
-            if (!priceMap.TryGetValue(entry.SourceId.Trim(), out var price)
-                || price.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(price.Unit))
-                continue;
-            var assessment = StaleMarkPolicy.Evaluate(securityId, accountId, hierarchy, price.SourceId, price.PriceAsOf, asOf);
-            if (assessment.Outcome == MarkFreshness.Blocked)
-                continue;
-            if (assessment.Outcome == MarkFreshness.Fresh || selected is null)
-            {
-                selected = price;
-                freshness = assessment;
-            }
-            if (assessment.Outcome == MarkFreshness.Fresh)
-                break;
-        }
-        if (selected is null || freshness is null)
+        var observations = await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);
+        var decision = PriceSelection.Evaluate(securityId, accountId, securityCurrency, hierarchy, observations, asOf,
+            PriceSelection.AdvisoryTolerancePercent);
+        if (decision.Selected is not { } selected)
             return null;
 
-        var comparisons = priceMap.Values
-            .Where(p => !string.Equals(p.SourceId, selected.SourceId, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(p => p.SourceId, StringComparer.Ordinal)
-            .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf,
-                p.Unit == selected.Unit && (p.QuoteCurrency ?? securityCurrency) == (selected.QuoteCurrency ?? securityCurrency) && SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation) && selected.Price != 0m
-                    ? CalculateComparisonPercentage(p.Price, selected.Price) : null,
-                p.Unit)
-            { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }).ToArray();
+        var freshness = StaleMarkPolicy.Evaluate(securityId, accountId, hierarchy, selected.SourceId, selected.PriceAsOf, asOf);
         return new SecurityPriceGoldenCopyDto(securityId, selected.Price, SecurityPriceKind.MarketGoldenCopy,
             selected.SourceId, selected.PriceAsOf, freshness.Outcome == MarkFreshness.Stale, freshness.AgeDays,
-            comparisons, selected.Unit, asOf, hierarchy.AsOf,
+            decision.Comparisons, selected.Unit, asOf, hierarchy.AsOf,
             knowledgeAsOf, null, hierarchy)
-        { Quotation = selected.Quotation, QuoteCurrency = selected.QuoteCurrency, Freshness = freshness };
+        { Quotation = selected.Quotation, QuoteCurrency = selected.QuoteCurrency, Freshness = freshness, QualityEvidence = decision.Evidence };
     }
 
     public Task<SecurityPriceGoldenCopyDto?> GetGoldenCopySelectionAsync(
@@ -142,7 +120,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         var hierarchy = await _store.GetHierarchyAsOfAsync(securityId, accountId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);
         if (hierarchy is null || hierarchy.AsOf > asOf || !StaleMarkPolicy.HasSourceKeys(hierarchy))
             return [];
-        var prices = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
+        var prices = PriceSelection.LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
         var result = new List<SecurityPriceGoldenCopyDto>();
         foreach (var source in hierarchy.Entries.OrderBy(entry => entry.Priority))
         {
@@ -168,36 +146,12 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         => ProviderCurrencyCodes.Canonicalize((await _queryService.GetByIdAsOfAsync(securityId, asOf, ct).ConfigureAwait(false)
             ?? await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false))?.Currency);
 
-    private static decimal? CalculateComparisonPercentage(decimal comparisonPrice, decimal selectedPrice)
-    {
-        try
-        {
-            return Math.Round((comparisonPrice - selectedPrice) / selectedPrice * 100m, 4);
-        }
-        catch (OverflowException)
-        {
-            // Preserve both exact observations even when their derived percentage cannot fit.
-            // Close-price assessment retains an explicit dispersion blocker for this evidence.
-            return null;
-        }
-    }
-
     public async Task<IReadOnlyList<SecurityComparisonPriceDto>> GetComparisonPricesAsync(
         Guid securityId, CancellationToken ct = default)
     {
         var asOf = DateTimeOffset.UtcNow;
-        var prices = LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct).ConfigureAwait(false), asOf);
+        var prices = PriceSelection.LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct).ConfigureAwait(false), asOf);
         return prices.Values.OrderBy(p => p.SourceId, StringComparer.Ordinal)
             .Select(p => new SecurityComparisonPriceDto(p.SourceId, p.Price, p.PriceAsOf, null, p.Unit) { Quotation = p.Quotation, QuoteCurrency = p.QuoteCurrency }).ToArray();
     }
-
-    private static Dictionary<string, SecurityRawPriceDto> LatestEligible(
-        IReadOnlyList<SecurityRawPriceDto> prices, DateTimeOffset asOf)
-        => prices.Where(p => p is not null && !string.IsNullOrWhiteSpace(p.SourceId) && p.PriceAsOf != default && p.PriceAsOf <= asOf)
-            .GroupBy(p => p.SourceId.Trim(), StringComparer.OrdinalIgnoreCase)
-            // A same-time legacy case-variant conflict is ambiguous and cannot drive valuation.
-            .Select(g => g.Where(p => p.PriceAsOf == g.Max(v => v.PriceAsOf)).ToArray())
-            .Where(latest => latest.Select(p => (p.Price, p.Unit, p.Quotation, p.QuoteCurrency)).Distinct().Count() == 1)
-            .Select(latest => latest.OrderBy(p => p.SourceId, StringComparer.Ordinal).First())
-            .ToDictionary(p => p.SourceId.Trim(), StringComparer.OrdinalIgnoreCase);
 }

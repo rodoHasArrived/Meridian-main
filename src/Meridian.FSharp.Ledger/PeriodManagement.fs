@@ -56,7 +56,7 @@ module PeriodCalendarValidation =
         not (left.EndDate < right.StartDate || right.EndDate < left.StartDate)
 
     let private isGap (left: AccountingPeriod) (right: AccountingPeriod) =
-        left.EndDate.AddDays(1) < right.StartDate
+        right.StartDate.DayNumber - left.EndDate.DayNumber > 1
 
     let validate (periods: AccountingPeriod list) =
         let ordered =
@@ -111,7 +111,7 @@ module PeriodCalendarValidation =
         let fiscalConsistencyErrors =
             ordered
             |> List.choose (fun period ->
-                if period.EndDate < period.StartDate.AddDays(1) then
+                if period.EndDate <= period.StartDate then
                     None
                 elif ordered |> List.exists (fun other -> other.PeriodId <> period.PeriodId && other.FiscalYear <> period.FiscalYear && overlaps period other) then
                     Some (sprintf "Period '%s' overlaps a different fiscal year period." period.Label)
@@ -219,9 +219,10 @@ module AccountingPeriod =
     let quarterlyLabel (fiscalYear: int) (quarter: int) =
         sprintf "%d-Q%d" fiscalYear quarter
 
-    /// Create a new open period starting today.
-    let create (fiscalYear: int) (periodNo: int) (startDate: DateOnly) (endDate: DateOnly) (now: DateTimeOffset) : AccountingPeriod =
-        { PeriodId   = Guid.NewGuid()
+    /// Create an open period from the retained identity and opening clock.
+    let createWithId periodId (fiscalYear: int) (periodNo: int) (startDate: DateOnly) (endDate: DateOnly) (now: DateTimeOffset) : AccountingPeriod =
+        if periodId = Guid.Empty then invalidArg (nameof periodId) "A period requires a retained identity."
+        { PeriodId   = periodId
           FiscalYear = fiscalYear
           PeriodNo   = periodNo
           Label      = monthlyLabel fiscalYear periodNo
@@ -230,6 +231,9 @@ module AccountingPeriod =
           Status     = Open
           OpenedAt   = now
           ClosedAt   = None }
+
+    let create fiscalYear periodNo startDate endDate now =
+        createWithId (Guid.NewGuid()) fiscalYear periodNo startDate endDate now
 
     /// Returns true when the given date falls inside the period's date range (inclusive).
     let contains (date: DateOnly) (period: AccountingPeriod) =
@@ -247,7 +251,7 @@ module AccountingPeriod =
 module PeriodManagement =
 
     /// Attempt to close a period to the requested next status.
-    let close
+    let closeWithId eventId
             (period: AccountingPeriod)
             (newStatus: PeriodStatus)
             (closedBy: string)
@@ -257,13 +261,14 @@ module PeriodManagement =
 
         match period.Status with
         | HardClosed -> AlreadyClosed
+        | _ when eventId = Guid.Empty -> InvalidTransition "A close requires a retained event identity."
         | from when not (PeriodStatus.isValidTransition from newStatus) ->
             InvalidTransition (sprintf "Cannot transition from %s to %s." (PeriodStatus.asString from) (PeriodStatus.asString newStatus))
         | _ ->
             // Normalise null/whitespace notes to empty string so downstream storage is consistent.
             let normalisedNotes = if String.IsNullOrWhiteSpace notes then "" else notes
             let event : PeriodCloseEvent =
-                { EventId     = Guid.NewGuid()
+                { EventId     = eventId
                   PeriodId    = period.PeriodId
                   PriorStatus = period.Status
                   NewStatus   = newStatus
@@ -272,11 +277,17 @@ module PeriodManagement =
                   RecordedAt  = now }
             CloseAccepted event
 
-    /// Apply a close event to a period, returning the updated period record.
+    let close period newStatus closedBy notes now =
+        closeWithId (Guid.NewGuid()) period newStatus closedBy notes now
+
+    /// A close event applies exactly once to its own period in the recorded prior state.
     let applyClose (period: AccountingPeriod) (event: PeriodCloseEvent) : AccountingPeriod =
-            { period with
-                Status   = event.NewStatus
-                ClosedAt = if event.NewStatus = HardClosed then Some event.RecordedAt else period.ClosedAt }
+        if event.EventId = Guid.Empty || event.PeriodId <> period.PeriodId || event.PriorStatus <> period.Status ||
+           not (PeriodStatus.isValidTransition period.Status event.NewStatus) then
+            invalidArg (nameof event) "The close event is inconsistent with the current period."
+        { period with
+            Status   = event.NewStatus
+            ClosedAt = if event.NewStatus = HardClosed then Some event.RecordedAt else period.ClosedAt }
 
     let validateCloseTransition
             (period: AccountingPeriod)
@@ -364,9 +375,14 @@ module PeriodManagement =
         |> List.sortByDescending (fun p -> p.EndDate)
         |> List.tryHead
 
-    /// Build a sequence of calendar-month periods for a full fiscal year.
-    let generateCalendarMonthPeriods (fiscalYear: int) (now: DateTimeOffset) : AccountingPeriod list =
+    /// Rebuild a fiscal calendar with the original January through December identities.
+    let generateCalendarMonthPeriodsWithIds (ids: Guid array) (fiscalYear: int) (now: DateTimeOffset) =
+        if isNull ids || ids.Length <> 12 || Array.contains Guid.Empty ids || (Array.distinct ids).Length <> 12 then
+            invalidArg (nameof ids) "Specify twelve distinct month identities."
         [ for month in 1 .. 12 do
             let startDate = DateOnly(fiscalYear, month, 1)
-            let endDate = startDate.AddMonths(1).AddDays(-1)
-            yield AccountingPeriod.create fiscalYear month startDate endDate now ]
+            let endDate = DateOnly(fiscalYear, month, DateTime.DaysInMonth(fiscalYear,month))
+            yield AccountingPeriod.createWithId ids.[month-1] fiscalYear month startDate endDate now ]
+
+    let generateCalendarMonthPeriods fiscalYear now =
+        generateCalendarMonthPeriodsWithIds (Array.init 12 (fun _ -> Guid.NewGuid())) fiscalYear now

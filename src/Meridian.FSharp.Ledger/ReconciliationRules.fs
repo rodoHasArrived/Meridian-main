@@ -126,6 +126,8 @@ module ReconciliationRules =
         if rule.RequireCurrencyExact
            && not (String.Equals(candidate.ExpectedCurrency, candidate.ActualCurrency, StringComparison.OrdinalIgnoreCase)) then
             NoMatch (CurrencyBreak(candidate.ExpectedCurrency, candidate.ActualCurrency))
+        elif candidate.ExpectedAmount = 0m && candidate.ActualAmount <> 0m then
+            NoMatch (AmountBreak(0m, candidate.ActualAmount))
         else
             let daysLate = int (candidate.ActualDate - candidate.ExpectedDate).TotalDays
             let variancePct =
@@ -185,7 +187,7 @@ module ReconciliationRules =
                 (NoMatch classification, false)
 
     /// Build canonical break metadata for materiality-aware matching.
-    let materialityAdjustedClassifyBreaks
+    let private classifyMaterialityUsing (createdAt: DateTimeOffset) (identity: Guid -> Guid)
             (profile: MatchingThresholdProfile)
             (runId: Guid)
             (rule: MatchingRule)
@@ -198,7 +200,7 @@ module ReconciliationRules =
                 let isMaterial = isMaterialAmountMatch candidate.ExpectedAmount candidate.ActualAmount profile
                 Some (
                     {
-                        BreakId        = Guid.NewGuid()
+                        BreakId        = identity candidate.CandidateId
                         RunId          = runId
                         SecurityId     = candidate.SecurityId
                         FlowId         = candidate.CandidateId
@@ -215,7 +217,7 @@ module ReconciliationRules =
                         ExpectedDate   = candidate.ExpectedDate
                         ActualDate     = Some candidate.ActualDate
                         Notes          = rule.Description
-                        CreatedAt      = DateTimeOffset.UtcNow
+                        CreatedAt      = createdAt
                         ResolvedAt     = None
                         IsResolved     = false
                     },
@@ -236,7 +238,7 @@ module ReconciliationRules =
                     | OtherBreak _ -> Medium
                 Some (
                     {
-                        BreakId        = Guid.NewGuid()
+                        BreakId        = identity candidate.CandidateId
                         RunId          = runId
                         SecurityId     = candidate.SecurityId
                         FlowId         = candidate.CandidateId
@@ -253,7 +255,7 @@ module ReconciliationRules =
                         ExpectedDate   = candidate.ExpectedDate
                         ActualDate     = Some candidate.ActualDate
                         Notes          = rule.RuleId
-                        CreatedAt      = DateTimeOffset.UtcNow
+                        CreatedAt      = createdAt
                         ResolvedAt     = None
                         IsResolved     = false
                     },
@@ -272,7 +274,7 @@ module ReconciliationRules =
         |> Option.defaultValue (NoMatch MissingEntry)
 
     /// Classify all non-matching candidates into <see cref="BreakRecord"/> values.
-    let classifyBreaks
+    let private classifyUsing (createdAt: DateTimeOffset) (identity: Guid -> Guid)
             (runId: Guid)
             (rule: MatchingRule)
             (candidates: MatchCandidate list) : BreakRecord list =
@@ -283,7 +285,7 @@ module ReconciliationRules =
             | NoMatch classification ->
                 let canonical = ReconciliationClassification.classifyLegacy c.ExpectedAmount classification
                 Some {
-                    BreakId        = Guid.NewGuid()
+                    BreakId        = identity c.CandidateId
                     RunId          = runId
                     SecurityId     = c.SecurityId
                     FlowId         = c.CandidateId
@@ -300,7 +302,79 @@ module ReconciliationRules =
                     ExpectedDate   = c.ExpectedDate
                     ActualDate     = Some c.ActualDate
                     Notes          = c.Notes
-                    CreatedAt      = DateTimeOffset.UtcNow
+                    CreatedAt      = createdAt
                     ResolvedAt     = None
                     IsResolved     = false
                 })
+
+    // Resolve only emitted breaks. Matched candidates need no retained identifier.
+    let private retainedIdentity (ids: Map<Guid,Guid>) =
+        let seen = Collections.Generic.HashSet<Guid>()
+        fun candidate ->
+            match Map.tryFind candidate ids with
+            | Some id when id <> Guid.Empty && seen.Add id -> id
+            | _ -> invalidArg "breakIds" "Each emitted break requires a distinct nonempty identity."
+
+    let classifyBreaksAt createdAt breakIds runId rule candidates =
+        classifyUsing createdAt (retainedIdentity breakIds) runId rule candidates
+
+    let materialityAdjustedClassifyBreaksAt createdAt breakIds profile runId rule candidates =
+        classifyMaterialityUsing createdAt (retainedIdentity breakIds) profile runId rule candidates
+
+    let classifyBreaks runId rule candidates =
+        classifyUsing DateTimeOffset.UtcNow (fun _ -> Guid.NewGuid()) runId rule candidates
+
+    let materialityAdjustedClassifyBreaks profile runId rule candidates =
+        classifyMaterialityUsing DateTimeOffset.UtcNow (fun _ -> Guid.NewGuid()) profile runId rule candidates
+
+    type GroupLeg = {
+        LegId: Guid
+        SecurityId: Guid
+        Account: string
+        SettlementReference: string
+        Currency: string
+        Amount: decimal
+        SettledAt: DateTimeOffset
+    }
+
+    type GroupReview = {
+        ExpectedIds: Guid array
+        ActualIds: Guid array
+        Residual: decimal
+        Confidence: decimal
+        Reason: string
+        Recommendation: string
+    }
+
+    /// Many-to-many proposals require the same account, security, reference, currency
+    /// and direction. Never net offsetting payments or consume a leg twice.
+    let reviewGroups (absoluteTolerance: decimal) (window: TimeSpan) (expected: GroupLeg array) (actual: GroupLeg array) =
+        let key (leg: GroupLeg) =
+            leg.SecurityId,leg.Account.Trim(),leg.SettlementReference.Trim(),leg.Currency.Trim().ToUpperInvariant(),sign leg.Amount
+        let all = Array.append expected actual
+        if absoluteTolerance < 0m || window < TimeSpan.Zero then invalidArg "tolerance" "Negative matching tolerance."
+        if all |> Array.exists (fun l ->
+                                        l.LegId = Guid.Empty || l.SecurityId = Guid.Empty ||
+                                        String.IsNullOrWhiteSpace l.Account || String.IsNullOrWhiteSpace l.SettlementReference ||
+                                        String.IsNullOrWhiteSpace l.Currency || l.SettledAt = DateTimeOffset.MinValue || l.Amount = 0m) then
+            invalidArg "legs" "Missing settlement scope, amount or identity."
+        if (all |> Array.distinctBy _.LegId).Length <> all.Length then invalidArg "legs" "A settlement leg cannot be reused."
+        let byKey = Array.groupBy key >> Map.ofArray
+        let left,right = byKey expected, byKey actual
+        let ids (legs: GroupLeg array) = legs |> Array.map _.LegId |> Array.sort
+        all |> Array.map key |> Array.distinct |> Array.sort |> Array.map (fun k ->
+            let get groups = Map.tryFind k groups |> Option.defaultValue [||]
+            let planned,posted = get left,get right
+            let dates = Array.append planned posted |> Array.map _.SettledAt
+            let total = Array.sumBy (fun (leg: GroupLeg) -> leg.Amount)
+            let original = total planned
+            let residual = total posted - original
+            let reason,action,confidence =
+                if planned.Length = 0 then "Unexpected","TraceSource",0m
+                elif posted.Length = 0 then "Missing","RequestPosting",0m
+                elif Array.max dates - Array.min dates > window then "Timing","VerifySettlement",0m
+                elif abs residual > absoluteTolerance then "Amount","InvestigateResidual",0m
+                elif residual = 0m then "Exact","ProposeMatch",1m
+                else "WithinTolerance","ReviewResidual",1m - min (abs original) (abs residual) / abs original
+            { ExpectedIds=ids planned; ActualIds=ids posted; Residual=residual
+              Confidence=confidence; Reason=reason; Recommendation=action })

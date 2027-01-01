@@ -62,6 +62,7 @@ type BreakSeverity =
 
 /// Structural classification of how a projected cash event broke
 type BreakClassification =
+    | UnplannedCash     of actual: decimal
     | AmountMismatch    of expected: decimal * actual: decimal * variancePct: decimal
     | CurrencyMismatch  of expected: string  * actual: string
     | TimingMismatch    of expectedDate: DateTimeOffset * actualDate: DateTimeOffset * daysLate: int

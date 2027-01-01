@@ -45,6 +45,7 @@
     <Compile Include="LotReliefOrdering.fs" />
     <Compile Include="TaxLotRelief.fs" />
     <Compile Include="WashSaleMatching.fs" />
+    <Compile Include="FundReview.fs" />
     <Compile Include="Interop.fs" />
     <Compile Include="ReconciliationBreakRules.fs" />
   </ItemGroup>

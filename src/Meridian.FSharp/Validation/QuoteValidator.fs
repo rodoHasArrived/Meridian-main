@@ -81,8 +81,8 @@ let private validateAskSize (config: QuoteValidationConfig) (size: int64) : Vali
         Ok size
 
 /// Validate a quote event with the given configuration.
-[<CompiledName("ValidateQuote")>]
-let validateQuote (config: QuoteValidationConfig) (quote: QuoteEvent) : ValidationResult<QuoteEvent> =
+[<CompiledName("ValidateQuoteAt")>]
+let validateQuoteAt now (config: QuoteValidationConfig) (quote: QuoteEvent) : ValidationResult<QuoteEvent> =
 
     // Validate individual fields
     let symbolResult = Validate.symbol config.MaxSymbolLength quote.Symbol
@@ -99,7 +99,7 @@ let validateQuote (config: QuoteValidationConfig) (quote: QuoteEvent) : Validati
             Validate.spread quote.BidPrice quote.AskPrice
 
     // Combine all validations using applicative style
-    let createValidatedQuote sym bidP askP bidS askS _ =
+    let createValidatedQuote sym bidP askP bidS askS _ _ =
         { quote with
             Symbol = sym
             BidPrice = bidP
@@ -114,6 +114,10 @@ let validateQuote (config: QuoteValidationConfig) (quote: QuoteEvent) : Validati
     <*> bidSizeResult
     <*> askSizeResult
     <*> spreadResult
+    <*> Validate.timestampAt now config.MaxTimestampAge quote.Timestamp
+
+[<CompiledName("ValidateQuote")>]
+let validateQuote config quote = validateQuoteAt DateTimeOffset.UtcNow config quote
 
 /// Validate a quote event with default configuration.
 [<CompiledName("ValidateQuoteDefault")>]
@@ -133,18 +137,21 @@ let hasValidSpread (quote: QuoteEvent) : bool =
     quote.BidPrice < quote.AskPrice && quote.BidPrice > 0m && quote.AskPrice > 0m
 
 /// Validate a batch of quotes, returning all valid quotes and accumulated errors.
-[<CompiledName("ValidateQuotes")>]
-let validateQuotes (config: QuoteValidationConfig) (quotes: QuoteEvent list) : QuoteEvent list * ValidationError list =
-    let mutable allErrors = []
+[<CompiledName("ValidateQuotesAt")>]
+let validateQuotesAt now (config: QuoteValidationConfig) (quotes: QuoteEvent list) : QuoteEvent list * ValidationError list =
+    let allErrors = ResizeArray<ValidationError>()
     let validQuotes =
         quotes
         |> List.choose (fun quote ->
-            match validateQuote config quote with
+            match validateQuoteAt now config quote with
             | Ok q -> Some q
             | Error errors ->
-                allErrors <- allErrors @ errors
+                allErrors.AddRange errors
                 None)
-    (validQuotes, allErrors)
+    (validQuotes, List.ofSeq allErrors)
+
+[<CompiledName("ValidateQuotes")>]
+let validateQuotes config quotes = validateQuotesAt DateTimeOffset.UtcNow config quotes
 
 /// Create a validated quote from raw values.
 [<CompiledName("CreateValidatedQuote")>]

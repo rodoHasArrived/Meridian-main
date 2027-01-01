@@ -13,38 +13,72 @@ module DirectLendingAggregateInterop =
     let ActivateLoan (contract: LoanContractDetailDto) (servicing: LoanServicingStateDto) (request: ActivateLoanRequest) =
         ContractAggregate.activateLoan contract servicing request.ActivationDate
 
+    let BookDrawdownAt recordedAt lotId (servicing: LoanServicingStateDto) (request: BookDrawdownRequest) =
+        ServicingAggregate.bookDrawdown recordedAt lotId servicing request.Amount request.TradeDate request.SettleDate request.ExternalRef
+
     let BookDrawdown (servicing: LoanServicingStateDto) (request: BookDrawdownRequest) =
-        ServicingAggregate.bookDrawdown servicing request.Amount request.TradeDate request.SettleDate request.ExternalRef
+        BookDrawdownAt DateTimeOffset.UtcNow (Guid.NewGuid()) servicing request
+
+    let ApplyRateResetAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyRateResetRequest) =
+        ServicingAggregate.applyRateReset recordedAt servicing terms request.EffectiveDate request.ObservedRate request.SpreadBps request.SourceRef
 
     let ApplyRateReset (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyRateResetRequest) =
-        ServicingAggregate.applyRateReset servicing terms request.EffectiveDate request.ObservedRate request.SpreadBps request.SourceRef
+        ApplyRateResetAt DateTimeOffset.UtcNow servicing terms request
+
+    let ApplyPrincipalPaymentAt recordedAt (servicing: LoanServicingStateDto) (request: ApplyPrincipalPaymentRequest) =
+        ServicingAggregate.applyPrincipalPayment recordedAt servicing request.Amount request.EffectiveDate
 
     let ApplyPrincipalPayment (servicing: LoanServicingStateDto) (request: ApplyPrincipalPaymentRequest) =
-        ServicingAggregate.applyPrincipalPayment servicing request.Amount request.EffectiveDate
+        ApplyPrincipalPaymentAt DateTimeOffset.UtcNow servicing request
+
+    let ApplyMixedPaymentAt recordedAt cashTransactionId (allocationIds: Guid array) (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyMixedPaymentRequest) =
+        ServicingAggregate.applyMixedPayment recordedAt cashTransactionId allocationIds servicing terms request.Amount request.Breakdown request.EffectiveDate
 
     let ApplyMixedPayment (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyMixedPaymentRequest) =
-        ServicingAggregate.applyMixedPayment servicing terms request.Amount request.Breakdown request.EffectiveDate
+        ApplyMixedPaymentAt DateTimeOffset.UtcNow (Guid.NewGuid()) (Array.init 8 (fun _ -> Guid.NewGuid())) servicing terms request
+
+    let ApplyUnappliedCashAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyUnappliedCashRequest) =
+        ServicingAggregate.applyUnappliedCash recordedAt servicing terms request.Amount request.Breakdown request.EffectiveDate
 
     let ApplyUnappliedCash (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyUnappliedCashRequest) =
-        ServicingAggregate.applyUnappliedCash servicing terms request.Amount request.Breakdown request.EffectiveDate
+        ApplyUnappliedCashAt DateTimeOffset.UtcNow servicing terms request
+
+    let RefundUnappliedCashAt recordedAt (servicing: LoanServicingStateDto) (request: RefundUnappliedCashRequest) =
+        ServicingAggregate.refundUnappliedCash recordedAt servicing request.Amount request.EffectiveDate
 
     let RefundUnappliedCash (servicing: LoanServicingStateDto) (request: RefundUnappliedCashRequest) =
-        ServicingAggregate.refundUnappliedCash servicing request.Amount request.EffectiveDate
+        RefundUnappliedCashAt DateTimeOffset.UtcNow servicing request
+
+    let AssessFeeAt recordedAt (servicing: LoanServicingStateDto) (request: AssessFeeRequest) =
+        ServicingAggregate.assessFee recordedAt servicing request.Amount request.EffectiveDate
 
     let AssessFee (servicing: LoanServicingStateDto) (request: AssessFeeRequest) =
-        ServicingAggregate.assessFee servicing request.Amount request.EffectiveDate
+        AssessFeeAt DateTimeOffset.UtcNow servicing request
+
+    let ApplyWriteOffAt recordedAt (servicing: LoanServicingStateDto) (request: ApplyWriteOffRequest) =
+        ServicingAggregate.applyWriteOff recordedAt servicing request.Amount request.EffectiveDate request.Reason
 
     let ApplyWriteOff (servicing: LoanServicingStateDto) (request: ApplyWriteOffRequest) =
-        ServicingAggregate.applyWriteOff servicing request.Amount request.EffectiveDate request.Reason
+        ApplyWriteOffAt DateTimeOffset.UtcNow servicing request
+
+    let PostDailyAccrualAt recordedAt entryId (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: PostDailyAccrualRequest) =
+        ServicingAggregate.postDailyAccrual recordedAt entryId servicing terms request.AccrualDate
 
     let PostDailyAccrual (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: PostDailyAccrualRequest) =
-        ServicingAggregate.postDailyAccrual servicing terms request.AccrualDate
+        PostDailyAccrualAt DateTimeOffset.UtcNow (Guid.NewGuid()) servicing terms request
+
+    let TryChargePrepaymentPenaltyAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ChargePrepaymentPenaltyRequest) =
+        ServicingAggregate.tryChargePrepaymentPenalty recordedAt servicing terms request.OutstandingPrincipal request.EffectiveDate
 
     let ChargePrepaymentPenalty (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ChargePrepaymentPenaltyRequest) =
-        ServicingAggregate.chargePrepaymentPenalty servicing terms request.OutstandingPrincipal request.EffectiveDate
+        TryChargePrepaymentPenaltyAt DateTimeOffset.UtcNow servicing terms request
+        |> function
+           | Ok decision -> decision
+           | Error PrepaymentForbidden -> invalidOp "Prepayment is not permitted under the current loan terms."
+           | Error NegativePrincipal -> invalidOp "Principal cannot be negative."
 
-    let ApplyScheduledRateReset (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixingObservationDate: DateOnly) (fixingRate: decimal) (sourceRef: string) =
-        ServicingAggregate.applyScheduledRateReset
+    let ApplyScheduledRateResetAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixingObservationDate: DateOnly) (fixingRate: decimal) (sourceRef: string) =
+        ServicingAggregate.applyScheduledRateReset recordedAt
             servicing
             terms
             resetDate
@@ -54,9 +88,12 @@ module DirectLendingAggregateInterop =
               FixingId = Nullable()
               FixingRevision = Nullable() }
 
+    let ApplyScheduledRateReset (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixingObservationDate: DateOnly) (fixingRate: decimal) (sourceRef: string) =
+        ApplyScheduledRateResetAt DateTimeOffset.UtcNow servicing terms resetDate fixingObservationDate fixingRate sourceRef
+
     /// Applies a scheduled reset from a stored fixing, retaining the fixing's identity and revision.
-    let ApplyScheduledRateResetFromFixing (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixing: DirectLendingIndexFixingDto) (sourceRef: string) =
-        ServicingAggregate.applyScheduledRateReset
+    let ApplyScheduledRateResetFromFixingAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixing: DirectLendingIndexFixingDto) (sourceRef: string) =
+        ServicingAggregate.applyScheduledRateReset recordedAt
             servicing
             terms
             resetDate
@@ -66,5 +103,11 @@ module DirectLendingAggregateInterop =
               FixingId = Nullable fixing.FixingId
               FixingRevision = Nullable fixing.Revision }
 
+    let ApplyScheduledRateResetFromFixing (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixing: DirectLendingIndexFixingDto) (sourceRef: string) =
+        ApplyScheduledRateResetFromFixingAt DateTimeOffset.UtcNow servicing terms resetDate fixing sourceRef
+
+    let CapitalizePikAt recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: CapitalizePikRequest) =
+        ServicingAggregate.capitalizePik recordedAt servicing terms request.CapitalizationDate
+
     let CapitalizePik (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: CapitalizePikRequest) =
-        ServicingAggregate.capitalizePik servicing terms request.CapitalizationDate
+        CapitalizePikAt DateTimeOffset.UtcNow servicing terms request

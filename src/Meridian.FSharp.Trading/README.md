@@ -17,6 +17,8 @@ FSharp Trading contains the deterministic strategy lifecycle, order transitions,
 
 ## Layer responsibility
 
+Release review checks a retained baseline, replay and regression evidence. A rollback requires a stopped strategy and explicit approval. See the [financial decision guide](../../docs/integrations/fsharp-integration.md#replaying-and-reviewing-financial-decisions).
+
 This layer decides lifecycle transitions without broker, storage, or UI side effects. C# adapters execute hooks and apply completion signals; the lifecycle manager retains intent and verified outcomes.
 
 ## Key folders and files

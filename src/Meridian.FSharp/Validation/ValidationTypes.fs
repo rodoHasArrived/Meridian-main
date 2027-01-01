@@ -157,16 +157,19 @@ module Validate =
         symbol 20 s
 
     /// Validate that a timestamp is not stale
-    [<CompiledName("ValidateTimestamp")>]
-    let timestamp (maxAge: TimeSpan) (ts: DateTimeOffset) : ValidationResult<DateTimeOffset> =
-        let now = DateTimeOffset.UtcNow
+    [<CompiledName("ValidateTimestampAt")>]
+    let timestampAt (now: DateTimeOffset) (maxAge: TimeSpan) (ts: DateTimeOffset) : ValidationResult<DateTimeOffset> =
+        if maxAge < TimeSpan.Zero then invalidArg (nameof maxAge) "Maximum age cannot be negative."
         let age = now - ts
         if age > maxAge then
             Error [ValidationError.StaleTimestamp(age, maxAge)]
-        elif ts > now.AddSeconds(1.0) then // Allow 1 second clock skew
+        elif age < TimeSpan.FromSeconds(-1.0) then // Allow 1 second clock skew
             Error [ValidationError.FutureTimestamp(ts, now)]
         else
             Ok ts
+
+    [<CompiledName("ValidateTimestamp")>]
+    let timestamp maxAge ts = timestampAt DateTimeOffset.UtcNow maxAge ts
 
     /// Validate timestamp with default max age of 5 seconds
     [<CompiledName("ValidateTimestampDefault")>]

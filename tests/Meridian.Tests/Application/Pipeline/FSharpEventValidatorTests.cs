@@ -20,6 +20,86 @@ public sealed class FSharpEventValidatorTests
     private readonly FSharpEventValidator _validator = new();
 
     [Theory]
+    [InlineData(5, true, true)]
+    [InlineData(6, false, true)]
+    [InlineData(300, false, true)]
+    [InlineData(301, false, false)]
+    [InlineData(-2, false, false)]
+    public void ValidateAt_UsesConfiguredAgeForBothPayloads(int seconds, bool strict, bool standard)
+    {
+        var asOf = DateTimeOffset.UnixEpoch;
+        var instant = asOf.AddSeconds(-seconds);
+        var trade = CreateTradeEvent("SPY", 100m, 10) with { Timestamp = instant };
+        var quote = CreateQuoteEvent("SPY", 100m, 101m) with { Timestamp = instant };
+        var realtime = new FSharpEventValidator(useRealTimeMode: true);
+        realtime.ValidateAt(in trade, asOf).IsValid.Should().Be(strict);
+        realtime.ValidateAt(in quote, asOf).IsValid.Should().Be(strict);
+        _validator.ValidateAt(in trade, asOf).IsValid.Should().Be(standard);
+        _validator.ValidateAt(in quote, asOf).IsValid.Should().Be(standard);
+    }
+
+    [Theory]
+    [InlineData("SPY261218C00025000")]
+    [InlineData("ABCDEF261218C00025000")]
+    public void ValidateAt_RecognizedOptionWithdrawalsUseTheConfiguredClock(string symbol)
+    {
+        var validator = new FSharpEventValidator(useRealTimeMode: true);
+        var book = CreateQuoteEvent(symbol, 1.20m, 1.30m);
+        var quote = (BboQuotePayload)book.Payload;
+        var asOf = DateTimeOffset.UnixEpoch;
+        var withdrawal = book with
+        {
+            Timestamp = asOf.AddSeconds(-5),
+            Source = "ALPACA",
+            Payload = quote with
+            {
+                Origin = new QuoteOrigin("opra", QuoteSizeUnit.Contracts, null, null, null, null, null, null),
+                BidPrice = 0,
+                BidSize = 0,
+                AskPrice = 0,
+                AskSize = 0,
+                Spread = null,
+                MidPrice = null
+            }
+        };
+        validator.ValidateAt(in withdrawal, asOf).IsValid.Should().BeTrue();
+        validator.ValidateAt(in withdrawal, asOf.AddTicks(1)).IsValid.Should().BeFalse();
+        var unrecognized = withdrawal with { Source = "TEST" };
+        validator.ValidateAt(in unrecognized, asOf).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("0.25", true)]
+    [InlineData("-0.25", false)]
+    [InlineData("0", false)]
+    [InlineData("10000000.1", false)]
+    public void ValidateAt_StrictQuotesCheckExactQuantitiesBeforeWholeUnitProjection(string size, bool expected)
+    {
+        var validator = new FSharpEventValidator(useRealTimeMode: true);
+        var book = CreateQuoteEvent("SYN/USD", 24m, 26m);
+        var quote = (BboQuotePayload)book.Payload;
+        var exact = decimal.Parse(size, System.Globalization.CultureInfo.InvariantCulture);
+        var origin = new QuoteOrigin("us", QuoteSizeUnit.BaseAsset, null, null, null, null, null, null)
+        {
+            ExactBidSize = exact,
+            ExactAskSize = 200.5m
+        };
+        var reported = book with { Payload = quote with { BidSize = (long)exact, Origin = origin } };
+        validator.ValidateAt(in reported, reported.Timestamp).IsValid.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ValidateAt_OutOfRangeExactTradeReturnsARejectionWithoutOverflow()
+    {
+        var print = CreateTradeEvent("SPY", 1.25m, 1);
+        foreach (var quantity in new[] { -0.1m, decimal.MaxValue })
+        {
+            var trade = print with { Payload = ((Trade)print.Payload) with { ExactSize = quantity } };
+            _validator.ValidateAt(in trade, trade.Timestamp).IsValid.Should().BeFalse();
+        }
+    }
+
+    [Theory]
     [InlineData("ABCDEF261218C00025000", "opra", "ALPACA", true)]
     [InlineData("ABCDEF261218C00025000", "options:delayed", "POLYGON", true)]
     [InlineData("ABCDEF261218C00025000", "options:live", "POLYGON", true)]

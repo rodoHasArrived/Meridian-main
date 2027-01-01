@@ -12,9 +12,9 @@ module internal ServicingAggregate =
     let private stringOrDefault (value: string) fallback =
         if String.IsNullOrWhiteSpace value then fallback else value
 
-    let private prependRevision revisionNumber sourceType effectiveAsOfDate notes (history: System.Collections.Generic.IReadOnlyList<ServicingRevisionDto>) =
+    let private prependRevision recordedAt revisionNumber sourceType effectiveAsOfDate notes (history: System.Collections.Generic.IReadOnlyList<ServicingRevisionDto>) =
         Array.append
-            [| ServicingRevisionDto(revisionNumber, sourceType, effectiveAsOfDate, DateTimeOffset.UtcNow, notes) |]
+            [| ServicingRevisionDto(revisionNumber, sourceType, effectiveAsOfDate, recordedAt, notes) |]
             (history |> Seq.toArray)
 
     let private appendResetHistory (servicing: LoanServicingStateDto) (reset: RateResetDto) : System.Collections.Generic.IReadOnlyList<RateResetDto> =
@@ -134,8 +134,8 @@ module internal ServicingAggregate =
             | _ ->
                 routed excess 0m 0m 0m null
 
-    let bookDrawdown (servicing: LoanServicingStateDto) amount tradeDate settleDate externalRef =
-        let lotId = Guid.NewGuid()
+    let bookDrawdown recordedAt lotId (servicing: LoanServicingStateDto) amount tradeDate settleDate externalRef =
+        if lotId = Guid.Empty then invalidArg (nameof lotId) "Missing drawdown identity."
         let lot = DrawdownLotDto(lotId, tradeDate, settleDate, amount, amount, externalRef)
         let updatedTotalDrawn = servicing.TotalDrawn + amount
         let nextRevision = servicing.ServicingRevision + 1L
@@ -164,7 +164,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" settleDate (sprintf "Drawdown booked for %.2f." amount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" settleDate (sprintf "Drawdown booked for %.2f." amount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -177,7 +177,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated; LotId = lotId }
 
-    let applyRateReset (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (effectiveDate: DateOnly) (observedRate: decimal) (spreadBps: Nullable<decimal>) (sourceRef: string) =
+    let applyRateReset recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (effectiveDate: DateOnly) (observedRate: decimal) (spreadBps: Nullable<decimal>) (sourceRef: string) =
         let spread =
             if spreadBps.HasValue then spreadBps.Value else decimalOrDefault terms.SpreadBps 0m
         let floorRate =
@@ -215,7 +215,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate (sprintf "Rate reset applied at %M." allInRate) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate (sprintf "Rate reset applied at %M." allInRate) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -228,7 +228,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated; AllInRate = allInRate }
 
-    let applyPrincipalPayment (servicing: LoanServicingStateDto) amount effectiveDate =
+    let applyPrincipalPayment recordedAt (servicing: LoanServicingStateDto) amount effectiveDate =
         let appliedAmount = min amount servicing.Balances.PrincipalOutstanding
         let principalAfter = DirectLendingInterop.ApplyPrincipalPayment(servicing.Balances.PrincipalOutstanding, appliedAmount)
         let totalDrawnAfter = max 0m (servicing.TotalDrawn - appliedAmount)
@@ -256,7 +256,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 Nullable effectiveDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate (sprintf "Principal payment applied for %.2f." appliedAmount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate (sprintf "Principal payment applied for %.2f." appliedAmount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -269,7 +269,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated; AppliedAmount = appliedAmount }
 
-    let applyMixedPayment (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount breakdown effectiveDate =
+    let applyMixedPayment recordedAt cashTransactionId (allocationIds: Guid array) (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount breakdown effectiveDate =
         let allocated =
             match box breakdown with
             | null ->
@@ -305,7 +305,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 Nullable effectiveDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate (sprintf "Mixed payment applied for %.2f." amount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate (sprintf "Mixed payment applied for %.2f." amount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -316,7 +316,10 @@ module internal ServicingAggregate =
                 RateResetHistory = servicing.RateResetHistory,
                 PikCapitalizations = servicing.PikCapitalizations)
 
-        let cashTransactionId = Guid.NewGuid()
+        if isNull allocationIds || cashTransactionId = Guid.Empty ||
+           Array.contains Guid.Empty allocationIds || Array.contains cashTransactionId allocationIds ||
+           (Array.distinct allocationIds).Length <> allocationIds.Length then
+            invalidArg (nameof allocationIds) "Supply distinct nonempty transaction and allocation identities."
         // PRD-115: routed excess gets its own rows, so allocations always sum to the cash received.
         let excessRule =
             if resolution.ExcessRuleApplied.HasValue then
@@ -339,7 +342,9 @@ module internal ServicingAggregate =
             |> Array.mapi (fun index (targetType, allocatedAmount, rule) ->
                 { SequenceNumber = index + 1
                   TargetType = targetType
-                  TargetReference = Guid.NewGuid()
+                  TargetReference =
+                    if index >= allocationIds.Length then invalidArg (nameof allocationIds) "Missing allocation identity."
+                    allocationIds.[index]
                   Amount = allocatedAmount
                   AllocationRule = rule })
 
@@ -348,7 +353,7 @@ module internal ServicingAggregate =
           CashTransactionId = cashTransactionId
           Allocations = allocations }
 
-    let private withUnappliedCashChange
+    let private withUnappliedCashChange recordedAt
         (servicing: LoanServicingStateDto)
         (breakdown: PaymentBreakdownDto)
         (unappliedCashReduction: decimal)
@@ -376,7 +381,7 @@ module internal ServicingAggregate =
             servicing.LastAccrualDate,
             servicing.LastPaymentDate,
             nextRevision,
-            prependRevision nextRevision "InternalEvent" effectiveDate note servicing.RevisionHistory,
+            prependRevision recordedAt nextRevision "InternalEvent" effectiveDate note servicing.RevisionHistory,
             servicing.AccrualEntries,
             Collateral = servicing.Collateral,
             UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -390,7 +395,7 @@ module internal ServicingAggregate =
     /// PRD-115: allocates up to `amount` of the loan's unapplied cash to amounts owed, by the
     /// automatic waterfall or a manual breakdown capped at what is owed. Only the allocated part
     /// leaves UnappliedCash; the rest stays held. No cash is received, so LastPaymentDate is kept.
-    let applyUnappliedCash (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount (breakdown: PaymentBreakdownDto) (effectiveDate: DateOnly) =
+    let applyUnappliedCash recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount (breakdown: PaymentBreakdownDto) (effectiveDate: DateOnly) =
         if amount <= 0m then
             invalidArg (nameof amount) "Amount to apply must be positive."
         if amount > servicing.Balances.UnappliedCash then
@@ -402,7 +407,7 @@ module internal ServicingAggregate =
             | _ -> (buildResolution servicing amount breakdown).Breakdown, "Manual"
 
         { Servicing =
-            withUnappliedCashChange
+            withUnappliedCashChange recordedAt
                 servicing
                 allocated
                 allocated.TotalAllocated
@@ -412,21 +417,21 @@ module internal ServicingAggregate =
           ResolutionBasis = basis }
 
     /// PRD-115: returns `amount` of the loan's unapplied cash to the borrower.
-    let refundUnappliedCash (servicing: LoanServicingStateDto) amount (effectiveDate: DateOnly) =
+    let refundUnappliedCash recordedAt (servicing: LoanServicingStateDto) amount (effectiveDate: DateOnly) =
         if amount <= 0m then
             invalidArg (nameof amount) "Amount to refund must be positive."
         if amount > servicing.Balances.UnappliedCash then
             invalidArg (nameof amount) "Amount to refund exceeds the loan's unapplied cash."
 
         { Servicing =
-            withUnappliedCashChange
+            withUnappliedCashChange recordedAt
                 servicing
                 (PaymentBreakdownDto(0m, 0m, 0m, 0m, 0m))
                 amount
                 effectiveDate
                 (sprintf "Unapplied cash refunded for %.2f." amount) }
 
-    let assessFee (servicing: LoanServicingStateDto) amount effectiveDate =
+    let assessFee recordedAt (servicing: LoanServicingStateDto) amount effectiveDate =
         let nextRevision = servicing.ServicingRevision + 1L
         let balances =
             OutstandingBalancesDto(
@@ -451,7 +456,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate (sprintf "Fee assessed for %.2f." amount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate (sprintf "Fee assessed for %.2f." amount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -464,7 +469,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated }
 
-    let applyWriteOff (servicing: LoanServicingStateDto) amount effectiveDate reason =
+    let applyWriteOff recordedAt (servicing: LoanServicingStateDto) amount effectiveDate reason =
         let appliedAmount = min amount servicing.Balances.PrincipalOutstanding
         let totalDrawnAfter = max 0m (servicing.TotalDrawn - appliedAmount)
         let nextRevision = servicing.ServicingRevision + 1L
@@ -491,7 +496,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate reason servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate reason servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -504,7 +509,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated; AppliedAmount = appliedAmount }
 
-    let postDailyAccrual (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (accrualDate: DateOnly) =
+    let postDailyAccrual recordedAt entryId (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (accrualDate: DateOnly) =
         let annualRate =
             if terms.RateTypeKind = RateTypeKind.Fixed then
                 decimalOrDefault terms.FixedAnnualRate 0m
@@ -591,15 +596,16 @@ module internal ServicingAggregate =
         // becomes a receivable. PIK interest never consumes prepaid interest.
         let prepaidInterestConsumed = min (max 0m servicing.Balances.PrepaidInterest) (max 0m interestAmount)
 
+        if entryId = Guid.Empty then invalidArg (nameof entryId) "Missing accrual identity."
         let entry =
             DailyAccrualEntryDto(
-                Guid.NewGuid(),
+                entryId,
                 accrualDate,
                 interestAmount,
                 commitmentFeeAmount,
                 0m,
                 annualRate,
-                DateTimeOffset.UtcNow,
+                recordedAt,
                 pikInterestAmount,
                 hasCapitalizationPolicy && deferredPik > 0m,
                 PeriodTotals = totals)
@@ -634,7 +640,7 @@ module internal ServicingAggregate =
                 Nullable accrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision
+                prependRevision recordedAt
                     nextRevision
                     "InternalEvent"
                     accrualDate
@@ -661,7 +667,7 @@ module internal ServicingAggregate =
 
     /// Moves accrued PIK interest into principal on a capitalization date of the loan's policy.
     /// The day's accrual must already be posted, so capitalized PIK compounds from the next day.
-    let capitalizePik (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (capitalizationDate: DateOnly) =
+    let capitalizePik recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (capitalizationDate: DateOnly) =
         let policy = terms.PikCapitalization
         if not (hasPolicy (box policy)) then
             failwith "PIK capitalization requires a PIK capitalization policy on the loan terms."
@@ -684,7 +690,7 @@ module internal ServicingAggregate =
         let periodStart =
             if servicing.LastPikCapitalizationDate.HasValue then servicing.LastPikCapitalizationDate.Value.AddDays 1
             else terms.OriginationDate
-        let capitalization = PikCapitalizationDto(capitalizationDate, periodStart, capitalizationDate, amount, DateTimeOffset.UtcNow)
+        let capitalization = PikCapitalizationDto(capitalizationDate, periodStart, capitalizationDate, amount, recordedAt)
         let capitalizations =
             match servicing.PikCapitalizations with
             | null -> [| capitalization |]
@@ -714,7 +720,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "PikCapitalization" capitalizationDate (sprintf "PIK interest of %.2f capitalized into principal." amount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "PikCapitalization" capitalizationDate (sprintf "PIK interest of %.2f capitalized into principal." amount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -730,7 +736,7 @@ module internal ServicingAggregate =
     /// Applies the reset scheduled for resetDate from an observed fixing. Units come from the
     /// schedule's declared rates (RateUnitNormalizer); the floor and cap bound either the index or
     /// the all-in rate as the schedule declares.
-    let applyScheduledRateReset (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixing: ScheduledFixing) =
+    let applyScheduledRateReset recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (resetDate: DateOnly) (fixing: ScheduledFixing) =
         let schedule = terms.RateResetSchedule
         if not (hasPolicy (box schedule)) then
             failwith "Scheduled rate resets require a rate reset schedule on the loan terms."
@@ -780,7 +786,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "ScheduledRateReset" resetDate (sprintf "Scheduled rate reset applied at %M (fixing observed %O)." allInRate fixing.ObservationDate) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "ScheduledRateReset" resetDate (sprintf "Scheduled rate reset applied at %M (fixing observed %O)." allInRate fixing.ObservationDate) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -793,10 +799,7 @@ module internal ServicingAggregate =
 
         { Servicing = updated; AllInRate = allInRate }
 
-    let chargePrepaymentPenalty (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (outstandingPrincipal: decimal) (effectiveDate: DateOnly) =
-        if not terms.PrepaymentAllowed then
-            failwith "Prepayment is not permitted under the current loan terms."
-
+    let private calculatePenalty recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (outstandingPrincipal: decimal) (effectiveDate: DateOnly) =
         let penaltyRate =
             if terms.PrepaymentPenaltyRate.HasValue then terms.PrepaymentPenaltyRate.Value else 0m
 
@@ -830,7 +833,7 @@ module internal ServicingAggregate =
                 servicing.LastAccrualDate,
                 servicing.LastPaymentDate,
                 nextRevision,
-                prependRevision nextRevision "InternalEvent" effectiveDate (sprintf "Prepayment penalty charged for %.2f." penaltyAmount) servicing.RevisionHistory,
+                prependRevision recordedAt nextRevision "InternalEvent" effectiveDate (sprintf "Prepayment penalty charged for %.2f." penaltyAmount) servicing.RevisionHistory,
                 servicing.AccrualEntries,
                 Collateral = servicing.Collateral,
                 UnamortizedDiscount = servicing.UnamortizedDiscount,
@@ -842,3 +845,8 @@ module internal ServicingAggregate =
                 PikCapitalizations = servicing.PikCapitalizations)
 
         { Servicing = updated; PenaltyAmount = penaltyAmount }
+
+    let tryChargePrepaymentPenalty recordedAt (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) principal effectiveDate =
+        if not terms.PrepaymentAllowed then Error PrepaymentForbidden
+        elif principal < 0m then Error NegativePrincipal
+        else Ok (calculatePenalty recordedAt servicing terms principal effectiveDate)

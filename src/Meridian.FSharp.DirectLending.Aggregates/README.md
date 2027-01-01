@@ -17,6 +17,8 @@ This module contains functional aggregate calculations for direct lending and fu
 
 ## Layer responsibility
 
+Servicing operations accept an explicit recording time and retained identities through the interoperability methods ending in `At`. The live entry points allocate these inputs for callers. See the [financial decision guide](../../docs/integrations/fsharp-integration.md#replaying-and-reviewing-financial-decisions).
+
 It should keep direct-lending aggregate logic isolated from UI and application orchestration while remaining consumable by accounting and reporting workflows.
 Direct lending is modeled as private-credit depth inside the Security Master storage lane, not as
 an independent instrument master. Runtime persistence defaults to the Security Master connection

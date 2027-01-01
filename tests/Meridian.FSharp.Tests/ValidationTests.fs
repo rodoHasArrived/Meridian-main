@@ -216,3 +216,35 @@ let ``TradeValidationConfig.createHistorical creates lenient config`` () =
     let config = TradeValidationConfig.createHistorical()
     config.MaxTimestampAge.TotalDays |> should be (greaterThan 365.0)
     config.LastSequenceNumber |> should equal None
+
+[<Fact>]
+let ``Real time age limits and clock skew are inclusive and replayable`` () =
+    let now = DateTimeOffset.UnixEpoch
+    for ticks, valid in [ -50000001L,false; -50000000L,true; 0L,true; 10000000L,true; 10000001L,false ] do
+        let ts = now.AddTicks ticks
+        let trade = { createValidTrade() with Timestamp = ts }
+        let quote = { createValidQuote() with Timestamp = ts }
+        validateTradeAt now (TradeValidationConfig.createRealTime 0L) trade |> Result.isOk |> should equal valid
+        validateQuoteAt now (QuoteValidationConfig.createStrict()) quote |> Result.isOk |> should equal valid
+    let bad = { createValidQuote() with BidPrice = -1m; Timestamp = now.AddDays(-1.) }
+    match validateQuoteAt now (QuoteValidationConfig.createDefault()) bad with
+    | Error errors ->
+        Assert.True(errors.Length >= 2)
+        Assert.Contains(ValidationError.StaleTimestamp(TimeSpan.FromDays 1., TimeSpan.FromMinutes 5.), errors)
+    | _ -> failwith "Invalid and stale quote passed"
+
+[<Fact>]
+let ``Archived batches use one explicit cutoff and retain all failures in order`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let trade = { createValidTrade() with Timestamp=now }
+    let stale = { trade with Timestamp=now.AddDays(-1.) }
+    let future = { trade with Timestamp=now.AddDays(1.) }
+    let good,errors = validateTradesAt now (TradeValidationConfig.createDefault()) [stale;trade;future]
+    Assert.Single(good) |> ignore
+    match errors with
+    | [ ValidationError.StaleTimestamp _; ValidationError.FutureTimestamp _ ] -> ()
+    | _ -> failwithf "%A" errors
+    let stream = [stale;trade;future] |> Seq.map MarketEvent.Trade
+    let replay () = Meridian.FSharp.Pipeline.Transforms.validateAndFilterAt now stream |> Seq.exactlyOne
+    Assert.Equal(MarketEvent.Trade trade,replay())
+    Assert.Equal(replay(),replay())
