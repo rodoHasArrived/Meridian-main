@@ -40,6 +40,34 @@ public sealed partial class ExecutionWriteEndpointsTests
     }
 
     [Fact]
+    public async Task SessionTca_ViewTradesOutsideAccountScope_ReturnsNoReportAndLeavesSessionUnchanged()
+    {
+        using var artifacts = TestArtifactDirectory.Create(nameof(SessionTca_ViewTradesOutsideAccountScope_ReturnsNoReportAndLeavesSessionUnchanged));
+        var owner = Guid.Parse("5d476840-e677-4495-bf37-f612c155507e");
+        await using var app = await CreateAppAsync(
+            services => RegisterSessionServices(services, artifacts.RootPath,
+                (accountId, _) => Task.FromResult(accountId == owner ? "USD" : null)),
+            currentUserPermissions: UserPermission.ViewTrades,
+            allowedAccountScopes: [Guid.Parse("2237dc2b-b5aa-4c46-b016-2be2519a3d68")]);
+        var persistence = app.Services.GetRequiredService<PaperSessionPersistenceService>();
+        var session = await persistence.CreateSessionAsync(new("scoped-costs", "Synthetic account", 500m, ["TEST"])
+        {
+            FinancialAccountId = owner.ToString("D")
+        });
+        var before = persistence.GetSession(session.SessionId)!;
+
+        using var response = await app.GetTestClient().GetAsync($"/api/execution/sessions/{session.SessionId}/tca");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain("costSummary").And.NotContain("scoped-costs");
+        var after = persistence.GetSession(session.SessionId)!;
+        after.FillCount.Should().Be(before.FillCount);
+        after.LedgerEntryCount.Should().Be(before.LedgerEntryCount);
+        after.Portfolio!.Cash.Should().Be(before.Portfolio!.Cash);
+    }
+
+    [Fact]
     public async Task PaperReconciliation_RequiresLocalAdminAndReturnsExactScopeUsingDurableJournal()
     {
         using var artifacts = TestArtifactDirectory.Create(nameof(PaperReconciliation_RequiresLocalAdminAndReturnsExactScopeUsingDurableJournal));
