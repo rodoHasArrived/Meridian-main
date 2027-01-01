@@ -1,3 +1,4 @@
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
@@ -36,7 +37,7 @@ public sealed partial class SecurityMasterCashFlowService
         if (periods.Count == 1)
             return WithCoverage(latestProjection, periods[0].ValidFrom);
 
-        var projections = new List<(SecurityTermsValidTimeSegment Period, StructuredCashFlowProjectionDto Projection)>(periods.Count);
+        var projections = new List<(SecurityTermsValidTimeSegment Period, StructuredCashFlowProjectionDto Projection, DateOnly? ScalarDate)>(periods.Count);
         foreach (var period in periods)
         {
             // The period carrying the projection row's version keeps the projection row itself, so its
@@ -52,7 +53,9 @@ public sealed partial class SecurityMasterCashFlowService
                     periodProjection.Blocker);
             }
 
-            projections.Add((period, periodProjection));
+            // TermsUsed contains the scalar value but its effective date lives on this revision's detail.
+            var scalarDate = periodProjection.TermsUsed?.CurrentFactor is null ? null : SecurityPrincipalBalance.ReadScalarFactorDate(detail);
+            projections.Add((period, periodProjection, scalarDate));
         }
 
         if (projections.Select(static item => item.Projection.StripKind).Distinct().Skip(1).Any())
@@ -66,15 +69,41 @@ public sealed partial class SecurityMasterCashFlowService
         if (terms.Select(UsesNormalizedBasis).Distinct().Skip(1).Any())
             return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: actual and normalized per-100 amounts cannot be combined.");
 
+        var governing = projections.LastOrDefault(item => item.Period.ValidFrom <= asOf);
+        if (governing.Projection is null)
+            governing = projections[0];
+
         // A subsequent version projects its own opening balance. A missing prior
         // repayment in that version can silently re-issue principal already selected
         // from an older version, even if all the interest periods line up.
-        for (var i = 1; i < projections.Count; i++)
+        var selectedRows = new List<StructuredCashFlowScheduleEntry>();
+        DateOnly? earnedThrough = null;
+        StructuredCashFlowTerms? previous = null;
+        DateOnly? previousScalarDate = null;
+        foreach (var (period, projection, scalarDate) in projections)
         {
-            if (projections[i - 1].Projection.TermsUsed is { } previous
-                && projections[i].Projection.TermsUsed is { } next
-                && !HasCompatiblePrincipalHistory(previous, next, projections[i].Period.ValidFrom))
-                return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: principal or notional history differs at the term boundary. Reconcile prior repayments and factors first.");
+            if (previous is not null && projection.TermsUsed is { } next
+                && !HasCompatiblePrincipalHistory(previous, next, previousScalarDate, scalarDate, period.ValidFrom, earnedThrough))
+                return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: principal or notional history differs at the term boundary on {period.ValidFrom:yyyy-MM-dd}. Reconcile prior repayments and factors first.");
+
+            previous = projection.TermsUsed;
+            previousScalarDate = scalarDate;
+            foreach (var row in projection.Schedule)
+            {
+                if (!Covers(projections, period, RowKey(row)))
+                    continue;
+                // Only the governing revision's evidence can accompany the result.
+                // Losing a declared row's evidence would bypass the ledger gate.
+                if ((projection.ScheduleEvidence is null) != (governing.Projection.ScheduleEvidence is null))
+                    return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: declared and undeclared schedule evidence cannot be combined.");
+                selectedRows.Add(row);
+                // One coupon can span several revisions. Only a selected coupon extends
+                // the principal history that later versions must preserve.
+                if ((row.InterestSegments is { Count: > 0 } || projection.ScheduleEvidence is not null)
+                    && row.InterestAccrualEnd is { } end
+                    && (earnedThrough is null || end > earnedThrough))
+                    earnedThrough = end;
+            }
         }
 
         // A composed leg exposes one direction, rate kind and rate source for its entire schedule.
@@ -87,14 +116,7 @@ public sealed partial class SecurityMasterCashFlowService
                 $"{ValidTimeCompositionUnsupportedCode}: the legs differ between term periods or have ambiguous IDs, so their rows cannot be joined into one schedule.");
         }
 
-        var governing = projections.LastOrDefault(item => item.Period.ValidFrom <= asOf);
-        if (governing.Projection is null)
-            governing = projections[0];
-
-        var schedule = projections
-            .SelectMany(item => item.Projection.Schedule.Where(row => Covers(projections, item.Period, RowKey(row))))
-            .OrderBy(static row => row.PeriodDate)
-            .ToArray();
+        var schedule = selectedRows.OrderBy(static row => row.PeriodDate).ToArray();
 
         var legSchedules = governing.Projection.LegSchedules is { Count: > 0 } governingLegs
             ? governingLegs
@@ -133,6 +155,11 @@ public sealed partial class SecurityMasterCashFlowService
                     : [];
             }
         }
+        else if (schedule.Sum(row => row.PrincipalAmount) != governing.Projection.Schedule.Sum(row => row.PrincipalAmount))
+        {
+            // Amendments can change payment dates but cannot change the amount owed at the cutoff.
+            return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: composed principal differs from the remaining principal of the governing terms.");
+        }
         else if (Discontinuity(schedule, governing.Projection.Schedule, asOf) is { } reason)
         {
             return Refuse(latestProjection, $"{ValidTimeCompositionUnsupportedCode}: {reason}");
@@ -158,16 +185,26 @@ public sealed partial class SecurityMasterCashFlowService
     }
 
     private static bool HasCompatiblePrincipalHistory(StructuredCashFlowTerms previous,
-        StructuredCashFlowTerms next, DateTimeOffset boundary)
+        StructuredCashFlowTerms next, DateOnly? previousScalarDate, DateOnly? nextScalarDate,
+        DateTimeOffset boundary, DateOnly? earnedThrough)
     {
-        // Compare the history *before* the boundary. A new future instalment or a
-        // future step on an otherwise unchanged principal path is still composable.
         bool Earlier(DateOnly date) => UtcStart(date) < boundary;
+        // An earned coupon belongs to the terms at its start, including any paydown
+        // on its last day. Mixing in another version's principal inside that interval can
+        // pay twice even when the two versions agree on the closing factor.
+        bool InPriorCoupon(DateOnly date) => Earlier(date) || date <= earnedThrough;
+        if (previousScalarDate != nextScalarDate
+            && (previousScalarDate is null || nextScalarDate is null
+                || InPriorCoupon(previousScalarDate.Value) || InPriorCoupon(nextScalarDate.Value)))
+            return false;
+        // An issue-date amendment can exclude a previously paid installment even
+        // when the two versions retain identical raw schedule rows.
         IEnumerable<StructuredPrincipalScheduleEntry> Payments(StructuredCashFlowTerms terms)
-            => (terms.PrincipalSchedule ?? []).Where(p => Earlier(p.PaymentDate))
+            => (terms.PrincipalSchedule ?? []).Where(p => p.PaymentDate >= (terms.IssueDate ?? DateOnly.MinValue)
+                    && p.PaymentDate <= terms.MaturityDate && InPriorCoupon(p.PaymentDate))
                 .OrderBy(p => p.PaymentDate).ThenBy(p => p.Amount);
         IEnumerable<StructuredFactorScheduleEntry> Factors(StructuredCashFlowTerms terms)
-            => terms.FactorSchedule.Where(f => Earlier(f.AsOfDate)).OrderBy(f => f.AsOfDate);
+            => terms.FactorSchedule.Where(f => InPriorCoupon(f.AsOfDate)).OrderBy(f => f.AsOfDate);
         if (previous.PrincipalFace != next.PrincipalFace || previous.CurrentFactor != next.CurrentFactor
             || !Payments(previous).SequenceEqual(Payments(next)) || !Factors(previous).SequenceEqual(Factors(next)))
             return false;
@@ -273,7 +310,7 @@ public sealed partial class SecurityMasterCashFlowService
     /// terms, so its earliest recorded terms apply to its earliest rows.
     /// </summary>
     private static bool Covers(
-        IReadOnlyList<(SecurityTermsValidTimeSegment Period, StructuredCashFlowProjectionDto Projection)> projections,
+        IReadOnlyList<(SecurityTermsValidTimeSegment Period, StructuredCashFlowProjectionDto Projection, DateOnly? ScalarDate)> projections,
         SecurityTermsValidTimeSegment period,
         DateOnly date)
     {

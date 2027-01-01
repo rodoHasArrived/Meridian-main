@@ -64,6 +64,8 @@ public sealed record StatementImportValidationResult(
     int RecordCount,
     IReadOnlyList<string> Errors)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StatementClosingCash? ClosingCash { get; init; }
     public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public StatementChoiceDto? SelectedStatement { get; init; }
 }
@@ -685,7 +687,9 @@ public sealed partial class StatementImportService(
             return new StatementImportValidationResult(false, 0, [Describe(resolutionIssue!)]);
         }
 
-        var parse = await connector.ParseAsync(document, ct).ConfigureAwait(false);
+        var cash = new ClosingCashCapture();
+        var parse = await connector.ParseAsync(document with { ClosingCash = cash }, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (parse.TotalRetainedRows > _ingressLimits.MaxRecords)
         {
             return new StatementImportValidationResult(
@@ -713,7 +717,11 @@ public sealed partial class StatementImportService(
             return new StatementImportValidationResult(false, parse.Records.Count, [Describe(refusal)]);
         }
 
-        return new StatementImportValidationResult(true, parse.Records.Count, errors) { SelectedStatement = parse.SelectedStatement };
+        return new StatementImportValidationResult(true, parse.Records.Count, errors)
+        {
+            SelectedStatement = parse.SelectedStatement,
+            ClosingCash = cash.Finish(parse)
+        };
     }
 
     /// <summary>Fetches a remote statement document through a fetch-capable connector.</summary>

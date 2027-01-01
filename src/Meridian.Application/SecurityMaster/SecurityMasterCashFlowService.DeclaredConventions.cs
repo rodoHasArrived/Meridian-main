@@ -1,4 +1,4 @@
-using SecurityPrincipalBalance = Meridian.Application.SecurityMaster.CashFlow.SecurityPrincipalBalance;
+using Meridian.Application.SecurityMaster.CashFlow;
 using Meridian.Contracts.Calendars;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
@@ -43,6 +43,18 @@ public sealed partial class SecurityMasterCashFlowService
     // not record because the day count reads the spec's calendar directly.
     private const string DayCountCalendarPurpose = "DayCount";
 
+    private enum DeclaredPrincipalModel { Legacy, FromIssueV11, Reconciled }
+
+    private static bool UsesReconciledPrincipal(SecurityDetailDto security, StructuredCashFlowTerms terms)
+        // A dated zero is payoff evidence even when it is the only publication. A
+        // standalone nonzero current balance still uses the existing as-of model.
+        => (terms.HasFactorSchedule || terms.HasPrincipalSchedule
+                || (terms.CurrentFactor == 0m && SecurityPrincipalBalance.ReadScalarFactorDate(security).HasValue))
+            && !terms.HasLegs
+            && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).CarriesBondCouponStructure
+            && SecurityVersionedTerms.ReadDeclaredScheduleConventions(security.AssetClass, security.AssetSpecificTerms).Status
+                == SecurityDeclaredConventionsStatus.Declared;
+
     private static StructuredCashFlowProjectionDto BuildDeclaredProjection(
         SecurityDetailDto security,
         StructuredCashFlowSourceKind sourceKind,
@@ -54,9 +66,8 @@ public sealed partial class SecurityMasterCashFlowService
         StructuredCashFlowTerms terms,
         DeclaredScheduleResolution declared,
         decimal principalBasis,
-        decimal openingOutstanding,
         bool hasContractualPrincipal,
-        bool assertedBulletSchedule, bool unifiedEconomics = false, bool rejectNegativeInterest = false)
+        bool assertedBulletSchedule, bool unifiedEconomics, bool rejectNegativeInterest, DeclaredPrincipalModel principalModel)
     {
         StructuredCashFlowProjectionDto Empty(string? reason = null) => new(
             security.SecurityId, sourceKind, scenario, asOf, [], staleness, sourceLastUpdatedUtc, terms.FactorSchedule, terms, BlockedReason: reason);
@@ -67,6 +78,25 @@ public sealed partial class SecurityMasterCashFlowService
             && principalRows.Any(row => row.PaymentDate >= spec.EffectiveDate && row.PaymentDate <= spec.TerminationDate))
         {
             return Empty(DeclaredContractualPrincipalReason + "dated amounts require a retained principal basis; normalized 100 is not contractual face.");
+        }
+
+        // A dated factor includes payments on that date. The cash schedule still owes them.
+        var fromIssue = principalModel != DeclaredPrincipalModel.Legacy;
+        var principalFrom = fromIssue ? spec.EffectiveDate : asOfDate;
+        var opening = SecurityPrincipalBalance.Calculate(security, terms, principalFrom, includeDatedScalar: fromIssue);
+        var openingOutstanding = opening.Schedule;
+        if (fromIssue)
+        {
+            if (BondPrincipalEvidence.MissingInput(security, terms, principalFrom) is { } missing)
+                return Empty(DeclaredContractualPrincipalReason + missing);
+            if (terms.PrincipalSchedule?.Any(row => row.PaymentDate == principalFrom && row.Amount > 0m) == true
+                && DeclaredFactors(security, terms, fromIssue).Any(point => point.Date == principalFrom))
+                return Empty(DeclaredContractualPrincipalReason + "an opening factor and payment on the issue date require a separate pre-payment balance.");
+            if (!hasContractualPrincipal && (sourceKind == StructuredCashFlowSourceKind.CalculatedSinker && !assertedBulletSchedule
+                || principalModel == DeclaredPrincipalModel.FromIssueV11
+                    && DeclaredFactors(security, terms, fromIssue).Any(point => point.Date > principalFrom && point.Date <= spec.TerminationDate
+                    && RoundCash(principalBasis * point.Factor) != openingOutstanding)))
+                return Empty(DeclaredContractualPrincipalReason + "dated factors require matching contractual principal payments.");
         }
 
         // 2. The coupon reads through the shared normalizer: the declared couponRateUnit, then the
@@ -112,6 +142,15 @@ public sealed partial class SecurityMasterCashFlowService
             return Empty(DeclaredKernelReason + schedule.Failure.Message);
         }
 
+        // Redemption follows the generated cash date. Reconcile the whole path before filtering any rows.
+        DeclaredPrincipalHistory? history = null;
+        if (principalModel == DeclaredPrincipalModel.Reconciled)
+        {
+            if (ReconcileDeclaredPrincipal(security, terms, schedule, opening, asOfDate, out history) is { } reason)
+                return Empty(DeclaredContractualPrincipalReason + reason);
+            openingOutstanding = history!.Opening;
+        }
+
         // 6. Periods paying before the projection's as-of date (today for GetProjectionAsync) are
         // dropped, on their payment dates.
         var periods = schedule.Periods
@@ -130,12 +169,16 @@ public sealed partial class SecurityMasterCashFlowService
 
         if (hasContractualPrincipal)
         {
-            if (!TryBuildDeclaredPrincipalEntries(security, terms, schedule, periods, asOfDate,
+            if (!TryBuildDeclaredPrincipalEntries(security, terms, schedule, periods, principalFrom,
                 principalBasis, openingOutstanding, annualRate, dayCount, levelBasis,
-                out var principalEntries, out var principalBusiness252Windows, out var principalRefusal, unifiedEconomics))
+                out var principalEntries, out var principalBusiness252Windows, out var principalRefusal, unifiedEconomics, fromIssue, history))
             {
                 return Empty(DeclaredContractualPrincipalReason + principalRefusal);
             }
+            // Interest already uses only the selected periods. Earlier principal movements
+            // establish their balances, then drop out of the remaining cash schedule.
+            if (principalFrom < asOfDate)
+                principalEntries = principalEntries.Where(row => DateOnly.FromDateTime(row.PeriodDate.UtcDateTime) >= asOfDate).ToArray();
             if (principalEntries.Count == 0)
             {
                 return Empty();
@@ -203,7 +246,7 @@ public sealed partial class SecurityMasterCashFlowService
                 principal = isLast ? outstanding : decimal.Min(outstanding, sinkerPrincipal);
             }
 
-            outstanding = RoundCash(outstanding - principal);
+            outstanding = history is null ? RoundCash(outstanding - principal) : outstanding - principal;
             entries.Add(new StructuredCashFlowScheduleEntry(
                 ToUtcDateTimeOffset(period.PaymentDate),
                 RoundCash(principal),
@@ -231,71 +274,46 @@ public sealed partial class SecurityMasterCashFlowService
         };
     }
 
+    private static IReadOnlyList<(DateOnly Date, decimal Factor)> DeclaredFactors(
+        SecurityDetailDto security, StructuredCashFlowTerms terms, bool declaredFactorHistory)
+    {
+        // V11 checks the dated scalar even if an earlier scheduled factor exists.
+        // Historical receipts keep their original precedence.
+        var factorDate = SecurityPrincipalBalance.ReadScalarFactorDate(security);
+        var datedFactors = terms.FactorSchedule.Select(factor => (Date: factor.AsOfDate, factor.Factor)).ToList();
+        if (terms.CurrentFactor is >= 0m && factorDate is { } scalarDate
+            && (declaredFactorHistory || !datedFactors.Any(factor => factor.Date <= scalarDate)))
+        {
+            datedFactors.Add((scalarDate, terms.CurrentFactor.Value));
+        }
+        return datedFactors;
+    }
+
     private static bool TryBuildDeclaredPrincipalEntries(
         SecurityDetailDto security, StructuredCashFlowTerms terms, ScheduleGenerationResult schedule,
         IReadOnlyList<SchedulePeriod> periods, DateOnly asOf, decimal basis, decimal opening,
         decimal annualRate, DayCountConvention dayCount, bool levelBasis,
         out IReadOnlyList<StructuredCashFlowScheduleEntry> entries,
         out IReadOnlyList<(DateOnly Start, DateOnly End)> business252Windows,
-        out string? refusal, bool unifiedEconomics = false)
+        out string? refusal, bool unifiedEconomics, bool declaredFactorHistory, DeclaredPrincipalHistory? history)
     {
         entries = [];
         refusal = null;
         var windows = new List<(DateOnly Start, DateOnly End)>();
         business252Windows = windows;
-        var firstStart = periods.Count == 0 ? asOf : periods[0].AccrualStart;
-        var balanceStart = firstStart < asOf ? firstStart : asOf;
-        var principal = terms.PrincipalSchedule!
-            .Where(entry => entry.PaymentDate >= schedule.Spec.EffectiveDate
-                && entry.PaymentDate <= schedule.Spec.TerminationDate && entry.PaymentDate >= balanceStart)
-            .GroupBy(entry => entry.PaymentDate)
-            .Select(group => new StructuredPrincipalScheduleEntry(group.Key, RoundCash(group.Sum(entry => entry.Amount))))
-            .OrderBy(entry => entry.PaymentDate)
-            .ToArray();
-        var completed = principal.Where(entry => entry.PaymentDate < asOf).Sum(entry => entry.Amount);
-        var accrualOpening = Math.Min(Math.Max(basis, opening), opening + completed);
-        var applied = new List<StructuredPrincipalScheduleEntry>(principal.Length);
-        var balance = accrualOpening;
-        foreach (var payment in principal)
+        var reconciled = history is not null;
+        if (history is null && LegacyDeclaredPrincipal(security, terms, schedule, periods, asOf, basis, opening,
+                declaredFactorHistory, out history) is { } legacyRefusal)
         {
-            var amount = Math.Min(balance, payment.Amount);
-            applied.Add(new(payment.PaymentDate, amount));
-            balance = RoundCash(balance - amount);
-        }
-        if (RoundCash(accrualOpening - applied.Where(payment => payment.PaymentDate < asOf).Sum(payment => payment.Amount)) != opening)
-        {
-            refusal = "Current factor and completed principal payments do not establish a consistent accrual balance.";
+            refusal = legacyRefusal;
             return false;
         }
 
-        // Match the shared opening-balance reader's asset-only scalar-date precedence. A retained
-        // factor is evidence of a balance, not an invented principal payment: every change within
-        // this cash contract's span must be explained by its dated principal amounts.
-        var factorDate = SecurityTermReader.ReadDate(
-            StructuredCashFlowTermsResolver.EnumerateTermSources(security).SkipLast(1).ToArray(), ["factorDate", "currentFactorDate"]);
-        var datedFactors = terms.FactorSchedule.Select(factor => (Date: factor.AsOfDate, factor.Factor)).ToList();
-        if (terms.CurrentFactor is >= 0m && factorDate is { } scalarDate
-            && !datedFactors.Any(factor => factor.Date <= scalarDate))
-        {
-            datedFactors.Add((scalarDate, terms.CurrentFactor.Value));
-        }
-        if (datedFactors.Any(factor => factor.Date <= balanceStart)
-            && SecurityPrincipalBalance.OpeningOutstanding(security, terms, balanceStart) != accrualOpening)
-        {
-            refusal = "Retained factor history contradicts the reconstructed opening accrual balance.";
-            return false;
-        }
-        foreach (var factor in datedFactors.Where(factor => factor.Date >= balanceStart && factor.Date <= schedule.Spec.TerminationDate))
-        {
-            var expected = RoundCash(accrualOpening - applied.Where(payment => payment.PaymentDate <= factor.Date).Sum(payment => payment.Amount));
-            if (expected != RoundCash(basis * factor.Factor))
-            {
-                refusal = "Retained factor changes require matching dated principal movements.";
-                return false;
-            }
-        }
+        var accrualOpening = history!.Opening;
+        var applied = history.Payments;
+        decimal AccrualBalance(decimal amount) => reconciled ? amount : RoundCash(amount);
 
-        var byDate = new SortedDictionary<DateOnly, (decimal Principal, decimal Interest)>();
+        var byDate = new SortedDictionary<(DateOnly Date, int Order), (decimal Principal, decimal Interest, SchedulePeriod? Coupon)>();
         foreach (var payment in applied.Where(payment => payment.PaymentDate >= asOf && payment.Amount > 0m))
         {
             Add(payment.PaymentDate, payment.Amount, 0m);
@@ -303,7 +321,7 @@ public sealed partial class SecurityMasterCashFlowService
         foreach (var period in periods)
         {
             var cursor = period.AccrualStart;
-            var accrualBalance = RoundCash(accrualOpening - applied.Where(payment => payment.PaymentDate <= cursor).Sum(payment => payment.Amount));
+            var accrualBalance = AccrualBalance(accrualOpening - applied.Where(payment => payment.PaymentDate <= cursor).Sum(payment => payment.Amount));
             var interest = 0m;
             foreach (var payment in applied.Where(payment => payment.PaymentDate > period.AccrualStart && payment.PaymentDate < period.AccrualEnd))
             {
@@ -312,7 +330,7 @@ public sealed partial class SecurityMasterCashFlowService
                     return false;
                 }
                 interest += part;
-                accrualBalance = RoundCash(accrualBalance - payment.Amount);
+                accrualBalance = AccrualBalance(accrualBalance - payment.Amount);
                 cursor = payment.PaymentDate;
             }
             if (!Accrue(period, cursor, period.AccrualEnd, accrualBalance, out var remainder, out refusal))
@@ -320,7 +338,7 @@ public sealed partial class SecurityMasterCashFlowService
                 return false;
             }
             interest += remainder;
-            Add(period.PaymentDate, 0m, RoundCash(interest));
+            Add(period.PaymentDate, 0m, RoundCash(interest), reconciled ? period : null);
         }
 
         // Principal rows already declare actual cash dates; coupon adjustments never move them.
@@ -328,14 +346,24 @@ public sealed partial class SecurityMasterCashFlowService
         var finalPayment = schedule.Periods[^1].PaymentDate;
         if (finalPayment >= asOf)
         {
-            Add(finalPayment, RoundCash(opening - applied.Where(payment => payment.PaymentDate >= asOf).Sum(payment => payment.Amount)), 0m);
+            Add(finalPayment, history.Redemption, 0m);
         }
-        balance = opening;
+        var balance = reconciled ? accrualOpening : opening;
         var output = new List<StructuredCashFlowScheduleEntry>(byDate.Count);
-        foreach (var (date, cash) in byDate)
+        foreach (var ((date, _), cash) in byDate)
         {
-            balance = RoundCash(balance - cash.Principal);
-            output.Add(new(ToUtcDateTimeOffset(date), cash.Principal, cash.Interest, RoundCash(balance / basis)));
+            // Consecutive rounded balances telescope to the original face. Rounding each
+            // installment independently can invent a residual or an apparent overpayment.
+            var before = balance;
+            balance = AccrualBalance(before - cash.Principal);
+            var payment = reconciled ? RoundCash(before) - RoundCash(balance) : cash.Principal;
+            output.Add(new(ToUtcDateTimeOffset(date), payment, cash.Interest, RoundCash(balance / basis))
+            {
+                UnadjustedStart = cash.Coupon?.UnadjustedStart,
+                UnadjustedEnd = cash.Coupon?.UnadjustedEnd,
+                AccrualStart = cash.Coupon?.AccrualStart,
+                AccrualEnd = cash.Coupon?.AccrualEnd
+            });
         }
         entries = output;
         return true;
@@ -397,10 +425,18 @@ public sealed partial class SecurityMasterCashFlowService
             return true;
         }
 
-        void Add(DateOnly date, decimal principalAmount, decimal interest)
+        void Add(DateOnly date, decimal principalAmount, decimal interest, SchedulePeriod? coupon = null)
         {
-            byDate.TryGetValue(date, out var existing);
-            byDate[date] = (existing.Principal + principalAmount, existing.Interest + interest);
+            var last = (date, int.MaxValue);
+            byDate.TryGetValue(last, out var existing);
+            // Two distinct accrual intervals can pay on one adjusted date. Each needs
+            // its own terms at accrual start. Principal is paid once on the last row.
+            if (coupon is not null && existing.Coupon is { } prior)
+            {
+                byDate.Add((date, prior.UnadjustedStart.DayNumber), (0m, existing.Interest, prior));
+                existing.Interest = 0m;
+            }
+            byDate[last] = (existing.Principal + principalAmount, existing.Interest + interest, coupon ?? existing.Coupon);
         }
     }
 

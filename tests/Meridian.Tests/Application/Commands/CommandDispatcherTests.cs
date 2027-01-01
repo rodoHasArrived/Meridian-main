@@ -14,6 +14,17 @@ namespace Meridian.Tests.Application.Commands;
 public class CommandDispatcherTests
 {
     [Fact]
+    public async Task ClosingCashComparisonCannotFallThroughToAnotherOperation()
+    {
+        var writer = new RecordingCommand(canHandle: true, exitCode: 0);
+        var dispatcher = new CommandDispatcher(writer);
+        var (handled, result) = await dispatcher.TryDispatchAsync(["--statement-compare-cash", "--statement-orchestrate"]);
+        handled.Should().BeTrue();
+        result.Success.Should().BeFalse();
+        writer.ExecutionCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task TryDispatchAsync_WithMatchingCommand_ReturnsHandled()
     {
         var command = new TestCommand("--test", exitCode: 0);
