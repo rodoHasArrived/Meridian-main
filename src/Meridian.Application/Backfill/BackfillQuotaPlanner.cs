@@ -69,7 +69,7 @@ internal static class BackfillQuotaPlanner
 
     public static BackfillQuotaEstimate Estimate(
         BackfillRequest request, IHistoricalDataProvider provider, BackfillConfig? config,
-        BackfillStatusStore statusStore, DateTimeOffset now, string checkpointFeed)
+        BackfillStatusStore statusStore, DateTimeOffset now, IHistoricalDataProvider route)
     {
         var policy = GetPolicy(config, provider.Name);
         var limit = ReadLimit(provider);
@@ -79,10 +79,10 @@ internal static class BackfillQuotaPlanner
                 policy.ReserveHeadroomPercent, policy.MaxConcurrentRequests, null, false,
                 "The historical adapter has no usable provider quota for this selection.");
             return WithModeledCost(unmetered, config, provider.Name, now,
-                () => CountRequests(ResolveDates(request, now), provider, statusStore, checkpointFeed), observedDailyUnits: null, observedUnit: null);
+                () => CountRequests(ResolveDates(request, now), provider, statusStore, route), observedDailyUnits: null, observedUnit: null);
         }
 
-        var calls = CountRequests(ResolveDates(request, now), provider, statusStore, checkpointFeed);
+        var calls = CountRequests(ResolveDates(request, now), provider, statusStore, route);
         var (maximum, window, sample) = limit.Value;
         var budget = ApplyHeadroom(maximum, policy.ReserveHeadroomPercent);
         var dailyLimit = sample.DailyMaximum is > 0 and < int.MaxValue ? sample.DailyMaximum : null;
@@ -157,14 +157,14 @@ internal static class BackfillQuotaPlanner
     }
 
     private static long CountRequests(
-        BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore statusStore, string checkpointFeed)
+        BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore statusStore, IHistoricalDataProvider route)
     {
         var from = request.From!.Value;
         var to = request.To!.Value;
         var coverage = request.ResumeFromCheckpoint
-            ? statusStore.TryReadSymbolCoverage(request.Granularity, provider.Name, checkpointFeed)
+            ? new BackfillResumeCoverage(request, route, statusStore)
             : null;
-        if (coverage is not { Count: > 0 })
+        if (coverage?.Current is not { Count: > 0 })
         {
             return BackfillPartitionPlanner.Build(provider, request.Granularity, from, to.AddDays(1), request.Symbols.Count)
                 .Sum(partition => partition.EstimatedApiCalls);
@@ -173,8 +173,7 @@ internal static class BackfillQuotaPlanner
         long calls = 0;
         foreach (var symbol in request.Symbols)
         {
-            var pending = PendingRepricing(request, provider, statusStore, symbol);
-            var missing = BackfillCoverageMath.Missing(from, to, pending is null ? coverage.GetValueOrDefault(symbol) ?? [] : []);
+            var missing = coverage.ForSymbol(symbol).Ranges;
             foreach (var (missingFrom, missingTo) in missing)
             {
                 calls += BackfillPartitionPlanner.Build(provider, request.Granularity, missingFrom!.Value,
@@ -183,17 +182,6 @@ internal static class BackfillQuotaPlanner
         }
         return calls;
     }
-
-    // Execution, budgeting and interruption recovery must use the same
-    // retry span. Only a full read can settle an outstanding repricing.
-    internal static DailyRefreshScope? PendingRepricing(
-        BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore? store, string symbol,
-        CancellationToken ct = default) =>
-        request.Granularity == DataGranularity.Daily && store is not null &&
-        HistoricalAcquisitionEvidence.DailyCheckpointFeed(provider) != provider.CoverageFeed
-            ? store.SeriesDownloads.PendingRefresh(symbol, request.To, part =>
-                HistoricalAcquisitionEvidence.ServesDailySeries(provider, part.Source, part.Feed, part.PriceBasis), ct)
-            : null;
 
     private static double EstimateWait(long calls, int budget, int? usable, TimeSpan window, DateTimeOffset? reset, DateTimeOffset now)
     {

@@ -351,18 +351,37 @@ finishing cannot close it. Acquire the session again after the applicable bounda
 
 | Source | Earliest request eligible for a closed daily window |
 | --- | --- |
-| Alpaca equities | The following midnight in New York, including daylight saving changes |
+| Alpaca SIP with no explicit end | 12:15 a.m. the following day in New York |
+| Other Alpaca equity requests, including SIP with an explicit end | The following midnight in New York, including daylight saving changes |
 | Polygon / Massive through December 6, 2026 | The following midnight in New York |
 | Polygon / Massive from December 7, 2026 | 8 p.m. Eastern on the trading date, at the end of its 23-hour window |
+
+An open-ended SIP history request lets Alpaca apply its own cutoff. The response can end
+15 minutes before the request. Meridian allows for that delay even if the account might qualify
+for more recent data. A successful bounded request keeps its explicit end. Accounting closes
+always use bounded windows.
 
 Allow another 15 minutes for a Polygon response marked `DELAYED`. The first request time governs
 the acquisition, even when a later page arrives after the boundary. These checks establish that
 the observed window has elapsed. The provider may still publish corrections.
 
-**Plan for an extra download on upgrade.** Resume uses a separate `closed-daily-v1:` coverage
-key for these providers and routes containing them. An older checkpoint cannot prove when a
-daily observation was requested. The first resume may fetch dates again and use additional quota.
-Keep earlier receipts and sealed working sets for reproducibility.
+**Plan for an extra download on upgrade.** Resume uses `closed-daily-v2:` for Alpaca SIP
+and `closed-daily-v1:` for other affected providers. A composite or policy route binds its
+key to each provider's version. A policy explicitly pinned to other providers retains its
+earlier key. Changing a provider's permissions today cannot establish which feed was used
+on a past run. Earlier SIP checkpoints cannot prove which cutoff applied.
+The first resume on a route containing SIP may fetch dates again, including bounded requests,
+and use additional quota. Earlier receipts and sealed working sets remain available.
+
+If a gap overlaps an older checkpoint and the route can return adjusted prices, Meridian
+refreshes the entire requested window together. This includes policy routes where both raw
+and adjusted feeds are eligible. A pending adjustment on an excluded source does not force a
+retry. For a raw-only route, resume fetches just the gaps. The quota estimate and
+interruption recovery use the same windows.
+
+If another eligible provider supplies adjusted daily prices without a session boundary,
+Meridian checks that replay selects those values before advancing the route's coverage.
+This does not certify a closed Alpaca or Polygon session.
 
 When an adjusted update overlaps prior prices and ends on an open session, repeat the entire
 affected range on one feed after the day closes. A request for just the missing day can leave

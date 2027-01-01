@@ -160,7 +160,8 @@ public sealed class HistoricalBackfillService : IDisposable
     /// </summary>
     internal IHistoricalDataProvider ResolveRunProvider(BackfillRequest request)
     {
-        var provider = _providers[request.Provider.ToLowerInvariant()];
+        if (!_providers.TryGetValue(request.Provider.ToLowerInvariant(), out var provider))
+            throw new InvalidOperationException($"Unknown backfill provider '{request.Provider}'.");
         if (request.SourcePolicy is not { } policy)
             return provider;
 
@@ -174,11 +175,6 @@ public sealed class HistoricalBackfillService : IDisposable
                 : null
         };
     }
-
-    // Budget planning keeps the adapter's quota, but must count the same
-    // missing sessions as policy routing and interruption recovery.
-    internal string ResolveCheckpointFeed(BackfillRequest request) =>
-        IntradayBackfillCoverage.CheckpointFeed(request.Granularity, ResolveRunProvider(request));
 
     internal BackfillProvenanceCapture DescribeRoute(BackfillRequest request) => DescribeRoute(request, ResolveRunProvider(request));
 
@@ -254,12 +250,10 @@ public sealed class HistoricalBackfillService : IDisposable
         // its range started, so it is never used to skip or advance.
         var coverageFeed = provider.CoverageFeed;
         var isIntraday = request.Granularity.IsIntraday();
-        var checkpointFeed = IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider);
-        var retainedCoverage = _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, checkpointFeed);
-        var checksDailyWindows = request.Granularity == DataGranularity.Daily && checkpointFeed != coverageFeed;
-        var unverifiedCoverage = checksDailyWindows
-            ? _checkpointStore?.TryReadSymbolCoverage(request.Granularity, provider.Name, coverageFeed)
-            : null;
+        var resumeCoverage = new BackfillResumeCoverage(request, provider, _checkpointStore);
+        var checkpointFeed = resumeCoverage.Feed;
+        var retainedCoverage = resumeCoverage.Current;
+        var checksDailyWindows = resumeCoverage.ChecksDailyWindows;
         if (request.ResumeFromCheckpoint && _checkpointStore is not null)
         {
             if (retainedCoverage is { Count: > 0 })
@@ -358,16 +352,13 @@ public sealed class HistoricalBackfillService : IDisposable
                     ? await resolve(symbol, start, end, ct).ConfigureAwait(false)
                     : null;
 
-                // Fetch only the parts of the requested range that verified coverage does not
-                // contain: dates before it, gaps inside it, and dates after it.
+                // A price refresh can require a coherent series even when some dates are covered.
                 var coveredRanges = retainedCoverage?.GetValueOrDefault(symbol) ?? [];
                 var priorCoverage = coveredRanges;
-                var pending = BackfillQuotaPlanner.PendingRepricing(request, provider, _checkpointStore, symbol, ct);
-                IReadOnlyList<(DateOnly? From, DateOnly? To)> fetchRanges = [(request.From, request.To)];
+                var (fetchRanges, pending, legacy, recheckingLegacy) = resumeCoverage.ForSymbol(symbol, ct);
                 DateOnly? newestCoveredDate = null;
                 if (request.ResumeFromCheckpoint && coveredRanges.Count > 0 && pending is null)
                 {
-                    fetchRanges = BackfillCoverageMath.Missing(request.From, request.To, coveredRanges);
                     var coveredInRequest = coveredRanges
                         .Where(range => (!request.To.HasValue || range.From <= request.To.Value) &&
                                         (!request.From.HasValue || range.To >= request.From.Value))
@@ -396,7 +387,7 @@ public sealed class HistoricalBackfillService : IDisposable
                     }
 
                     _log.Information(
-                        "Resuming {Symbol} via {Provider}: {RangeCount} uncovered range(s), first from {ResumeFrom} (covered through {CoveredThrough})",
+                        "Resuming {Symbol} via {Provider}: {RangeCount} acquisition range(s), first from {ResumeFrom} (covered through {CoveredThrough})",
                         SanitizeLogText(symbol), SanitizeLogText(provider.DisplayName), fetchRanges.Count,
                         FormatLogDate(fetchRanges[0].From), FormatLogDate(newestCoveredDate));
                 }
@@ -430,11 +421,6 @@ public sealed class HistoricalBackfillService : IDisposable
                 var pendingCoverage = new List<BackfillCoverageUpdate>();
                 var fullDailyRequest = checksDailyWindows && fetchRanges.Count == 1 &&
                     fetchRanges[0].From == request.From && fetchRanges[0].To == request.To;
-                var legacy = unverifiedCoverage?.GetValueOrDefault(symbol) ?? [];
-                // A successful migration leaves the old receipt intact. A
-                // later gap fill only needs to recheck dates it fetched.
-                var recheckingLegacy = legacy.Any(range => fetchRanges.Any(fetch =>
-                    (fetch.To is null || range.From <= fetch.To) && (fetch.From is null || range.To >= fetch.From)));
                 DateOnly? lastClosed = null;
                 long closedBars = 0;
                 var incompleteRefresh = false;
@@ -905,8 +891,12 @@ public sealed class HistoricalBackfillService : IDisposable
                     }
 
                     var incomplete = isStale || incompleteRefresh;
+                    // A later checkpoint on another supplier cannot establish which sessions
+                    // a date-based source must replace. Verify those prices against replay.
+                    var trailingWindow = recheckingLegacy && legacy.Any(range => range.To > to)
+                        && fetchedDaily.Any(static item => item.Payload is HistoricalBar { AggregateWindow.Session: "daily" });
                     if (adjusted && (pending is not null && (!fullDailyRequest || from > pending.From || pending.HasWeekdayAfter(to)) ||
-                        recheckingLegacy && legacy.Any(range => range.To > to)))
+                        trailingWindow))
                         incomplete = true;
                     bool Covers(DateOnly through, IEnumerable<MarketEvent> closed) =>
                         HistoricalAcquisitionEvidence.CoversDailySessions(from, through,

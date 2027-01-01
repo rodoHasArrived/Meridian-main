@@ -408,8 +408,20 @@ public sealed partial class SeriesDownloads(string dataRoot, DateTimeOffset? rec
         foreach (var group in groups)
         {
             var parts = await ReadPartsAsync(group.Key.Symbol, ct).ConfigureAwait(false);
+            if (Unresolved(group.Key, parts) is not null)
+                return false;
+            // A composite can deliver a date-based candle instead. That source
+            // cannot attest a stock window, but its prices must still agree with
+            // replay before the route advances. Never substitute this for the
+            // Alpaca or Polygon closed-window proof.
+            if (group.Key.Source is not (MarketDataSources.Alpaca or MarketDataSources.Polygon))
+            {
+                if (!await MatchesRetainedPricesAsync(group, ct).ConfigureAwait(false))
+                    return false;
+                continue;
+            }
             var selected = Choose((group.Key, from), parts);
-            if (selected is not { ClosedDailyWindows: true } || Unresolved(group.Key, parts) is not null)
+            if (selected is not { ClosedDailyWindows: true })
                 return false;
             foreach (var item in group)
             {

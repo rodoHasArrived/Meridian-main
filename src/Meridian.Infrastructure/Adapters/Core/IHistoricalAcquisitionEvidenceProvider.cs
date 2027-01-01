@@ -50,8 +50,29 @@ public static class HistoricalAcquisitionEvidence
     /// Keep the old entries intact and use separate resume evidence on affected routes.
     /// </summary>
     public static string DailyCheckpointFeed(IHistoricalDataProvider provider)
+        => DailyCheckpointFeed(provider, checkSipCutoff: true);
+
+    /// <summary>
+    /// Older coverage can identify an adjusted series that needs a coherent refresh.
+    /// It cannot certify that a window closed, including on routes that used SIP.
+    /// </summary>
+    public static IEnumerable<string> SupersededDailyCheckpointFeeds(IHistoricalDataProvider provider)
+    {
+        var current = DailyCheckpointFeed(provider);
+        if (current == provider.CoverageFeed)
+            yield break;
+
+        yield return provider.CoverageFeed;
+        var first = DailyCheckpointFeed(provider, checkSipCutoff: false);
+        if (first != current)
+            yield return first;
+    }
+
+    private static string DailyCheckpointFeed(IHistoricalDataProvider provider, bool checkSipCutoff)
     {
         const string version = "closed-daily-v1:";
+        if (checkSipCutoff && provider is Alpaca.AlpacaHistoricalDataProvider { HistoricalFeed: "sip" })
+            return "closed-daily-v2:" + provider.CoverageFeed;
         if (provider is Alpaca.AlpacaHistoricalDataProvider or Polygon.PolygonHistoricalDataProvider)
             return version + provider.CoverageFeed;
 
@@ -69,7 +90,11 @@ public static class HistoricalAcquisitionEvidence
         var affected = false;
         foreach (var member in members)
         {
-            var feed = DailyCheckpointFeed(member);
+            // The original digest included every member. Keep even excluded members
+            // in that digest. Only a pin in the persisted policy can rule out a past
+            // SIP read. Today's entitlements cannot tell us who served an older run.
+            var feed = DailyCheckpointFeed(member, checkSipCutoff &&
+                (provider is not SourcePolicyHistoricalDataProvider route || AllowsSource(route, member)));
             affected |= feed != member.CoverageFeed;
             identity.Append(FormattableString.Invariant($"{member.Name.Length}:{member.Name}{feed.Length}:{feed}"));
         }
@@ -77,23 +102,47 @@ public static class HistoricalAcquisitionEvidence
             : provider.CoverageFeed;
     }
 
+    private static bool AllowsSource(SourcePolicyHistoricalDataProvider route, IHistoricalDataProvider member) =>
+        route.Policy.PinnedSources is not { Count: > 0 } pins ||
+        pins.Any(pin => pin.Trim().Equals(member.Name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Every adjusted series needs coherent prices. Only some sources attest window closure.</summary>
+    public readonly record struct DailyPriceSeries(string Source, string? Feed, HistoricalPriceBasis Basis, bool TracksWindows)
+    {
+        public bool CanClose(string source, string? feed, HistoricalPriceBasis basis) =>
+            TracksWindows && Source.Equals(source, StringComparison.OrdinalIgnoreCase) && Feed == feed && Basis == basis;
+    }
+
+    /// <summary>
+    /// Identify series that this route can refresh. For a concrete request, use the same
+    /// eligibility decision as acquisition. Health can change rank but never eligibility.
+    /// </summary>
+    public static IEnumerable<DailyPriceSeries> DailySeries(
+        IHistoricalDataProvider provider, string? symbol = null, DateOnly? from = null, DateOnly? to = null)
+    {
+        switch (provider)
+        {
+            case Alpaca.AlpacaHistoricalDataProvider alpaca:
+                return [new(alpaca.Name, alpaca.HistoricalFeed, alpaca.RequestedPriceBasis, true)];
+            case Polygon.PolygonHistoricalDataProvider polygon:
+                return [new(polygon.Name, null, polygon.DeclaredDailyPriceBasis, true)];
+            case CompositeHistoricalDataProvider composite:
+                return composite.Providers.SelectMany(member => DailySeries(member, symbol, from, to));
+            case SourcePolicyHistoricalDataProvider policy:
+                var eligible = symbol is null ? null : HistoricalSourceResolver.Resolve(
+                    policy.Policy.ToRequirement(symbol, from, to), policy.Candidates).EligibleInOrder;
+                return policy.Sources.Where(member =>
+                        eligible?.Contains(member.Name, StringComparer.OrdinalIgnoreCase) ?? AllowsSource(policy, member))
+                    .SelectMany(member => DailySeries(member, symbol, from, to));
+            default:
+                return [new(provider.Name, null, provider.DeclaredDailyPriceBasis, false)];
+        }
+    }
+
     /// <summary>A policy can change delivery routes without changing the adjusted series.</summary>
     public static bool ServesDailySeries(
         IHistoricalDataProvider provider, string source, string? feed, HistoricalPriceBasis basis) =>
-        provider switch
-        {
-            Alpaca.AlpacaHistoricalDataProvider alpaca =>
-                source.Equals(alpaca.Name, StringComparison.OrdinalIgnoreCase) &&
-                feed == alpaca.HistoricalFeed && basis == alpaca.RequestedPriceBasis,
-            Polygon.PolygonHistoricalDataProvider polygon =>
-                source.Equals(polygon.Name, StringComparison.OrdinalIgnoreCase) &&
-                feed is null && basis == polygon.DeclaredDailyPriceBasis,
-            CompositeHistoricalDataProvider composite =>
-                composite.Providers.Any(candidate => ServesDailySeries(candidate, source, feed, basis)),
-            SourcePolicyHistoricalDataProvider policy =>
-                policy.Sources.Any(candidate => ServesDailySeries(candidate, source, feed, basis)),
-            _ => false
-        };
+        DailySeries(provider).Any(series => series.CanClose(source, feed, basis));
 
     internal static HistoricalAcquisitionAttestation WithOpenDays(
         HistoricalAcquisitionAttestation evidence, IEnumerable<DateOnly> sessions)

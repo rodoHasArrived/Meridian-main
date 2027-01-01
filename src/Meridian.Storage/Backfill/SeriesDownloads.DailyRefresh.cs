@@ -77,6 +77,28 @@ public sealed partial class SeriesDownloads
         return pending;
     }
 
+    // A non-windowed source can return a previously stored value without
+    // replacing the whole series. Compare the complete row identity, including
+    // volume, against the reader's selection across the retained price history.
+    private async Task<bool> MatchesRetainedPricesAsync(
+        IGrouping<HistoricalSeriesKey, MarketEvent> incoming, CancellationToken ct)
+    {
+        var archive = new JsonlMarketDataStore(Path.GetFullPath(dataRoot));
+        var history = new List<MarketEvent>();
+        await foreach (var stored in archive.ReadStoredDailyPricesAsync(
+            incoming.Key.Symbol, DateTimeOffset.MaxValue, ct).ConfigureAwait(false))
+        {
+            if (HistoricalSeriesKey.Of(stored.Event) == incoming.Key)
+                history.Add(stored.Event);
+        }
+        var effective = await HistoricalBarVersions.SelectAsync(history, new SeriesDownloads(dataRoot), ct)
+            .ConfigureAwait(false);
+        var dates = incoming.Select(item => ((HistoricalBar)item.Payload).SessionDate).ToHashSet();
+        var expected = incoming.Select(BackfillBatchRevision.HashRow).ToHashSet(StringComparer.Ordinal);
+        return expected.SetEquals(effective.Where(item => dates.Contains(((HistoricalBar)item.Payload).SessionDate))
+            .Select(BackfillBatchRevision.HashRow));
+    }
+
     // A worker or another delivery route may have retained prices without
     // creating a checkpoint for this route. Identify the economic population
     // before deciding which sessions must be refreshed together.
