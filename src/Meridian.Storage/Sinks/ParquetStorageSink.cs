@@ -340,12 +340,12 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
             Directory.CreateDirectory(Path.GetDirectoryName(dayPath)!);
             // Take the logical day lock before the seal lease. A concurrent seal can redirect
             // both writers to a new destination while they are waiting for the day.
-            await using var partition = appendToDay
+            await using var partition = _windowId is null || appendToDay
                 ? await ArchiveAppendLock.AcquireAsync(dayPath, TimeSpan.FromMinutes(5), ct).ConfigureAwait(false)
                 : null;
             var path = _windowId is not null
                 ? PrepareWindowWrite(dayPath, events, appendToDay)
-                : appendToDay ? dayPath : GetPartPath(dayPath);
+                : appendToDay ? dayPath : await StandalonePartAsync(dayPath, ct).ConfigureAwait(false);
 
             switch (eventType)
             {
@@ -361,7 +361,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 case MarketEventType.HistoricalBar:
                     await using (var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false))
                     {
-                        var destination = await _seals.WritablePathAsync(path, ct).ConfigureAwait(false);
+                        var destination = await ResolveDayAsync(path, ContractFor(dayPath), [], ct).ConfigureAwait(false);
                         if (RetainEnvelope(events[0]))
                             await WriteGenericEventsAsync(destination, events, ct).ConfigureAwait(false);
                         else
@@ -682,7 +682,7 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     /// <summary>
     /// Publishes one row group. A checkpoint part always has a new path. Only standalone
     /// hourly parts and historical day files can require copying an existing file.
-    /// A readable incompatible file stays in place. The batch remains queued for retry.
+    /// The logical partition resolver handles compatibility before publication.
     /// </summary>
     private async Task WriteRowGroupAtomicallyAsync(
         string path,
@@ -690,11 +690,22 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         IReadOnlyList<ParquetDataColumn> columns,
         CancellationToken ct)
     {
-        var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
+        var partDay = TryGetDayPath(path);
+        var appendToExisting = Present(path);
+        if (appendToExisting && partDay is not null && _windowId is not null)
+            throw new IOException("Immutable Parquet checkpoint already exists.");
+        var contract = ContractFor(partDay ?? LogicalDay(path));
+        if (!contract.Schema.Equals(schema))
+            throw new InvalidDataException("Writer does not match the registered Parquet contract.");
+        var metadata = partDay is null
+            ? await DayMetadataAsync(path, appendToExisting, ct).ConfigureAwait(false) ?? new Dictionary<string, string>(StringComparer.Ordinal)
+            : appendToExisting
+                ? await ReadCustomMetadataAsync(path, ct).ConfigureAwait(false)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+        if (_windowMetadata is not null && partDay is not null)
+            metadata[SequenceKey] = _windowMetadata[SequenceKey];
+        contract.Stamp(metadata);
 
-        var metadata = path.EndsWith(PartFileExtension, StringComparison.Ordinal)
-            ? _windowMetadata
-            : await DayMetadataAsync(path, appendToExisting, ct).ConfigureAwait(false);
         await _writeAtomicallyAsync(path, async tempStream =>
         {
             if (appendToExisting)
@@ -717,10 +728,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 schema,
                 tempStream,
                 new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
-                append: appendToExisting,
-                cancellationToken: ct).ConfigureAwait(false);
-            if (metadata is { Count: > 0 })
-                groupWriter.CustomMetadata = metadata;
+                append: appendToExisting, cancellationToken: ct).ConfigureAwait(false);
+            groupWriter.CustomMetadata = metadata;
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
@@ -728,40 +737,6 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
                 await rowGroupWriter.WriteColumnAsync(column, ct).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Validates that the existing file at <paramref name="path"/> is a readable Parquet file
-    /// whose schema matches the row group about to be appended. A different schema is valid history.
-    /// Only an unreadable file can enter the existing quarantine path.
-    /// </summary>
-    private async Task<bool> CanAppendToExistingFileAsync(string path, ParquetSchema schema, CancellationToken ct)
-    {
-        ParquetSchema retained;
-        try
-        {
-            retained = await ReadParquetFileAsync(
-                path, static (reader, _) => Task.FromResult(reader.Schema), ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (ParquetFileUnavailableException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _log.Warning(ex, "Existing Parquet file {Path} is unreadable; quarantining it before writing a fresh file", path);
-            QuarantineExistingFile(path);
-            return false;
-        }
-
-        if (!retained.Equals(schema))
-            throw new InvalidDataException($"Parquet schema mismatch at '{path}'. Preserve the existing file and use a compatible writer or a versioned path.");
-
-        return true;
     }
 
     /// <summary>
@@ -842,7 +817,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
         try
         {
             File.Move(path, quarantinePath);
-            _log.Error("Quarantined incompatible Parquet file to {QuarantinePath}; a fresh file will be written at {Path}", quarantinePath, path);
+            Interlocked.Increment(ref _quarantined);
+            _log.Error("Quarantined damaged Parquet file to {QuarantinePath}", quarantinePath);
         }
         catch (Exception ex)
         {

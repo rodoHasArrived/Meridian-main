@@ -1,3 +1,4 @@
+using Meridian.Storage.Archival;
 using Parquet;
 using Meridian.Storage.Columnar;
 using Parquet.Schema;
@@ -106,9 +107,41 @@ public sealed partial class ParquetStorageSink
             var partPaths = group.Select(static kv => kv.Key).OrderBy(static p => p, StringComparer.Ordinal).ToArray();
             try
             {
-                await CompactIntoDayFileAsync(group.Key, partPaths, ct).ConfigureAwait(false);
+                await using var partition = await ArchiveAppendLock.AcquireAsync(group.Key, TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
+                var contract = ContractFor(group.Key);
+                var compatible = new List<string>();
                 foreach (var partPath in partPaths)
-                    _closedParts.Remove(partPath);
+                {
+                    try
+                    {
+                        if (!Present(partPath))
+                        {
+                            CompletePart(partPath);
+                            continue;
+                        }
+                        if (!await AcceptsAsync(partPath, contract, ct).ConfigureAwait(false))
+                        {
+                            if (_blockedParts.TryAdd(partPath, "schema"))
+                                _log.Warning("Leaving unsupported Parquet part {Part} in place", partPath);
+                            continue;
+                        }
+                        if (Present(partPath))
+                            compatible.Add(partPath);
+                        else
+                            CompletePart(partPath);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+                    {
+                        _blockedParts[partPath] = "read";
+                        _log.Warning(ex, "Cannot inspect {Part}, preserving for retry", partPath);
+                    }
+                }
+                foreach (var batch in compatible.Chunk(128))
+                {
+                    await CompactIntoDayFileAsync(group.Key, batch, ct).ConfigureAwait(false);
+                    foreach (var path in batch)
+                        CompletePart(path);
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -116,9 +149,17 @@ public sealed partial class ParquetStorageSink
             }
             catch (Exception ex)
             {
+                foreach (var path in partPaths.Where(_closedParts.ContainsKey))
+                    _blockedParts.TryAdd(path, "publication");
                 _log.Error(ex, "Failed to merge {PartCount} Parquet part file(s) into {DayPath}; they stay queued for the next flush", partPaths.Length, group.Key);
             }
         }
+    }
+
+    private void CompletePart(string path)
+    {
+        _closedParts.Remove(path);
+        _blockedParts.TryRemove(path, out _);
     }
 
     private async Task CompactIntoDayFileAsync(string dayPath, IReadOnlyList<string> partPaths, CancellationToken ct)
@@ -126,27 +167,14 @@ public sealed partial class ParquetStorageSink
         var parts = new List<(string Path, string Name, ParquetSchema Schema, ParquetDataColumn[] Columns, string? Sequences)>();
         foreach (var partPath in partPaths)
         {
-            if (!File.Exists(partPath))
-                continue;
-
             var part = await TryReadPartAsync(partPath, ct).ConfigureAwait(false);
-            if (part is null)
-                continue;
+            if (part is null || part.Value.Columns.Length == 0 ||
+                !ContractFor(dayPath).Schema.Equals(part.Value.Schema))
+                throw new InvalidDataException($"Parquet part changed during compaction: {partPath}");
 
-            if (part.Value.Columns.Length == 0)
-            {
-                File.Delete(partPath);
-                continue;
-            }
-
-            if (parts.Count > 0 && !parts[0].Schema.Equals(part.Value.Schema))
-            {
-                // Leave all readable parts discoverable until a compatible writer
-                // can merge them. The outer retry loop retains the entire group.
-                throw new InvalidDataException($"Parquet part '{partPath}' has a different schema from the other parts for '{dayPath}'.");
-            }
-
-            parts.Add((partPath, Path.GetFileName(partPath), part.Value.Schema, part.Value.Columns, part.Value.Sequences));
+            var name = Path.GetFileName(partPath);
+            ValidateMembership(name, part.Value.Sequences);
+            parts.Add((partPath, name, part.Value.Schema, part.Value.Columns, part.Value.Sequences));
         }
 
         if (parts.Count == 0)
@@ -154,18 +182,28 @@ public sealed partial class ParquetStorageSink
 
         await using var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false);
         var sealedPaths = new List<string>();
-        dayPath = await _seals.WritablePathAsync(dayPath, ct, sealedPaths).ConfigureAwait(false);
+        var contract = ContractFor(dayPath);
+        dayPath = await ResolveDayAsync(dayPath, contract, sealedPaths, ct).ConfigureAwait(false);
         // A crash may leave a merged part beside a file that was subsequently sealed.
         var previous = new HashSet<string>(StringComparer.Ordinal);
         foreach (var sealedPath in sealedPaths)
         {
             var footer = await ReadCustomMetadataAsync(sealedPath, ct).ConfigureAwait(false);
             if (footer.TryGetValue(CompactedPartsMetadataKey, out var names))
-                previous.UnionWith(names.Split('|'));
+            {
+                var receipts = names.Split('|').ToHashSet(StringComparer.Ordinal);
+                foreach (var part in parts.Where(p => receipts.Contains(p.Name)))
+                {
+                    await FooterRowsAsync(sealedPath, contract, ct).ConfigureAwait(false);
+                    CheckReceipt(footer, part.Name, part.Sequences);
+                    if (!previous.Add(part.Name))
+                        throw new InvalidDataException("Two published partitions claim one source part.");
+                }
+            }
         }
 
         var schema = parts[0].Schema;
-        var appendToExisting = File.Exists(dayPath) && await CanAppendToExistingFileAsync(dayPath, schema, ct).ConfigureAwait(false);
+        var appendToExisting = Present(dayPath);
         var metadata = appendToExisting
             ? await ReadCustomMetadataAsync(dayPath, ct).ConfigureAwait(false)
             : new Dictionary<string, string>(StringComparer.Ordinal);
@@ -174,10 +212,20 @@ public sealed partial class ParquetStorageSink
             ? new HashSet<string>(list.Split('|'), StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
 
+        if (merged.Overlaps(previous))
+            throw new InvalidDataException("Duplicate compaction evidence across generations.");
+        foreach (var part in parts.Where(p => merged.Contains(p.Name)))
+            CheckReceipt(metadata, part.Name, part.Sequences);
+        if (parts.Any(p => merged.Contains(p.Name)))
+            await FooterRowsAsync(dayPath, contract, ct).ConfigureAwait(false);
+        contract.Stamp(metadata);
         // A part already listed was merged before a crash stopped its delete: do not merge it twice.
         var pending = parts.Where(p => !merged.Contains(p.Name) && !previous.Contains(p.Name)).ToList();
         if (pending.Count > 0)
         {
+            var before = appendToExisting ? await FooterRowsAsync(dayPath, contract, ct).ConfigureAwait(false) : 0L;
+            var expected = checked(before + pending.Sum(p => (long)p.Columns[0].Data.Length));
+            metadata["meridian.compacted-rows"] = expected.ToString(System.Globalization.CultureInfo.InvariantCulture);
             foreach (var part in pending)
             {
                 merged.Add(part.Name);
@@ -217,6 +265,14 @@ public sealed partial class ParquetStorageSink
                 }
             }, ct).ConfigureAwait(false);
 
+            if (await FooterRowsAsync(dayPath, contract, ct).ConfigureAwait(false) != expected)
+                throw new InvalidDataException("Compacted Parquet row count did not reconcile.");
+            var published = await ReadCustomMetadataAsync(dayPath, ct).ConfigureAwait(false);
+            if (!published.TryGetValue(CompactedPartsMetadataKey, out var received) ||
+                received != metadata[CompactedPartsMetadataKey])
+                throw new InvalidDataException("Published Parquet receipts did not reconcile.");
+            foreach (var part in pending)
+                CheckReceipt(published, part.Name, part.Sequences);
             _log.Debug("Merged {PartCount} Parquet part file(s) into {DayPath}", pending.Count, dayPath);
         }
 
@@ -224,48 +280,51 @@ public sealed partial class ParquetStorageSink
             File.Delete(part.Path);
     }
 
-    /// <summary>
-    /// Reads every row group of a part into one column per field. An unreadable part is
-    /// quarantined (never deleted) and <see langword="null"/> is returned. A read that failed for a
-    /// reason outside the file throws, and the parts stay queued.
-    /// </summary>
+    private static void CheckReceipt(Dictionary<string, string> footer, string name, string? sequences)
+    {
+        footer.TryGetValue(SequenceKey + name, out var recorded);
+        if (recorded != sequences)
+            throw new InvalidDataException("Parquet checkpoint membership conflict.");
+    }
+
+    private static Task<long> FooterRowsAsync(string path, Contract contract, CancellationToken ct) =>
+        ReadParquetFileAsync(path, (reader, _) =>
+        {
+            if (!contract.Matches(reader))
+                throw new InvalidDataException("Published schema mismatch.");
+            long rows = 0;
+            for (var i = 0; i < reader.RowGroupCount; i++)
+            {
+                using var group = reader.OpenRowGroupReader(i);
+                rows = checked(rows + group.RowCount);
+            }
+            if (reader.CustomMetadata.TryGetValue("meridian.compacted-rows", out var recorded) &&
+                recorded != rows.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                throw new InvalidDataException("Parquet receipt does not match the physical row count.");
+            return Task.FromResult(rows);
+        }, ct);
+
+    // An unsupported page codec is not proof of physical corruption.
     private async Task<(ParquetSchema Schema, ParquetDataColumn[] Columns, string? Sequences)?> TryReadPartAsync(string partPath, CancellationToken ct)
     {
-        try
+        return await ReadParquetFileAsync(partPath, static async (reader, ct) =>
         {
-            return await ReadParquetFileAsync(partPath, static async (reader, ct) =>
+            var fields = reader.Schema.GetDataFields();
+            if (reader.RowGroupCount == 0)
+                return (reader.Schema, Array.Empty<ParquetDataColumn>(), (string?)null);
+
+            var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
+            for (var group = 0; group < reader.RowGroupCount; group++)
             {
-                var fields = reader.Schema.GetDataFields();
-                if (reader.RowGroupCount == 0)
-                    return (reader.Schema, Array.Empty<ParquetDataColumn>(), (string?)null);
+                using var rowGroup = reader.OpenRowGroupReader(group);
+                for (var i = 0; i < fields.Length; i++)
+                    perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
+            }
 
-                var perField = fields.Select(static _ => new List<ParquetDataColumn>()).ToArray();
-                for (var group = 0; group < reader.RowGroupCount; group++)
-                {
-                    using var rowGroup = reader.OpenRowGroupReader(group);
-                    for (var i = 0; i < fields.Length; i++)
-                        perField[i].Add(await rowGroup.ReadColumnAsync(fields[i], ct).ConfigureAwait(false));
-                }
-
-                var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
-                reader.CustomMetadata.TryGetValue(SequenceKey, out var sequences);
-                return (reader.Schema, columns, sequences);
-            }, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (ParquetFileUnavailableException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _log.Warning(ex, "Parquet part file {PartPath} is unreadable; quarantining it", partPath);
-            QuarantineExistingFile(partPath);
-            return null;
-        }
+            var columns = perField.Select(static columns => columns.Count == 1 ? columns[0] : ParquetDataColumn.Concat(columns)).ToArray();
+            reader.CustomMetadata.TryGetValue(SequenceKey, out var sequences);
+            return (reader.Schema, columns, sequences);
+        }, ct).ConfigureAwait(false);
     }
 
     private static async Task<Dictionary<string, string>> ReadCustomMetadataAsync(string path, CancellationToken ct)

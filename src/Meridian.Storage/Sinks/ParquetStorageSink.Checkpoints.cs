@@ -129,24 +129,62 @@ public sealed partial class ParquetStorageSink
                 var marker = "." + _windowId + ".";
                 if (Directory.Exists(directory))
                 {
+                    await using var partition = await ArchiveAppendLock.AcquireAsync(day, TimeSpan.FromMinutes(1), ct).ConfigureAwait(false);
+                    await using var lease = await _seals.EnterWriteAsync(ct).ConfigureAwait(false);
+                    var contract = ContractFor(day);
+                    var receipts = new Dictionary<string, string>(StringComparer.Ordinal);
+                    void Remember(string name, string encoded)
+                    {
+                        if (receipts.TryGetValue(name, out var prior))
+                        {
+                            if (prior != encoded)
+                                throw new InvalidDataException("Conflicting WAL receipts for one Parquet part.");
+                            return;
+                        }
+                        ValidateMembership(name, encoded);
+                        receipts.Add(name, encoded);
+                        Decode(encoded, held);
+                    }
                     foreach (var part in Directory.EnumerateFiles(directory, "*" + marker + "*" + PartFileExtension))
                     {
                         if (TryGetDayPath(part) != day || AlreadyCommitted(part))
                             continue;
                         var metadata = await ReadCustomMetadataAsync(part, ct).ConfigureAwait(false);
-                        Decode(metadata[SequenceKey], held);
+                        if (!await ReadParquetFileAsync(part, (reader, _) =>
+                            Task.FromResult(contract.Matches(reader)), ct).ConfigureAwait(false))
+                            throw new InvalidDataException("Cannot establish schema for a WAL checkpoint.");
+                        Remember(Path.GetFileName(part), metadata[SequenceKey]);
                     }
 
                     // The previous process may already have closed the hour before its WAL commit.
                     var files = new List<string>();
-                    var current = await _seals.WritablePathAsync(day, ct, files).ConfigureAwait(false);
-                    if (File.Exists(current))
-                        files.Add(current);
+                    var (primary, alternate) = await CandidatesAsync(day, contract, files, ct).ConfigureAwait(false);
+                    if (Present(primary))
+                        files.Add(primary);
+                    if (Present(alternate))
+                        files.Add(alternate);
                     foreach (var file in files)
                     {
-                        foreach (var (key, value) in await ReadCustomMetadataAsync(file, ct).ConfigureAwait(false))
-                            if (key.StartsWith(SequenceKey, StringComparison.Ordinal) && key.Contains(marker, StringComparison.Ordinal) && !AlreadyCommitted(key))
-                                Decode(value, held);
+                        var footer = await ReadCustomMetadataAsync(file, ct).ConfigureAwait(false);
+                        var names = footer.TryGetValue(CompactedPartsMetadataKey, out var list)
+                            ? list.Split('|').ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var name in names.Where(n => n.Contains(marker, StringComparison.Ordinal) && !AlreadyCommitted(n)))
+                        {
+                            if (!footer.ContainsKey(SequenceKey + name))
+                                throw new InvalidDataException("Missing exact WAL membership.");
+                        }
+                        var relevant = footer.Where(pair => pair.Key.StartsWith(SequenceKey, StringComparison.Ordinal) &&
+                            pair.Key.Contains(marker, StringComparison.Ordinal) && !AlreadyCommitted(pair.Key)).ToArray();
+                        if (relevant.Length == 0)
+                            continue;
+                        await FooterRowsAsync(file, contract, ct).ConfigureAwait(false);
+                        foreach (var (key, value) in relevant)
+                        {
+                            var name = key[SequenceKey.Length..];
+                            if (!names.Contains(name) || TryGetDayPath(name) != Path.GetFileName(day))
+                                throw new InvalidDataException("Unbound Parquet checkpoint receipt.");
+                            Remember(name, value);
+                        }
                     }
                 }
                 _recovered.Add(day, held);
@@ -172,7 +210,27 @@ public sealed partial class ParquetStorageSink
             && last <= _wal!.RecoveredThrough && last < _earliestBacklogSequence;
     }
 
-    private void Decode(string encoded, HashSet<long> held)
+    // The filename's range is only a consistency check, never evidence for a gap.
+    private static void ValidateMembership(string name, string? encoded)
+    {
+        var tokens = name.Split('.');
+        if (tokens.Length < 4 || !Guid.TryParseExact(tokens[^3], "N", out _))
+        {
+            if (encoded is not null)
+                throw new InvalidDataException("Checkpoint evidence without a WAL generation.");
+            return;
+        }
+        var limits = tokens[^2].Split('-');
+        if (encoded is null || limits.Length != 2 || !long.TryParse(limits[0], out var first) ||
+            !long.TryParse(limits[1], out var last))
+            throw new InvalidDataException("Incomplete WAL checkpoint evidence.");
+        var members = new HashSet<long>();
+        Decode(encoded, members);
+        if (members.Count == 0 ? first != 0 || last != 0 : members.Min() != first || members.Max() != last)
+            throw new InvalidDataException("WAL sequence bounds disagree with exact membership.");
+    }
+
+    private static void Decode(string encoded, HashSet<long> held)
     {
         using var stream = new MemoryStream(Convert.FromBase64String(encoded));
         using var reader = new BinaryReader(stream);
@@ -180,8 +238,8 @@ public sealed partial class ParquetStorageSink
         while (stream.Position < stream.Length)
         {
             sequence = checked(sequence + reader.Read7BitEncodedInt64());
-            if (sequence > _wal!.RecoveredThrough || _backlogAtStartup.Contains(sequence))
-                held.Add(sequence);
+            if (sequence <= 0 || !held.Add(sequence))
+                throw new InvalidDataException("Invalid or overlapping WAL sequence membership.");
         }
     }
 

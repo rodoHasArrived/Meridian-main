@@ -24,7 +24,7 @@ namespace Meridian.Tests.Storage;
 /// disposal, and dispose guard. Flushes write to the current hour's part file; the day file
 /// appears once the hour closes (<see cref="CloseHourAsync"/>) or the sink is disposed.
 /// </summary>
-public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
+public sealed partial class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
 {
     private readonly ManualClock _clock = new(new DateTimeOffset(2026, 1, 5, 10, 0, 0, TimeSpan.Zero));
     private ParquetStorageSink? _sink;

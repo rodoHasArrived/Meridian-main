@@ -2539,3 +2539,18 @@ cannot bypass an existing lifecycle history. The scoped migration-truncate waive
 BEFORE TRUNCATE rejection trigger; no data is removed. See [OTC lifecycle](../../docs/domain/otc-contract-lifecycle.md).
 
 `FileBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens original prepared coupon/income inputs only after exact tenant/company/account/book/event/period and retained intake/hash verification. The read adds no accounting policy or posting authority; the position explanation separately binds the actual posted coupon and acquisition receipts. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
+
+## Parquet recovery
+
+A readable file with a different storage contract stays in place. Standalone streams
+rotate the hourly part. Daily compaction and direct historical bars can use one
+deterministic `.schema-<digest>.parquet` sibling. Each destination follows its own
+research seal revisions. Metadata inspection alone does not certify every page.
+The JSONL conversion cache has separate provenance and is not a native checkpoint.
+
+Inspect `ParquetStorageSink.RecoveryStatus` for redirects, quarantines and unresolved
+closed parts. A durable part can be absent from queries. When both day paths conflict,
+or the part format is unsupported, preserve all files and WAL evidence. Investigate
+the writer contract and exact receipts before retrying with a compatible reader.
+Do not rename the sibling over the primary. Rolling back to an older reader can hide
+receipts and duplicate delivery. Stop ingestion and reconcile evidence first.
