@@ -80,6 +80,13 @@ public sealed class InstrumentProjectionRegistry
             return Blocked("InstrumentTermsMissing", "The calculator must supply the terms and schedule for this period.");
         }
 
+        if (result.BlockedReason is null && input.FactorObservations is { Count: > 0 } factors
+            && (result.FactorSchedule is null || !result.TermsUsed!.FactorSchedule.SequenceEqual(result.FactorSchedule)
+                || factors.Except(result.FactorSchedule).Any()))
+        {
+            return Blocked("InstrumentEvidenceMismatch", "The calculator did not retain the selected factors in its terms and schedule.");
+        }
+
         return result;
     }
 

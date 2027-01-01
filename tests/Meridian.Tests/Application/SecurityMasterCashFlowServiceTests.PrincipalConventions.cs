@@ -209,6 +209,45 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("2026-07-01", true)]
+    [InlineData("2026-07-03", false)]
+    public async Task PrincipalConventions_FinalZeroFollowsTheRedemptionCashDate(string factorDate, bool blocked)
+    {
+        var projection = await ProjectPrincipalConventionsAsync(new
+        {
+            assetClassTermsVersion = 2,
+            issueDate = "2026-01-01",
+            maturity = "2026-07-01",
+            par = 100m,
+            couponRate = 12m,
+            paymentFrequency = "SemiAnnual",
+            dayCount = "30/360",
+            factorScheduleEntries = new[]
+            {
+                new { asOfDate = "2026-01-01", factor = 1m }, new { asOfDate = factorDate, factor = 0m }
+            },
+            scheduleConventions = new
+            {
+                couponRateUnit = "Percent",
+                accrualAdjusted = false,
+                paymentCalendars = new[] { "WEEKENDS" },
+                paymentLagBusinessDays = 2
+            }
+        }, new DateOnly(2026, 1, 1));
+        if (blocked)
+        {
+            projection.BlockedReason.Should().Contain("factor");
+            projection.Schedule.Should().BeEmpty();
+            return;
+        }
+        projection.BlockedReason.Should().BeNull();
+        var last = projection.Schedule.Should().ContainSingle().Which;
+        last.PeriodDate.Should().Be(Utc(2026, 7, 3));
+        last.InterestAmount.Should().Be(6m);
+        last.PrincipalAmount.Should().Be(100m);
+    }
+
     [Fact]
     public async Task PrincipalConventions_ZeroCouponDoesNotRequireDayCount()
     {

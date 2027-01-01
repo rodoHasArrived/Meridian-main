@@ -16,7 +16,14 @@ public sealed record InstrumentProjectionInput(
     DateTimeOffset AsOf,
     IBusinessDayCalendarSource? Calendars,
     IReadOnlyDictionary<string, SecurityForwardCurve> ForwardCurves,
-    bool RetainLegIntervals);
+    bool RetainLegIntervals)
+{
+    /// <summary>
+    /// Published factors selected once for the request. Apply these over each period's contractual
+    /// schedule before calculating principal and interest. Null when no observations apply.
+    /// </summary>
+    public IReadOnlyList<StructuredFactorScheduleEntry>? FactorObservations { get; init; }
+}
 
 /// <summary>One compiled calculator per asset class, for explicitly supported calculated sources.</summary>
 public interface IInstrumentProjectionModule

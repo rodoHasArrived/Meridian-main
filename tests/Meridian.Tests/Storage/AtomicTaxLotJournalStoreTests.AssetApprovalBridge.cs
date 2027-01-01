@@ -239,6 +239,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             var journals = await fixture.Store.GetByPeriodAsync(fixture.Period.PeriodId, ct);
             var journal = journals.Should().ContainSingle().Subject;
             journal.Entry.JournalEntryId.Should().Be(draft.JournalEntryId);
+            DateOnly.FromDateTime(journal.Entry.Timestamp.UtcDateTime).Should().Be(FirstPaydown);
             var retained = (await assets.GetLatestAsync(candidate.Spine.EventId, candidate.Spine.EventVersion, ct))!.Projection;
             retained.PostedJournalImpact!.JournalEntryId.Should().Be(draft.JournalEntryId);
             retained.TaxLotMutationBatchId.Should().NotBeNull();

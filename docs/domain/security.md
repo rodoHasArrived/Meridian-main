@@ -507,6 +507,67 @@ See [operator repairs and evidence](../operators/security-master-repairs-and-evi
 
 ## Pool factor review and recovery
 
+### Which balance a calculation uses
+
+For a live calculated schedule, `GetProjectionAsOfAsync` uses the economic date to select
+payments and curves. It selects published factors known at the start of the request, even
+when the economic date is earlier. Use `BondCalculationContext.KnownAt` for an explicit
+information cutoff and a retained receipt for exact replay. A live read creates no receipt.
+
+For a supported bond or pool, the latest eligible publication for each effective date replaces
+the contractual schedule entry for that date **in the calculation only**. All term periods
+use the same publications. A payment reduces the face **after** interest through its date.
+If two term versions disagree about principal within a coupon already selected from the
+earlier version, reconcile the conflicting history before projecting. Fixed-bullet deposits
+and leg-based schedules cannot apply pool observations. External schedules keep their own
+source authority. Recording a factor leaves the cash-flow source's freshness unchanged.
+
+New calculations for a single-stream fixed bond with declared conventions use
+`bond-cash-flow-context-v12` when the terms contain a dated factor schedule, contractual
+installments or a dated zero scalar. A standalone nonzero scalar keeps its existing
+as-of treatment. The v12 model checks principal from issue before filtering cash by
+the economic date. A dated scalar at or before issue sets the opening balance when it
+is newer than the last applicable schedule point, as it does for a par quote. An undated
+scalar represents the current balance. In the absence of applicable dated evidence,
+original face less completed installments must explain that balance.
+
+Each subsequent factor must agree with the balance after payments on its date.
+Explicit installments keep their contractual dates. The remaining balance redeems on
+the final coupon's adjusted payment date, including any payment lag. A zero factor on
+that date can confirm redemption. Cash due today remains payable once, including when
+the factor already reflects it. Interest accrues on the unrounded face. Each cash
+amount is the difference between consecutive balances rounded to four decimal places,
+so splitting principal into installments cannot create a rounding residual.
+
+An unexplained movement, excess installment, conflicting dated scalar, or payment
+alongside an opening factor at issue blocks the calculation. Review amendments that
+move principal through a term boundary or change an already earned coupon. Coupons
+that pay on the same day retain their individual accrual periods. Composing declared
+and undeclared schedules is refused to preserve the ledger's evidence requirements.
+
+Replay preserves the original result or refusal, including v8 bullets that omitted
+factor changes and v11 schedules that applied earlier principal rules. Capture a new
+receipt to assess a correction. Upgrade replay readers before sharing v12 receipts
+and retain compatible readers for rollback. Older readers refuse unknown versions.
+
+For example, a USD 1,000,000 pool pays 6% monthly on 30/360 and matures on 1 January 2027.
+Its factor fell from 1 to 0.950 on 1 September. The trustee published the 1 October factor on
+28 October and corrected it on 3 November. Both calculations include the same September
+principal of 50,000 and the same October interest of 4,750.
+
+| Information available in 2026 | October factor | October principal | Each November–January coupon | Maturity principal |
+| --- | ---: | ---: | ---: | ---: |
+| 1 November | 0.874 | 76,000 | 4,370 | 874,000 |
+| 5 November | 0.861 | 89,000 | 4,305 | 861,000 |
+
+Both schedules repay 1,000,000. The correction moves 13,000 forward and reduces remaining
+interest by 195. Check settled payments and each book's lots before acting. An October
+accounting preview with only September's factor evidence reports `FACTOR_STALE`. A lot
+still carrying 0.874 blocks accrual against 0.861. Reconcile the difference with accounting
+before drafting a correction. Reapplying the entire 89,000 to an already paid lot is unsafe.
+
+### Recording and recovering observations
+
 Use the deployment-global Security Master API under `/api/security-master/{securityId}`.
 Read operations require ViewSecurityMaster or ModifySecurityMaster. Recording and recovery
 require ModifySecurityMaster. A review case never authorizes or posts an accounting correction.
