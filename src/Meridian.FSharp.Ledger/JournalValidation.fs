@@ -38,7 +38,11 @@ module JournalValidation =
         if abs (totalDebit - totalCredit) > balanceTolerance then
             errors.Add (sprintf "Journal entry '%O' is not balanced (debits=%.4f, credits=%.4f)." journalEntryId (float totalDebit) (float totalCredit))
 
+        let inJournal = Collections.Generic.HashSet<Guid>()
         for line in lines do
+            if not (inJournal.Add line.EntryId) then
+                errors.Add (sprintf "Ledger entry '%O' occurs more than once in the journal." line.EntryId)
+
             if line.JournalEntryId <> journalEntryId then
                 errors.Add (sprintf "Ledger entry '%O' references journal entry '%O' but was posted under '%O'." line.EntryId line.JournalEntryId journalEntryId)
 

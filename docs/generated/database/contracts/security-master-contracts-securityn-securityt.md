@@ -43,7 +43,7 @@ classDiagram
         +DateTimeOffset? KnowledgeAsOf
         +DateTimeOffset PriceAsOf
         +SecurityPriceKind PriceKind
-        +SecurityPriceQuotationEvidence? Quotation
+        +PriceSelectionEvidenceDto? QualityEvidence
     }
     class Meridian_Contracts_SecurityMaster_SecurityPriceInCurrency["SecurityPriceInCurrency"] {
         +SecurityValuationBlockerDto? Blocker

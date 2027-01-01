@@ -114,6 +114,11 @@ public sealed record SecurityPriceGoldenCopyDto(
     Guid? SelectionReceiptId = null,
     SecurityPricingHierarchyDto? HierarchySnapshot = null)
 {
+
+    /// <summary>Advisory diagnostic retained with a selection. Never authorizes a valuation or close.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PriceSelectionEvidenceDto? QualityEvidence { get; init; }
+
     /// <summary>Versioned observation-age assessment. Absent on pre-policy receipts.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StaleMarkDecision? Freshness { get; init; }
@@ -144,3 +149,13 @@ public sealed record RecordRawPriceRequest(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteCurrency { get; init; }
 }
+
+/// <summary>Source eligibility, exact latest observation and advisory deviation from the median.</summary>
+public sealed record PriceSourceEvidenceDto(
+    string SourceId, SecurityRawPriceDto? Observation, string Reason,
+    decimal? DeviationPercent, bool IsOutlier);
+
+/// <summary>Versioned diagnostic. The median excludes stale, nonpositive and incomparable marks.</summary>
+public sealed record PriceSelectionEvidenceDto(
+    int PolicyVersion, string Decision, string Confidence, decimal TolerancePercent,
+    decimal? MedianPrice, int ComparableCount, IReadOnlyList<PriceSourceEvidenceDto> Sources);

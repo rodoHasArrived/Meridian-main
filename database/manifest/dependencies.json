@@ -21928,6 +21928,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PricingHierarchyEntryDto"
     },
     {
@@ -46109,6 +46121,18 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PreferredEquityTermsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto"
     },
     {
       "kind": "contract-set-member",
@@ -70995,6 +71019,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityRawPriceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionTerms"
     },
@@ -72395,6 +72431,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityOverrideAuditEntryDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityOverrideApprovalStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityPriceGoldenCopyDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto"
     },
     {
       "kind": "contract-reference",
@@ -120425,6 +120467,18 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.PreferredEquityTermsDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.PreferredEquityTermsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.PriceSelectionEvidenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.PriceSourceEvidenceDto"
     },
     {
       "classification": "dto",

@@ -367,3 +367,50 @@ let ``ApplyRateBounds passes rate through when within bounds`` () =
 let ``ApplyRateBounds raises ArgumentException when cap is less than floor`` () =
     (fun () -> DirectLendingInterop.ApplyRateBounds(Nullable 0.10m, Nullable 0.05m, 0.07m) |> ignore)
     |> should throw typeof<System.ArgumentException>
+
+[<Fact>]
+let ``Servicing replay preserves accrual and revision evidence`` () =
+    let struct (contract, state) = buildPikLoanState ()
+    let id = Guid.NewGuid()
+    let time = DateTimeOffset.Parse("2023-07-15T12:00:00Z")
+    let replay () =
+        DirectLendingAggregateInterop.PostDailyAccrualAt time id state contract.CurrentTerms
+            (PostDailyAccrualRequest(DateOnly(2023, 7, 15)))
+    let first, second = replay(), replay()
+    Assert.Equal(first.Entry, second.Entry)
+    Assert.Equal(first.Servicing.RevisionHistory.[0], second.Servicing.RevisionHistory.[0])
+    Assert.Equal(first.Servicing.Balances, second.Servicing.Balances)
+
+[<Fact>]
+let ``Mixed payment replay retains transaction identity and fails on missing or reused allocation keys`` () =
+    let struct (contract,state) = buildPikLoanState ()
+    let whenRecorded = DateTimeOffset.Parse("2023-07-15T12:00:00Z")
+    let id,allocation = Guid.NewGuid(),Guid.NewGuid()
+    let request = ApplyMixedPaymentRequest(100m,DateOnly(2023,7,15),PaymentBreakdownDto(0m,0m,0m,0m,100m),"wire")
+    let run ids = DirectLendingAggregateInterop.ApplyMixedPaymentAt whenRecorded id ids state contract.CurrentTerms request
+    let result = run [|allocation|]
+    Assert.Equal(id,result.CashTransactionId)
+    Assert.Equal(allocation,result.Allocations.[0].TargetReference)
+    Assert.Equal(result.Allocations.[0],(run [|allocation|]).Allocations.[0])
+    Assert.Equal(state.Balances.PrincipalOutstanding - 100m,result.Servicing.Balances.PrincipalOutstanding)
+    for ids in [ [||];[|Guid.Empty|];[|id|];[|allocation;allocation|] ] do
+        Assert.Throws<ArgumentException>(fun () -> run ids |> ignore) |> ignore
+
+[<Fact>]
+let ``A retained drawdown or accrual ID can replay the original input but cannot be posted twice`` () =
+    let struct (contract,state) = buildPikLoanState ()
+    let clock = DateTimeOffset.Parse("2023-07-15T12:00:00Z")
+    let date = DateOnly(2023,7,15)
+    let lotId = Guid.Parse "ecf18ce0-6d53-49cd-a866-9de19f8e28c2"
+    let entryId = Guid.Parse "315eef81-4906-4302-9271-f8b929efc7ec"
+    let draw input =
+        DirectLendingAggregateInterop.BookDrawdownAt clock lotId input (BookDrawdownRequest(100m,date,date,"fixture"))
+    let drawn = draw state
+    Assert.Equal(drawn.Servicing.Balances,(draw state).Servicing.Balances)
+    Assert.Equal(state.DrawdownLots.Count + 1,drawn.Servicing.DrawdownLots.Count)
+    Assert.Throws<ArgumentException>(fun () -> draw drawn.Servicing |> ignore) |> ignore
+    let accrue input day =
+        DirectLendingAggregateInterop.PostDailyAccrualAt clock entryId input contract.CurrentTerms (PostDailyAccrualRequest(day))
+    let accrued = accrue drawn.Servicing date
+    Assert.Equal(entryId,accrued.Entry.AccrualEntryId)
+    Assert.Throws<ArgumentException>(fun () -> accrue accrued.Servicing (date.AddDays 1) |> ignore) |> ignore

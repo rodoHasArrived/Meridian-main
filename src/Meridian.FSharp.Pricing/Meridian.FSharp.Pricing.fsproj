@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="PriceSelection.fs" />
     <Compile Include="Normal.fs" />
     <Compile Include="BlackScholes.fs" />
     <Compile Include="OptionModels.fs" />

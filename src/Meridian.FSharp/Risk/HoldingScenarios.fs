@@ -52,7 +52,7 @@ module HoldingScenarios =
     [<Literal>]
     let VolatilityFloor = 0.01
 
-    let private changedTerms (terms: OptionSpec) steps (move: HoldingMove) =
+    let internal changedTerms (terms: OptionSpec) steps (move: HoldingMove) =
         let moved = OptionMove.apply terms move.PriceReturn move.VolatilityChange move.RateBps move.YearsLater
         let kept =
             if move.VolatilityChange < 0.0 then max (min terms.Volatility VolatilityFloor) moved.Volatility

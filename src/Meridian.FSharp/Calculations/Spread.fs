@@ -26,11 +26,16 @@ let fromOrderBook (book: OrderBookSnapshot) : decimal option =
     | bid :: _, ask :: _ -> calculate bid.Price ask.Price
     | _ -> None
 
+// Positive prices may each fit decimal while their sum does not.
+let private midpoint (a: decimal) (b: decimal) =
+    if a <= Decimal.MaxValue - b then (a + b) / 2m
+    else a + (b - a) / 2m
+
 /// Calculate the mid-price (midpoint of bid and ask).
 [<CompiledName("MidPrice")>]
 let midPrice (bidPrice: decimal) (askPrice: decimal) : decimal option =
     if bidPrice > 0m && askPrice > 0m then
-        Some ((bidPrice + askPrice) / 2m)
+        Some (midpoint bidPrice askPrice)
     else
         None
 
@@ -75,22 +80,26 @@ let relativeSpread (bidPrice: decimal) (askPrice: decimal) : decimal option =
         Some (spread / mid * 100m)
     | _ -> None
 
+/// Twice the signed distance to the midpoint. A crossed or locked book cannot
+/// support a spread. The distance may fit decimal even when doubling it does not.
+let internal signedTradeSpread (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) =
+    if tradePrice <= 0m || bidPrice <= 0m || askPrice <= bidPrice then None
+    else
+        try Some (2m * (tradePrice - midpoint bidPrice askPrice))
+        with :? OverflowException -> None
+
 /// Calculate effective spread from trade price and mid-price.
 /// Effective spread = 2 * |trade price - mid price|
 [<CompiledName("EffectiveSpread")>]
 let effectiveSpread (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) : decimal option =
-    match midPrice bidPrice askPrice with
-    | Some mid when mid > 0m ->
-        Some (2m * abs(tradePrice - mid))
-    | _ -> None
+    signedTradeSpread tradePrice bidPrice askPrice |> Option.map abs
 
 /// Calculate effective spread in basis points.
 [<CompiledName("EffectiveSpreadBps")>]
 let effectiveSpreadBps (tradePrice: decimal) (bidPrice: decimal) (askPrice: decimal) : decimal option =
-    match midPrice bidPrice askPrice, effectiveSpread tradePrice bidPrice askPrice with
-    | Some mid, Some effSpread when mid > 0m ->
-        Some (effSpread / mid * 10000m)
-    | _ -> None
+    effectiveSpread tradePrice bidPrice askPrice |> Option.bind (fun spread ->
+        try Some (spread / midpoint bidPrice askPrice * 10000m)
+        with :? OverflowException -> None)
 
 /// Calculate quoted half-spread (half of bid-ask spread).
 [<CompiledName("HalfSpread")>]
@@ -116,52 +125,59 @@ type SpreadStatistics = {
     Count: int
 }
 
+// Center before scaling. Two prices a tick apart can have an enormous common
+// component, and squaring their ratio to that component can round to zero.
+let private moments (sorted: ResizeArray<decimal>) =
+    let lo,hi = sorted.[0],sorted.[sorted.Count-1]
+    let span = hi - lo
+    if span = 0m then lo,0m
+    else
+        let count = decimal sorted.Count
+        // Preserve the ordinary decimal mean when the sum fits. The scaled
+        // offsets always lie in [0,1], including for sub-cent and very wide books.
+        let canSum = hi <= Decimal.MaxValue / (count + 1m)
+        let mutable sum,offsetSum = 0m,0m
+        for value in sorted do
+            if canSum then sum <- sum + value
+            offsetSum <- offsetSum + (value - lo) / span
+        let center = offsetSum / count
+        let mean = if canSum then sum / count else lo + center * span
+        let mutable squares = 0m
+        for value in sorted do
+            let difference = (value - lo) / span - center
+            squares <- squares + difference * difference
+        mean,decimal (sqrt (float (squares / count))) * span
+
 /// Calculate spread statistics from a sequence of quotes.
 [<CompiledName("CalculateStatistics")>]
 let calculateStatistics (quotes: QuoteEvent seq) : SpreadStatistics option =
-    let spreads =
-        quotes
-        |> Seq.choose fromQuote
-        |> Seq.toList
+    // A live feed may only be enumerable once. Retain only spreads for the median.
+    let spreads = ResizeArray<decimal>()
+    let mutable totalBps = 0m
+    for quote in quotes do
+        let bid,ask = quote.BidPrice,quote.AskPrice
+        if bid > 0m && ask > bid then
+            let spread = ask - bid
+            spreads.Add spread
+            totalBps <- totalBps + spread / midpoint bid ask * 10000m
 
-    let spreadBpsList =
-        quotes
-        |> Seq.choose spreadBpsFromQuote
-        |> Seq.toList
-
-    match spreads with
-    | [] -> None
-    | _ ->
-        let sortedSpreads = spreads |> List.sort
-        let count = List.length sortedSpreads
-        let sum = List.sum sortedSpreads
-        let avg = sum / decimal count
-
-        let variance =
-            sortedSpreads
-            |> List.map (fun s -> (s - avg) * (s - avg))
-            |> List.sum
-            |> fun v -> v / decimal count
-
-        let stdDev = decimal (sqrt (float variance))
-
+    if spreads.Count = 0 then None
+    else
+        spreads.Sort()
+        let count = spreads.Count
+        let mean,standardDeviation = moments spreads
         let median =
             if count % 2 = 0 then
-                (sortedSpreads.[count / 2 - 1] + sortedSpreads.[count / 2]) / 2m
-            else
-                sortedSpreads.[count / 2]
-
-        let avgBps =
-            if List.isEmpty spreadBpsList then 0m
-            else List.sum spreadBpsList / decimal (List.length spreadBpsList)
+                midpoint spreads.[count / 2 - 1] spreads.[count / 2]
+            else spreads.[count / 2]
 
         Some {
-            MinSpread = List.min sortedSpreads
-            MaxSpread = List.max sortedSpreads
-            AvgSpread = avg
+            MinSpread = spreads.[0]
+            MaxSpread = spreads.[count - 1]
+            AvgSpread = mean
             MedianSpread = median
-            StdDevSpread = stdDev
-            AvgSpreadBps = avgBps
+            StdDevSpread = standardDeviation
+            AvgSpreadBps = totalBps / decimal count
             Count = count
         }
 

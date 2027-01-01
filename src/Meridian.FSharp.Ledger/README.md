@@ -19,6 +19,8 @@ FSharp Ledger contains deterministic ledger models, accounting calculations, rec
 
 ## Layer responsibility
 
+Fund review combines a pre-fee NAV with explicit fee and waterfall inputs. Reconciliation supports retained break identities and grouped settlement proposals within one scope. See the [financial decision guide](../../docs/integrations/fsharp-integration.md#replaying-and-reviewing-financial-decisions).
+
 This layer should express ledger calculations in functional form while keeping persistence and UI concerns outside the project.
 
 ## Key folders and files
