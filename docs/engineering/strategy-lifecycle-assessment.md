@@ -670,6 +670,46 @@ The test drew 250 pairs of a backtest and a later run per row, from daily return
 
 A fan chart shows the first kind of range, so a healthy run would often appear to have failed. The simulated backtests were also free of selection: a backtest chosen as the best of many overstates its result, which raises false alarms further. The limits that do act on losses are stated amounts: the run budget's loss limit, which refuses new risk, and the approved loss tolerance, which is reported here and pauses the run when its draft asks for that.
 
+## Investigating an earlier monitoring reading
+
+Reviewed on 2026-12-27 at `30904479c4317c35eea3e1e985991112f5aa06ad`. This section updates the
+earlier assessment for monitoring. See [the lifecycle investigation](strategy-monitoring-investigation.md)
+for transition evidence, alternatives and follow-up work.
+
+Open a paper or live run in Strategy. Under **What the run has done so far**, select **Compare
+with an earlier reading**. Choose when a dated finding began or a retained observation. The
+browser asks the scoped monitoring endpoint for that precise instant. Compare orders awaiting
+approval, working orders, positions, fill counts, commission coverage, loss tolerance and research
+version. Expand **Compare with research at this time** for the service's measures when available.
+An ended run's final result still belongs to its separate comparison. Use **Latest reading only**
+to close the comparison. **Read again** discards the selection and refreshes the latest reading.
+
+The two columns distinguish the observation capture time from the market date and the read cutoff.
+The latest column uses the first observation in the service's newest-first list. An observation
+can predate the read by days. Counts belong to its activation. The service's run-level measures
+can span activations. The service lists up to 30 observations but uses the entire eligible set.
+A dated finding can reach further back. Operational findings without a start time offer no date
+to inspect. For a tied time the browser withholds the individual row unless the operator selected
+its ID. The run-level reading includes all records at the cutoff, including ties.
+
+This is a reconstruction over the observations readable today with `ObservedAt <= asOf`. A late
+append can change a later reconstruction. The service resolves research and approved terms at
+read time. Unreadable lines cannot be assigned a date. The run may have ended by the cutoff,
+otherwise its earlier runtime activity is unknown. The absence of a finding establishes neither
+resolution nor a return to normal. Monitoring does not establish broker finality or posted results.
+
+Two additional fills, one with a reported commission, separate a reading with one reported fee
+on two fills from a later reading with two reported fees on four fills. This subtraction requires
+one activation, increasing sequence and capture time, consistent cumulative counts and no reported
+unreadable records. No financial amounts are subtracted. An explicitly reported zero counts.
+Incomplete coverage withholds the total. A restart can leave earlier obligations open. Check the
+order book and financial records before acting.
+
+The UI only issues GETs. The service requires the tenant and company, run visibility and either
+ViewStrategies or ManageStrategies. Failed, partial, conflicting or mismatched history is kept
+out of the comparison. Retry the historical read or refresh the run. Switching runs cancels
+pending work. No history is written, no review is recorded and no loss policy changes.
+
 ## Remaining priorities
 
 1. **Decision for the owner: require a retained review for live promotion.** Today a free-text `PAPER_VALIDATION_REVIEWED` value is still accepted. Making `paper-review/{id}` mandatory, separating reviewer from approver, and setting a maximum review age are policy choices that change who can promote.

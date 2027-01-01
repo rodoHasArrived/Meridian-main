@@ -1,5 +1,5 @@
 import { AccountingEvidence } from "./strategy-screen.accounting-evidence";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FinancialValue } from "@/components/meridian/financial-value";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,8 @@ import { apiGetJson } from "@/lib/api";
 import { formatNumber, formatRatioAsPercent, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { workstationRunMonitoringEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import type { StrategyRunActivityStatus, StrategyRunMonitoring, StrategyRunMonitoringFinding, StrategyRunObservation, StrategyRunToleranceReading } from "@/types";
+import { isMonitoring } from "./strategy-screen.monitoring-history";
+import { MonitoringInspector } from "./strategy-screen.monitoring-inspector";
 import { LOSS_TOLERANCE_ACTION } from "./strategy-screen.deployment-draft.format";
 import { MeasureItem } from "./strategy-screen.research-comparison";
 import { formatBehaviourWindow } from "./strategy-screen.research-comparison.format";
@@ -45,20 +47,14 @@ const columns: DenseDataTableColumn<StrategyRunObservation>[] = [
   { id: "positions", label: "Open positions", numeric: true, render: (row) => formatNumber(row.openPositions) }
 ];
 
-function isMonitoring(value: unknown): value is StrategyRunMonitoring {
-  const candidate = value as Partial<StrategyRunMonitoring> | null | undefined;
-  return Boolean(candidate?.activity) && Boolean(candidate?.tolerance) && Array.isArray(candidate?.findings) &&
-    Array.isArray(candidate?.measures) && Array.isArray(candidate?.observations);
-}
-
 function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
   // Without a stated tolerance the findings say why, so there is no figure to set beside nothing.
-  if (reading.lossTolerance === null) return null;
-  const verdict = reading.exceeded === null ? "Cannot be read" : reading.exceeded ? "Passed" : "Not passed";
+  if (reading.lossTolerance == null) return null;
+  const verdict = reading.exceeded == null ? "Cannot be read" : reading.exceeded ? "Passed" : "Not passed";
   return (
     <dl aria-label="Loss tolerance" className="grid gap-2 sm:grid-cols-4">
       <div><dt className="text-muted-foreground">Stated loss tolerance</dt><dd><FinancialValue value={reading.lossTolerance} currency={reading.currency ?? undefined} condition="confirmed" basis="As stated in the deployment draft" /></dd></div>
-      <div><dt className="text-muted-foreground">Largest fall between day closes</dt><dd className="tabular-nums">{reading.maxDrawdown === null ? VALUE_STATE_LABELS.unavailable : amount(reading.maxDrawdown)}</dd></div>
+      <div><dt className="text-muted-foreground">Largest fall between day closes</dt><dd className="tabular-nums">{reading.maxDrawdown == null ? VALUE_STATE_LABELS.unavailable : amount(reading.maxDrawdown)}</dd></div>
       <div><dt className="text-muted-foreground">Tolerance</dt><dd>{verdict}</dd></div>
       <div><dt className="text-muted-foreground">When passed</dt><dd>{LOSS_TOLERANCE_ACTION[reading.onExceeded ?? "warn"]}</dd></div>
     </dl>
@@ -71,33 +67,34 @@ function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
  * repeated here.
  */
 export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
+  return <RunReading key={runId} runId={runId} />;
+}
+
+function RunReading({ runId }: { runId: string }) {
+  const [refresh, setRefresh] = useState(0);
   const [monitoring, setMonitoring] = useState<StrategyRunMonitoring | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback((signal?: AbortSignal) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setBusy(true);
-    return apiGetJson<unknown>(workstationRunMonitoringEndpoint(runId), { signal, allowDevelopmentFallback: false })
+    void apiGetJson<unknown>(workstationRunMonitoringEndpoint(runId), { signal, requireCompleteResponse: true, allowDevelopmentFallback: false })
       .then((next) => {
-        if (signal?.aborted) return;
-        if (isMonitoring(next)) { setMonitoring(next); setError(null); }
+        if (signal.aborted) return;
+        if (isMonitoring(next, runId)) { setMonitoring(next); setError(null); }
         else { setMonitoring(null); setError("What the run has done so far could not be read. This does not mean the run is healthy."); }
       })
       .catch((failure: unknown) => {
-        if (signal?.aborted) return;
+        if (signal.aborted) return;
         const reason = failure instanceof Error && failure.message.trim() ? failure.message.trim().replace(/[.\s]+$/, "") : "the service gave no reason";
         setMonitoring(null);
         setError(`What the run has done so far could not be loaded: ${reason}. This does not mean the run is healthy.`);
       })
-      .finally(() => { if (!signal?.aborted) setBusy(false); });
-  }, [runId]);
-
-  useEffect(() => {
-    setMonitoring(null); setError(null);
-    const controller = new AbortController();
-    void load(controller.signal);
+      .finally(() => { if (!signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [load]);
+  }, [refresh, runId]);
 
   const activity = monitoring ? ACTIVITY[monitoring.activity.status] ?? ACTIVITY.unknown : null;
   const ended = monitoring?.activity.status === "ended";
@@ -107,7 +104,7 @@ export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
         <h4 className="font-semibold">What the run has done so far</h4>
         <div className="flex items-center gap-2">
           {activity ? <StatusBadge status={activity.severity} label={activity.label} /> : null}
-          <Button type="button" variant="outline" size="sm" busy={busy} busyLabel="Reading" onClick={() => void load()}>Read again</Button>
+          <Button type="button" variant="outline" size="sm" busy={busy} busyLabel="Reading" onClick={() => { setMonitoring(null); setError(null); setRefresh(value => value + 1); }}>Read again</Button>
         </div>
       </div>
       {error ? <p role="status">{error}</p> : !monitoring ? <p role="status">Reading what the run has done…</p> : <>
@@ -130,6 +127,8 @@ export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
           </ul>
         ) : null}
         <Tolerance reading={monitoring.tolerance} />
+        <p className="text-muted-foreground">Read {formatTimestamp(monitoring.asOf)} · {monitoring.runMode} run {monitoring.runId}</p>
+        {monitoring.runId === runId ? <MonitoringInspector key={runId} latest={monitoring} /> : null}
         {monitoring.runId === runId ? <AccountingEvidence key={runId + monitoring.asOf} run={monitoring} /> : null}
         {!ended && monitoring.measures.length > 0
           ? <ul aria-label="Behaviour so far compared with the backtest" className="space-y-2">{monitoring.measures.map((measure) => <MeasureItem key={measure.code} measure={measure} />)}</ul>

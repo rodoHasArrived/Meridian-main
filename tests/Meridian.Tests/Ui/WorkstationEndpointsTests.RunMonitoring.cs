@@ -9,6 +9,7 @@ using Meridian.Strategies.Storage;
 using Meridian.Tests.Strategies;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -60,6 +61,62 @@ public sealed partial class WorkstationEndpointsTests
             (await client.GetAsync("/api/workstation/runs/absent/monitoring")).StatusCode.Should().Be(HttpStatusCode.NotFound);
             (await client.GetAsync($"/api/workstation/runs/paper-1/monitoring?asOf={Uri.EscapeDataString(now.AddDays(2).ToString("O"))}"))
                 .StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RunMonitoring_FindingTime_ExcludesTheNextTickAndPreservesPendingOrdersAndPartialFees()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-monitoring-cutoff-");
+        try
+        {
+            var at = new DateTimeOffset(2026, 11, 4, 8, 0, 0, TimeSpan.FromHours(2)).AddTicks(1234567);
+            var clock = new FakeTimeProvider(at.AddHours(1));
+            var store = new JsonlStrategyRunObservationStore(root.FullName);
+            await using var app = await CreateAppAsync(services =>
+            {
+                RegisterRunReadServices(services);
+                services.AddSingleton<TimeProvider>(clock);
+                services.AddSingleton<IStrategyRunObservationStore>(store);
+                services.AddSingleton(sp => new StrategyRunMonitoringService(sp.GetRequiredService<IStrategyRepository>(), store, timeProvider: clock));
+            }, currentUserPermissions: UserPermission.ViewStrategies);
+            var runs = app.Services.GetRequiredService<IStrategyRepository>();
+            await runs.RecordRunAsync(StrategyRunResearchComparisonTests.Research() with { ParameterSet = null });
+            await runs.RecordRunAsync(StrategyRunResearchComparisonTests.Paper() with { ParameterSet = null, EndedAt = null, Metrics = null });
+
+            var first = new StrategyRunObservationDto(
+                "a1-1", "paper-1", "a1", at.AddDays(-1), false, StrategyRunMonitoringTokens.ObservationDayClose, 1,
+                new DateOnly(2026, 11, 3), at, 100_000m, 0m, 90_000m, false, 10_000m, 0.10m, 1,
+                2, 100_000m, 100_000m, 19m, 1, 40, at.AddHours(-12), 4, 0, 2, 1);
+            await store.AppendAsync(first);
+            await store.AppendAsync(first with
+            {
+                ObservationId = "a1-2",
+                Sequence = 2,
+                ObservedAt = at.AddTicks(1),
+                FillCount = 4,
+                FillsWithReportedCommission = 2,
+                OrdersWorking = 0
+            });
+
+            var client = app.GetTestClient();
+            const string route = "/api/workstation/runs/paper-1/monitoring";
+            var current = (await client.GetFromJsonAsync<StrategyRunMonitoringDto>(route, ServerJsonOptions))!;
+            current.Observations[0].FillCount.Should().Be(4);
+            var since = current.Findings.Single(f => f.Code == "outside-research/max-drawdown").Since;
+            since.Should().Be(at);
+            var url = $"{route}?asOf={Uri.EscapeDataString(since!.Value.ToString("O"))}";
+            var earlier = (await client.GetFromJsonAsync<StrategyRunMonitoringDto>(url, ServerJsonOptions))!;
+            earlier.AsOf.Should().Be(at);
+            earlier.Activity.Status.Should().Be(StrategyRunMonitoringTokens.ActivityUnknown);
+            earlier.Observations.Should().ContainSingle().Which.Should().BeEquivalentTo(first);
+            earlier.Observed!.FillCount.Should().Be(2);
+            earlier.Measures.Single(m => m.Code == "max-drawdown").Observed.Should().Be(0.10m);
+            (await store.LoadAsync("paper-1")).Observations.Should().HaveCount(2);
         }
         finally
         {

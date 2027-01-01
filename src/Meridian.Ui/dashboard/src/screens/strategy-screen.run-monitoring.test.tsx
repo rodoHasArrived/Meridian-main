@@ -118,9 +118,152 @@ describe("StrategyRunMonitoringPanel", () => {
   });
 });
 
+describe("Investigating a retained observation", () => {
+  const at = "2026-11-03T08:00:00.1234567+02:00";
+  const old = observation({ observedAt: at, fillCount: 2, fillsWithReportedCommission: 1, commissions: 19,
+    ordersWorking: 1, ordersAwaitingApproval: 2, ordersPlaced: 5, ordersRefused: 0 });
+  const recent = observation({ observationId: "a1-3", sequence: 3, fillCount: 4, fillsWithReportedCommission: 2, ordersPlaced: 5, ordersRefused: 0, commissions: 21 });
+  const latest = monitoring({ observed: { ...monitoring().observed!, fillCount: 4 }, observations: [recent, old], findings: [{ ...monitoring().findings[0], since: at }] });
+  const past = monitoring({ asOf: at, observed: { ...monitoring().observed!, fillCount: 2 }, summary: "Earlier loss recorded.", observations: [old], observationCount: 1,
+    activity: { ...latest.activity, status: "unknown", detail: "Earlier activity is unknown." }, findings: latest.findings });
+  const selector = () => screen.findByRole("combobox", { name: "Compare with an earlier reading" });
+
+  async function inspect(response: unknown = past, initial = latest, selection = "row:a1-2") {
+    const user = userEvent.setup();
+    respondWith(initial);
+    const view = render(<StrategyRunMonitoringPanel runId="paper-1" />);
+    const input = await selector();
+    const request = respondWith(response);
+    await user.selectOptions(input, selection);
+    return { user, request, view };
+  }
+
+  it("uses the exact finding instant and shows partial coverage, pending orders and the historical research comparison without writing", async () => {
+    const { user, request } = await inspect(past, latest, "finding:loss-tolerance-exceeded");
+    const earlier = await screen.findByRole("region", { name: "Selected time" });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(String(request.mock.calls[0][0])).toBe("/api/workstation/runs/paper-1/monitoring?asOf=2026-11-03T08%3A00%3A00.1234567%2B02%3A00");
+    expect(request.mock.calls[0][1]?.method ?? "GET").toBe("GET");
+    expect(earlier).toHaveTextContent("Working orders1");
+    expect(earlier).toHaveTextContent("Awaiting approval2");
+    expect(earlier).toHaveTextContent("1 of 2");
+    expect(earlier).toHaveTextContent("Commission totalIncomplete");
+    expect(earlier).not.toHaveTextContent("19.00");
+    expect(earlier).toHaveTextContent("bt-1 · Same version");
+    expect(earlier).toHaveTextContent("dd-1 · Revision 1");
+    expect(screen.getByText(/2 additional fills · 1 with commission reported/)).toBeInTheDocument();
+    expect(screen.getByText("Engine running it")).toBeInTheDocument();
+    await user.click(screen.getByText("Compare with research at this time"));
+    expect(screen.getByRole("region", { name: "Monitoring history" })).toHaveTextContent("Observed is 1.25x research.");
+    await user.selectOptions(await selector(), "");
+    expect(screen.queryByText("Earlier loss recorded.")).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an earlier working order visible through a restart with no attributable fall", async () => {
+    const zeroFee = { ...old, fillsWithReportedCommission: 2, commissions: 0 };
+    await inspect({ ...past, observations: [zeroFee] },
+      { ...latest, observations: [{ ...recent, activationId: "a2", resumesRun: true, describesWholeAccount: true }, zeroFee],
+        sameStrategyVersion: false, tolerance: { ...latest.tolerance, maxDrawdown: null, exceeded: null } });
+    expect(await screen.findByText(/Earlier orders and positions may still be open/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Selected time" })).toHaveTextContent("Commission total0.00");
+    const current = screen.getByRole("region", { name: "Latest reading" });
+    expect(current).toHaveTextContent("Breach status unknown");
+    expect(current).toHaveTextContent("Different version");
+    expect(current).toHaveTextContent("Account positions");
+    expect(screen.queryByText(/additional fills/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a changed immutable count", { observations: [{ ...old, fillCount: 3 }] }],
+    ["a changed order", { observations: [{ ...old, ordersWorking: 0 }] }],
+    ["an unsubstantiated verdict", { tolerance: { ...latest.tolerance, maxDrawdown: null, exceeded: false } }],
+    ["a malformed version flag", { sameStrategyVersion: "false" }],
+    ["another run", { runId: "other" }],
+    ["another strategy", { strategyId: "s-2" }],
+    ["another mode", { runMode: "Live" }],
+    ["a later tick", { asOf: "2026-11-03T06:00:00.1234568Z" }],
+    ["a future observation", { observations: [old, recent] }],
+    ["a foreign row", { observations: [{ ...old, runId: "other" }] }],
+    ["a missing row", { observations: [] }],
+    ["a substituted row", { observations: [{ ...old, observationId: "a1-1" }] }],
+    ["a current activity assertion", { activity: latest.activity }]
+  ])("rejects %s without replacing the latest reading", async (_, overrides) => {
+    await inspect({ ...past, ...overrides, observationCount: 2 });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    expect(screen.getByText("Engine running it")).toBeInTheDocument();
+    expect(screen.queryByText("Earlier loss recorded.")).not.toBeInTheDocument();
+  });
+
+  it("retries a failed read at the same cutoff and withholds changes when unreadable lines have unknown dates", async () => {
+    const { user } = await inspect(null);
+    const retry = await screen.findByRole("button", { name: "Retry historical read" });
+    const request = respondWith({ ...past, asOf: "2026-11-03T06:00:00.1234567Z", unreadableRecords: 1 });
+    await user.click(retry);
+    expect(await screen.findByText(/Their dates are unknown/)).toBeInTheDocument();
+    expect(new URL(String(request.mock.calls[0][0]), "http://localhost").searchParams.get("asOf")).toBe(at);
+    expect(screen.queryByText(/additional fills/)).not.toBeInTheDocument();
+    respondWith(latest);
+    await user.click(screen.getByRole("button", { name: "Read again" }));
+    expect(await selector()).toHaveValue("");
+    expect(screen.queryByText("Earlier loss recorded.")).not.toBeInTheDocument();
+  });
+
+  it("reads a finding beyond the listed rows without attributing one of two tied records to it", async () => {
+    const other = { ...old, observationId: "a1-1", sequence: 1 };
+    await inspect({ ...past, observations: [old, other], observationCount: 2 },
+      { ...latest, observations: [recent], observationCount: 40 }, "finding:loss-tolerance-exceeded");
+    expect(await screen.findByText(/No unique observation/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing the latest 1 of 40/)).toBeInTheDocument();
+    expect(screen.queryByText(/additional fills/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { fillCount: 1, fillsWithReportedCommission: 1 },
+    { fillCount: 4, fillsWithReportedCommission: 4 },
+    { fillCount: 4, fillsWithReportedCommission: 0 },
+    { fillCount: 4, fillsWithReportedCommission: 5 }
+  ])("withholds impossible cumulative differences for %j", async counters => {
+    await inspect(past, { ...latest, observations: [{ ...recent, ...counters }, old] });
+    expect(await screen.findByText("Earlier loss recorded.")).toBeInTheDocument();
+    expect(screen.queryByText(/additional fills/)).not.toBeInTheDocument();
+  });
+
+  it("rejects partial responses on both reads and never uses a cached reading", async () => {
+    const first = respondWith(latest, 206);
+    render(<StrategyRunMonitoringPanel runId="paper-1" />);
+    expect(await screen.findByText(/does not mean the run is healthy/)).toBeInTheDocument();
+    expect(first.mock.calls[0][1]?.cache).toBe("no-store");
+    respondWith(latest);
+    await userEvent.click(screen.getByRole("button", { name: "Read again" }));
+    const input = await selector();
+    const next = respondWith(past, 206);
+    await userEvent.selectOptions(input, "row:a1-2");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify");
+    expect(next.mock.calls[0][1]?.cache).toBe("no-store");
+  });
+
+  it("discards a delayed response after switching runs", async () => {
+    respondWith(latest);
+    const view = render(<StrategyRunMonitoringPanel runId="paper-1" />);
+    const input = await selector();
+    let resolve!: (response: Response) => void;
+    const promise = new Promise<Response>(done => { resolve = done; });
+    const request = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) => promise);
+    vi.stubGlobal("fetch", request);
+    await userEvent.selectOptions(input, "row:a1-2");
+    respondWith(monitoring({ runId: "paper-2", observations: [], observationCount: 0, findings: [], summary: "Second run" }));
+    view.rerender(<StrategyRunMonitoringPanel runId="paper-2" />);
+    expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    resolve(Response.json(past));
+    expect(await screen.findByText("Second run")).toBeInTheDocument();
+    expect(screen.queryByText("Earlier loss recorded.")).not.toBeInTheDocument();
+  });
+});
+
 it("preserves the observation offset and ticks and rejects a different activation", async () => {
   const observedAt = "2026-11-03T13:00:00.1234567-07:00";
-  respondWith(monitoring({ observations: [observation({ observedAt })] }));
+  respondWith(monitoring({ asOf: "2026-11-03T21:00:00Z", observations: [observation({ observedAt })] }));
   render(<StrategyRunMonitoringPanel runId="paper-1" />);
   await userEvent.selectOptions(await screen.findByRole("combobox", { name: /Investigate/ }), "o:a1-2");
   const get = respondWith({
