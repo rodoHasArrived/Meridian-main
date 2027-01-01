@@ -1186,7 +1186,7 @@ const tradeColumns: DenseDataTableColumn<LiveQuotesTradeRowViewModel>[] = [
   },
   {
     id: "venue",
-    label: "Venue",
+    label: "Venue / reporter",
     className: "font-mono text-muted-foreground",
     render: (trade) => trade.venueLabel
   }
@@ -1194,7 +1194,7 @@ const tradeColumns: DenseDataTableColumn<LiveQuotesTradeRowViewModel>[] = [
 
 function TradesTable({ market }: { market: LiveQuotesTradesSection }) {
   return (
-    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]">
+    <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,27rem),1fr))]">
       <DenseDataTable
         columns={tradeColumns}
         rows={market.tradeDisplayRows}
@@ -1210,7 +1210,7 @@ function TradesTable({ market }: { market: LiveQuotesTradesSection }) {
         caption={market.tradesTableCaption}
         virtualization={denseTableVirtualization(market.tradeDisplayRows.length)}
       />
-      <div id={market.tradesDetailPanelId} tabIndex={-1} aria-live="polite">
+      <div id={market.tradesDetailPanelId} tabIndex={-1} aria-live="polite" className="min-w-0 [&_dd]:basis-[16rem]">
         {market.selectedTradeDetail ? (
           <EntitySummary
             eyebrow={market.selectedTradeDetail.eyebrow}

@@ -21,7 +21,17 @@ public sealed record TradeDataResponse(
     // Retained local identity for a print without a provider identifier or sequence.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? ArrivalId = null
-);
+)
+{
+    /// <summary>Reporting status from the participant and retained origin, independent of the execution venue.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsOffExchange => Origin?.ResolveOffExchange(StreamId, Venue);
+
+    /// <summary>Keep the numeric contract and supply exact text beyond JavaScript's safe integer range.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SequenceNumberText => SequenceNumber is > 9_007_199_254_740_991L or < -9_007_199_254_740_991L
+        ? SequenceNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+}
 
 /// <summary>
 /// Response DTO for the trades endpoint, wrapping a list of recent trades.
