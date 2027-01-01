@@ -115,6 +115,25 @@ it("exports only my active cases with service-projected age, SLA and both deadli
   expect(csvHandoff).not.toContain("cash-1");
 });
 
+it("reads one typed residual once and distinguishes missing, zero and multiple handoff values", () => {
+  const zero = {
+    kind: "Value" as const, unit: " USD ", actual: null, expected: null, variance: null, tolerance: null,
+    actualExact: "123456789012345678.9000", expectedExact: "123456789012345678.9000", varianceExact: "0.0000"
+  };
+  let reads = 0;
+  const measure = { ...zero, expectedExact: "123456789012345678.9001",
+    get varianceExact() { reads++; return "-0.0001"; } };
+  const rows = [[measure], [zero], [{ ...zero, actualExact: null, actual: 0 }],
+    [{ ...zero, expectedExact: "0." + "1".repeat(29) }], [measure, zero]];
+  const csv = openCaseHandoffCsv(rows.map((measures, i) => ({ ...breaks[0], breakId: String(i), measures })),
+    new Date("2026-10-02T05:30:00Z"));
+  expect(reads).toBe(1);
+  expect(csv.split("\n").slice(1).map(line => line.split(",").slice(14, 17))).toEqual([
+    ["-0.0001", "USD", "−0.0001 USD"], ["0.0000", "USD", "0.0000 USD"],
+    ["", "", "Not available"], ["", "", "Not available"], ["", "", "Multiple"]
+  ]);
+});
+
 it("uses elapsed hours for open case handoff without treating absent SLA data as zero", () => {
   const csv = openCaseHandoffCsv([
     { ...breaks[0], team: "=Untrusted" },

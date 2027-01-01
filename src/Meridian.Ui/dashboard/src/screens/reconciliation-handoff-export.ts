@@ -1,7 +1,7 @@
 import { formatFixed } from "@/lib/format";
 import { safeTableCsv } from "@/lib/table-workbench";
 import type { ReconciliationBreakQueueItem } from "@/types";
-import { caseResidual, caseResidualUnit, caseVarianceLabel } from "./reconciliation-case-values";
+import { caseHandoffVariance } from "./reconciliation-case-values";
 
 export function isOpenCase(row: ReconciliationBreakQueueItem) {
   return row.status === "Open" || row.status === "InReview";
@@ -17,12 +17,12 @@ export function openCaseHandoffCsv(filtered: readonly ReconciliationBreakQueueIt
   ], filtered.filter(isOpenCase).map((row) => {
     const detected = Date.parse(row.detectedAt);
     const elapsed = asOf.getTime() - detected;
-    const residual = caseResidual(row);
+    const { residual, unit, label } = caseHandoffVariance(row);
     return [
       row.breakId, row.runId, row.fundAccountId, row.strategyName, row.category, row.status, row.assigneeId ?? row.assignedTo,
       row.team, row.detectedAt, elapsed >= 0 ? Number(formatFixed(elapsed / 3_600_000, 2)) : null, row.ageBand,
       row.slaState, row.slaDueAt, row.followUpDueDate, typeof residual === "string" ? { kind: "decimal" as const, value: residual } : residual,
-      caseResidualUnit(row), caseVarianceLabel(row), row.version, exportedAt
+      unit, label, row.version, exportedAt
     ];
   }));
 }
