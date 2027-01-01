@@ -136,6 +136,8 @@ module internal ServicingAggregate =
 
     let bookDrawdown recordedAt lotId (servicing: LoanServicingStateDto) amount tradeDate settleDate externalRef =
         if lotId = Guid.Empty then invalidArg (nameof lotId) "Missing drawdown identity."
+        if servicing.DrawdownLots |> Seq.exists (fun lot -> lot.LotId = lotId) then
+            invalidArg (nameof lotId) "This drawdown identity has already been applied."
         let lot = DrawdownLotDto(lotId, tradeDate, settleDate, amount, amount, externalRef)
         let updatedTotalDrawn = servicing.TotalDrawn + amount
         let nextRevision = servicing.ServicingRevision + 1L
@@ -510,6 +512,9 @@ module internal ServicingAggregate =
         { Servicing = updated; AppliedAmount = appliedAmount }
 
     let postDailyAccrual recordedAt entryId (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (accrualDate: DateOnly) =
+        if entryId = Guid.Empty then invalidArg (nameof entryId) "Missing accrual identity."
+        if servicing.AccrualEntries |> Seq.exists (fun entry -> entry.AccrualEntryId = entryId) then
+            invalidArg (nameof entryId) "This accrual identity has already been applied."
         let annualRate =
             if terms.RateTypeKind = RateTypeKind.Fixed then
                 decimalOrDefault terms.FixedAnnualRate 0m
@@ -596,7 +601,6 @@ module internal ServicingAggregate =
         // becomes a receivable. PIK interest never consumes prepaid interest.
         let prepaidInterestConsumed = min (max 0m servicing.Balances.PrepaidInterest) (max 0m interestAmount)
 
-        if entryId = Guid.Empty then invalidArg (nameof entryId) "Missing accrual identity."
         let entry =
             DailyAccrualEntryDto(
                 entryId,
