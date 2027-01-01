@@ -12,8 +12,49 @@ namespace Meridian.Tests.Ui;
 
 public sealed partial class WorkstationEndpointsTests
 {
-    [Fact]
-    public async Task AssetLiabilityAnalysisIsRetainedImmutableListedAndComparableThroughTheAccountRoute()
+    [Theory]
+    [InlineData("110.00000000000000000000000000001")]
+    [InlineData("\"110.00000000000000000000000000001\"")]
+    [InlineData("1e-29")]
+    [InlineData("\"1,100\"")]
+    [InlineData("\"110-\"")]
+    [InlineData("\" 110\"")]
+    [InlineData("\"1.1e2\"")]
+    public async Task AssetLiabilityRejectsInexactOrInvalidPaymentsBeforeRetainingRuns(string token)
+    {
+        using var fixture = await BondEndpointFixture.CreateAsync();
+        await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
+            currentUserTenantId: fixture.Scope.TenantId, currentUserCompanyId: fixture.Scope.CompanyId, mapLedgerApi: true);
+        var client = app.GetTestClient();
+        var profile = new AlmLiabilityProfileDto("payments", "Payments", "v1", "synthetic", [],
+            [new("y1", fixture.Date.AddYears(1), "USD", 110m, AlmLiabilityBasis.Contractual, "Payment")]);
+        var analysis = new AssetLiabilityAnalysisRequest(fixture.Context, profile, [new("USD", 100m, "statement")],
+            null, fixture.Date.AddYears(1), AlmBucketFrequency.Monthly)
+        { RunId = "precision" };
+        var dedication = new AssetLiabilityDedicationRequest(fixture.Context, profile, "USD", analysis.OpeningLiquidity, [], analysis.HorizonEnd)
+        { RunId = "precision" };
+
+        async Task RejectAsync<T>(string path, T request)
+        {
+            var body = JsonSerializer.SerializeToNode(request, BondWorkflowEndpointsTests.Transport)!;
+            body["liabilities"]!["flows"]![0]!["amount"] = System.Text.Json.Nodes.JsonNode.Parse(token);
+            using var content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            using var rejected = await client.PostAsync(path, content);
+            rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await rejected.Content.ReadAsStringAsync()).Should().Contain("exact decimal");
+            using var missing = await client.GetAsync(path + "/precision");
+            missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        await RejectAsync(fixture.Route + "/asset-liability", analysis);
+        await RejectAsync(fixture.Route + "/asset-liability-dedication", dedication);
+    }
+
+    [Theory]
+    [InlineData("1.1e2")]
+    [InlineData("\"110\"")]
+    [InlineData("110")]
+    public async Task AssetLiabilityAnalysisIsRetainedImmutableListedAndComparableThroughTheAccountRoute(string token)
     {
         using var fixture = await BondEndpointFixture.CreateAsync();
         await using var app = await CreateAppAsync(fixture.Configure, currentUserPermissions: UserPermission.ViewLedgerReports,
@@ -26,7 +67,10 @@ public sealed partial class WorkstationEndpointsTests
             fixture.Date.AddYears(1), AlmBucketFrequency.Quarterly)
         { RunId = "alm-endpoint-1" };
 
-        using var analyzed = await client.PostAsJsonAsync(fixture.Route + "/asset-liability", request, BondWorkflowEndpointsTests.Transport);
+        var body = JsonSerializer.SerializeToNode(request, BondWorkflowEndpointsTests.Transport)!;
+        body["liabilities"]!["flows"]![0]!["amount"] = System.Text.Json.Nodes.JsonNode.Parse(token);
+        using var content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+        using var analyzed = await client.PostAsync(fixture.Route + "/asset-liability", content);
         analyzed.StatusCode.Should().Be(HttpStatusCode.OK);
         using (var json = JsonDocument.Parse(await analyzed.Content.ReadAsStringAsync()))
         {

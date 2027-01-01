@@ -1,3 +1,4 @@
+import { parseAlmInput } from "@/lib/alm-input";
 import { PaymentTiming } from "./alm-payment";
 import { RetainedFunding } from "./retained-funding";
 import { stressLevers } from "@/lib/alm-funding-stress";
@@ -134,12 +135,8 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
   }
 
   const run = () => guarded(async (signal) => {
-    let liabilities: AlmLiabilityProfile | null = null;
-    let liquidity: AlmOpeningLiquidity[];
-    try {
-      if (liabilitySource === "profile") liabilities = JSON.parse(profile);
-      liquidity = JSON.parse(opening || "[]");
-    } catch { throw new Error("Liability profile and opening liquidity must be valid JSON."); }
+    const liabilities = liabilitySource === "profile" ? parseAlmInput<AlmLiabilityProfile>(profile, "Liability profile") : null;
+    const liquidity = parseAlmInput<AlmOpeningLiquidity[]>(opening || "[]", "Opening liquidity");
     if (liabilitySource === "profile" && !Array.isArray(liabilities?.flows)) throw new Error("The liability profile needs a flows array.");
     if (!Array.isArray(liquidity)) throw new Error("Opening liquidity must be an array.");
     if (liabilitySource === "arrangement" && !arrangement.trim()) throw new Error("Enter a financial arrangement definition.");
@@ -148,17 +145,17 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
     const keyRateTenorsYears = parseTenors(tenors);
     let reinvestmentRows: AlmReinvestmentAssumption[] | undefined;
     if (reinvestment.trim()) {
-      try { reinvestmentRows = JSON.parse(reinvestment); } catch { throw new Error("Reinvestment assumptions must be valid JSON."); }
+      reinvestmentRows = parseAlmInput(reinvestment, "Reinvestment assumptions");
       if (!Array.isArray(reinvestmentRows)) throw new Error("Reinvestment assumptions must be an array.");
     }
     let stressRows: AlmFundingStress[] | undefined;
     if (stresses.trim()) {
-      try { stressRows = JSON.parse(stresses); } catch { throw new Error("Funding stresses must be valid JSON."); }
+      stressRows = parseAlmInput(stresses, "Funding stresses");
       if (!Array.isArray(stressRows)) throw new Error("Funding stresses must be an array.");
     }
     let additionalBases: AlmLiabilityDiscount[] | undefined;
     if (moreBases.trim()) {
-      try { additionalBases = JSON.parse(moreBases); } catch { throw new Error("Further liability discount bases must be valid JSON."); }
+      additionalBases = parseAlmInput(moreBases, "Further liability discount bases");
       if (!Array.isArray(additionalBases)) throw new Error("Further liability discount bases must be an array.");
     }
     const identity = runId.trim() || crypto.randomUUID(); setRunId(identity);

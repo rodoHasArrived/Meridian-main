@@ -23,7 +23,7 @@ public static partial class LedgerEndpoints
             Guid ledgerBookId, Guid accountId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
             {
-                var request = await BondWorkflowEndpoints.BodyAsync<AssetLiabilityAnalysisRequest>(context).ConfigureAwait(false);
+                var request = await BondWorkflowEndpoints.AlmBodyAsync<AssetLiabilityAnalysisRequest>(context).ConfigureAwait(false);
                 if (request.OpeningLiquidity is null || (request.Liabilities is null) == (request.ArrangementDefinition is null))
                     return Results.BadRequest(new { error = "Supply opening liquidity and exactly one liability source: a manual profile or a hypothetical arrangement." });
                 var store = context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>();
@@ -94,7 +94,7 @@ public static partial class LedgerEndpoints
             Guid ledgerBookId, Guid accountId, HttpContext context) =>
             await ExecuteAccountOversightAsync(context, ledgerBookId, accountId, false, async scope =>
             {
-                var request = await BondWorkflowEndpoints.BodyAsync<AssetLiabilityDedicationRequest>(context).ConfigureAwait(false);
+                var request = await BondWorkflowEndpoints.AlmBodyAsync<AssetLiabilityDedicationRequest>(context).ConfigureAwait(false);
                 if (request.Liabilities is null || request.OpeningLiquidity is null || request.Candidates is null)
                     return Results.BadRequest(new { error = "Supply a liability profile, opening cash and a candidate list (which may be empty)." });
                 var store = context.RequestServices.GetRequiredService<BondWorkspaceSnapshotStore>();

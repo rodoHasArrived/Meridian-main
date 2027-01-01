@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Meridian.Application.FixedIncome;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.FixedIncome;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Identity.Auth;
 using Meridian.Instruments.FixedIncome;
 using Meridian.Ui.Shared.Services;
@@ -18,6 +19,9 @@ namespace Meridian.Ui.Shared.Endpoints;
 public static class BondWorkflowEndpoints
 {
     internal static readonly JsonSerializerOptions Json = CreateJson();
+
+    // Admission only. Retained runs and other bond workflows keep their existing wire policy.
+    private static readonly JsonSerializerOptions AlmInput = CreateJson(requireExactInput: true);
 
     public static void MapBondWorkflowEndpoints(this WebApplication app)
     {
@@ -235,8 +239,10 @@ public static class BondWorkflowEndpoints
             .GetAsync(scope.TenantId!, scope.CompanyId!, studyId, context.RequestAborted);
     }
 
-    internal static async Task<T> BodyAsync<T>(HttpContext context) =>
-        await context.Request.ReadFromJsonAsync<T>(Json, context.RequestAborted).ConfigureAwait(false)
+    internal static Task<T> AlmBodyAsync<T>(HttpContext context) => BodyAsync<T>(context, AlmInput);
+
+    internal static async Task<T> BodyAsync<T>(HttpContext context, JsonSerializerOptions? options = null) =>
+        await context.Request.ReadFromJsonAsync<T>(options ?? Json, context.RequestAborted).ConfigureAwait(false)
         ?? throw new ArgumentException("A workflow request body is required.");
 
     internal static async Task<IResult> ExecuteAsync(Func<Task<IResult>> action)
@@ -250,22 +256,40 @@ public static class BondWorkflowEndpoints
         catch (TimeoutException) { return Results.Problem("Retained bond evidence is locked; retry shortly.", statusCode: 503); }
     }
 
-    private static JsonSerializerOptions CreateJson()
+    private static JsonSerializerOptions CreateJson(bool requireExactInput = false)
     {
         var options = UiEndpoints.CreateEndpointJsonOptions();
         options.NumberHandling = JsonNumberHandling.AllowReadingFromString;
         options.Converters.Add(new JsonStringEnumConverter());
-        options.Converters.Add(new ExactDecimalConverter());
+        options.Converters.Add(new ExactDecimalConverter(requireExactInput));
         return options;
     }
 
-    private sealed class ExactDecimalConverter : JsonConverter<decimal>
+    private sealed class ExactDecimalConverter(bool requireExactInput) : JsonConverter<decimal>
     {
-        public override decimal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            reader.TokenType == JsonTokenType.Number && reader.TryGetDecimal(out var numeric) ? numeric
-            : reader.TokenType == JsonTokenType.String && decimal.TryParse(reader.GetString(),
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var text) ? text
-            : throw new JsonException("An exact decimal amount is required.");
+        public override decimal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            const NumberStyles styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+            if (requireExactInput)
+            {
+                // The schedule reader also accepts grouped strings and trailing signs.
+                // Keep the narrower bond grammar before checking the original digits.
+                if (reader.TokenType == JsonTokenType.Number ||
+                    (reader.TokenType == JsonTokenType.String &&
+                     decimal.TryParse(reader.GetString(), styles, CultureInfo.InvariantCulture, out _)))
+                {
+                    using var token = JsonDocument.ParseValue(ref reader);
+                    if (SecurityScheduleDecimal.TryRead(token.RootElement, out var exact))
+                        return exact;
+                }
+                throw new JsonException("An exact decimal is required. Use an ungrouped value that fits without rounding.");
+            }
+
+            return reader.TokenType == JsonTokenType.Number && reader.TryGetDecimal(out var numeric) ? numeric
+                : reader.TokenType == JsonTokenType.String && decimal.TryParse(reader.GetString(), styles, CultureInfo.InvariantCulture, out var text) ? text
+                : throw new JsonException("An exact decimal amount is required.");
+        }
+
         public override void Write(Utf8JsonWriter writer, decimal value, JsonSerializerOptions options) =>
             writer.WriteStringValue(value.ToString(CultureInfo.InvariantCulture));
     }

@@ -31,6 +31,13 @@ public sealed partial class WorkstationEndpointsTests
         analyzed.EnsureSuccessStatusCode();
         var path = fixture.Route + "/asset-liability-alternatives";
         var request = new AssetLiabilityAlternativesRequest("funding-base", [new("Sell", [new(fixture.Security, -100m, 100m)])]) { RunId = "funding-sale" };
+        var invalid = JsonSerializer.SerializeToNode(request, transport)!;
+        invalid["alternatives"]![0]!["trades"]![0]!["transactionCost"] = "0.00000000000000000000000000001";
+        using var rejected = await client.PostAsJsonAsync(path, invalid, transport);
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var absent = await client.GetAsync(path + "/funding-sale");
+        absent.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
         using var response = await client.PostAsJsonAsync(path, request, transport);
         response.EnsureSuccessStatusCode();
         var result = (await response.Content.ReadFromJsonAsync<AssetLiabilityAlternativesResult>(transport))!;

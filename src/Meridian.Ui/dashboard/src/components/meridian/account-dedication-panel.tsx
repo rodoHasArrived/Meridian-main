@@ -1,3 +1,4 @@
+import { parseAlmInput } from "@/lib/alm-input";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -76,9 +77,9 @@ export function AccountDedicationPanel({ bookId, accountId, asOf, propose = prop
   }
 
   const run = () => guarded(async (signal) => {
-    let liabilities: AlmLiabilityProfile; let liquidity: AlmOpeningLiquidity[]; let offered: AlmDedicationCandidate[];
-    try { liabilities = JSON.parse(profile); liquidity = JSON.parse(opening || "[]"); offered = JSON.parse(candidates || "[]"); }
-    catch { throw new Error("Liability profile, opening cash and candidates must be valid JSON."); }
+    const liabilities = parseAlmInput<AlmLiabilityProfile>(profile, "Liability profile");
+    const liquidity = parseAlmInput<AlmOpeningLiquidity[]>(opening || "[]", "Opening cash");
+    const offered = parseAlmInput<AlmDedicationCandidate[]>(candidates || "[]", "Candidate bonds");
     if (!Array.isArray(liabilities?.flows)) throw new Error("The liability profile needs a flows array.");
     if (!Array.isArray(liquidity) || !Array.isArray(offered)) throw new Error("Opening cash and candidates must be arrays.");
     if (!/^[A-Z]{3}$/.test(currency.trim())) throw new Error("Enter the ISO currency to fund.");
