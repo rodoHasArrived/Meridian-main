@@ -17,8 +17,10 @@ Started from `774d9152be34244dfeb1d1e41bea5332f87a3ba7` on main after
 [Phase 1](https://github.com/rodoHasArrived/Meridian-main/pull/5128). Scoped research
 projects, experiments, attempt receipts, results and lineage were available in the host
 and typed browser client. No additional service, persistence or execution route was required.
-The final local verification base was `5e0aac67a3`, including the dashboard dependency
-updates at `c9704a692a` and the historical data routing changes.
+The full local gate used base `5e0aac67a3`, including the dashboard dependency updates
+at `c9704a692a` and the historical data routing changes. The branch later incorporated
+`ecb0945c27` at `e6865bd48a`. The upstream changes included retained market data
+protection and a Data screen message. They did not modify the workspace.
 
 ### Reproduce the browser journey
 
@@ -177,6 +179,34 @@ At 200% a dismissible backfill toast covered part of the Activity text. The unde
 colors meet the normal text threshold. This measurement cannot certify visibility
 through an overlay. None of these incomplete checks came from the strategy workspace.
 
+### Local gate results
+
+The full local run used `bash scripts/ci.sh --jobs 1` at `5ae9191791` in the isolated
+Linux process namespace below. It ran Node 24.19.0, npm 11.9.0, Python 3.12.14 and
+.NET 10.0.100. The local run excludes integration and performance categories from .NET.
+`buildctl gated-tests --base origin/main` found no environment-gated cases referencing
+the 82 changed paths. The GitHub integration gate remains authoritative.
+
+| Check | Result |
+| --- | --- |
+| Browser build | `npm ci`, `npm run build`, `npm run typecheck:strict` and the production asset validator passed. Vite reported large chunks. |
+| Browser lint | `npm run lint` passed with zero errors. All 76 warnings were in unchanged files. The typography check passed. |
+| Dashboard tests | `npm test` ran 1,053 files in 132 batches. 11,893 tests passed and the opt-in coupon benchmark was skipped. The benchmark passed separately with `MERIDIAN_COUPON_BENCH=1`. |
+| .NET checks | Restore, whitespace formatting, repository checks and both Release builds passed. The web workstation build reported 1,988 warnings and the test build reported 153. Neither had errors. |
+| .NET tests | All 29 groups passed. The report counted 58,665 passed, zero failed and zero skipped. |
+| Documentation | Passed both generation passes, documentation checks and provider coverage checks. The AI inventory covered 319 items and the skills check covered 28 skills. |
+| Workflow tests | Passed. The primary suite reported 3,486 tests including 29 skips, zero failures, zero errors and no quarantined modules. The additional groups of 18, 266 and 19 tests also passed. |
+
+After integrating `ecb0945c27`, the browser strict type check, lint, design-system check
+and all 14 production views passed again. All 80 focused dashboard tests passed, including
+the opt-in benchmark and upstream Data screen coverage. The combined Release build
+passed with 2,134 warnings and no errors. The focused .NET filter above passed all
+502 tests with no skips.
+
+The [Phase 3 handoff](research-execution-progress.md#phase-3-handoff) can use the
+verified navigation and evidence identities. Full historical chart and trade replay
+still requires a storage decision. No live execution path was added or exercised.
+
 ### Verification environment
 
 The initial local gate caught two incomplete TypeScript test records and the missing
@@ -187,10 +217,10 @@ checkout at one revision for the entire gate. Use the Linux command below if the
 lacks the per-process children file.
 
 The standalone `python build/scripts/docs/validate-doc-hashes.py --summary` remains
-nonzero. A clean archive of `5e0aac67a3` reported 81 findings. The same check reported
-76 on the branch after reviewing and refreshing only `SRC-UI` and `SRC-UI-DASHBOARD`
-and generating the two local manifests. All remaining findings appeared in the base
-report. Unrelated module fingerprints were left intact.
+nonzero. Clean archives of `5e0aac67a3` and `ecb0945c27` reported the same 81 findings.
+The same check reported 76 on the branch after reviewing and refreshing only `SRC-UI`
+and `SRC-UI-DASHBOARD` and generating the two local manifests. All remaining findings
+appeared in the base report. Unrelated module fingerprints were left intact.
 
 ## Test map
 

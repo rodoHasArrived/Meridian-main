@@ -23,6 +23,9 @@ succeeded for that change. Phase 2 started from `774d9152be` on main. The scoped
 attempt, result and lineage APIs were present. No new backend or migration was needed.
 The branch incorporated the dashboard dependency updates at `c9704a692a` and the
 historical data routing changes through `5e0aac67a3` before the full rerun.
+All four [local validation lanes](research-execution-validation.md#local-gate-results)
+passed at `5ae9191791`. The branch then integrated main through `ecb0945c27` at
+`e6865bd48a`. The research workspace files were unchanged by that merge.
 
 ## Handoff
 
