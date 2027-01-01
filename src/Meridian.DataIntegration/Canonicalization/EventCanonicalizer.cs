@@ -65,7 +65,9 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
         var useStockCodes = !feedAware || raw.Payload is not Trade print || HasStockCodes(raw.Source, print.Origin);
         var canonicalVenue = raw.Payload switch
         {
-            Trade { Origin.IsOffExchange: true } => null,
+            Trade { Origin: { } origin } execution when (feedAware
+                ? origin.ResolveOffExchange(raw.Source, execution.Venue)
+                : origin.IsOffExchange) is true => null,
             Trade { Origin.Exchange: { } reference } => reference.Type == "exchange" ? reference.Mic : null,
             Trade execution when feedAware => useStockCodes
                 ? _venues.TryMapVenue(execution.Venue, raw.Source, execution.Origin?.Feed) : null,

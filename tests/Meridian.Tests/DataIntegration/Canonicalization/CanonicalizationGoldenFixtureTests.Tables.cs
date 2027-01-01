@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.Catalog;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Core.Serialization;
 using Meridian.DataIntegration.Canonicalization;
 using Meridian.Domain.Events;
 using NSubstitute;
@@ -12,6 +13,69 @@ namespace Meridian.Tests.DataIntegration.Canonicalization;
 
 public sealed partial class CanonicalizationGoldenFixtureTests
 {
+    [Theory]
+    [InlineData("sip", "A")]
+    [InlineData("sip", "B")]
+    [InlineData("sip", "C")]
+    [InlineData("delayed_sip", "A")]
+    [InlineData("delayed_sip", "B")]
+    [InlineData("delayed_sip", "C")]
+    public void FinraParticipantCannotBecomeAnExecutionVenue(string feed, string tape)
+    {
+        var raw = StockPrint("ALPACA", "D", feed, tape, "I");
+        var trade = (Trade)raw.Payload;
+        var codes = ConditionCodeMapper.LoadFromJson("""{"version":1,"mappings":{"ALPACA":{"I":"OddLot"}}}""");
+        var venues = VenueMicMapper.LoadFromJson("""{"version":1,"mappings":{"ALPACA":{"D":"XNAS"}}}""");
+        var symbols = Substitute.For<ICanonicalSymbolRegistry>();
+        var pinned = new EventCanonicalizer(symbols, codes, venues, 5);
+        var earlier = new EventCanonicalizer(symbols, codes, venues, 1);
+        earlier.Canonicalize(raw).CanonicalVenue.Should().Be("XNAS");
+        pinned.Canonicalize(raw).CanonicalVenue.Should().BeNull();
+        _canonicalizer.Canonicalize(raw).CanonicalVenue.Should().BeNull();
+        trade.IsOffExchange.Should().BeTrue();
+        trade.Origin!.ReportingFacilityCode.Should().BeNull();
+        trade.Origin.IsOffExchange.Should().BeNull();
+
+        var historical = new HistoricalTrade(trade.Symbol, trade.Timestamp, "D", trade.Price,
+            trade.Size, "10", ["I"], tape, "alpaca")
+        { Origin = trade.Origin };
+        var stored = new MarketEvent(trade.Timestamp, trade.Symbol, MarketEventType.HistoricalTrade,
+            historical, 1, "alpaca");
+        var restored = (Trade)RoundTrip(raw).Payload;
+        restored.IsOffExchange.Should().BeTrue();
+        restored.NativeIdentity().Should().Be(trade.NativeIdentity());
+        var copy = (HistoricalTrade)RoundTrip(stored).Payload;
+        copy.IsOffExchange.Should().BeTrue();
+        copy.Origin!.ReportingFacilityCode.Should().BeNull();
+
+        static MarketEvent RoundTrip(MarketEvent row)
+        {
+            var codec = MarketDataJsonContext.Default.MarketEvent;
+            var json = JsonSerializer.Serialize(row, codec);
+            return JsonSerializer.Deserialize(json, codec)!;
+        }
+    }
+
+    [Theory]
+    [InlineData("OTHER", "sip", "C", "D")]
+    [InlineData("ALPACA", "iex", "C", "D")]
+    [InlineData("ALPACA", "boats", "C", "D")]
+    [InlineData("ALPACA", "overnight", "C", "D")]
+    [InlineData("ALPACA", "sip", "O", "D")]
+    [InlineData("ALPACA", "sip", null, "D")]
+    [InlineData("ALPACA", "sip", "C", "V")]
+    public void ClassificationRequiresARecognizedConsolidatedParticipant(
+        string source, string feed, string? tape, string venue)
+    {
+        var raw = StockPrint(source, venue, feed, tape, "I");
+        var trade = (Trade)raw.Payload;
+        trade.IsOffExchange.Should().BeNull();
+        var history = new HistoricalTrade(trade.Symbol, trade.Timestamp, venue, trade.Price,
+            trade.Size, "10", ["I"], tape, source)
+        { Origin = trade.Origin };
+        history.IsOffExchange.Should().BeNull();
+    }
+
     [Fact]
     public void PublishedDefaults_MatchEveryReviewedMapping()
     {

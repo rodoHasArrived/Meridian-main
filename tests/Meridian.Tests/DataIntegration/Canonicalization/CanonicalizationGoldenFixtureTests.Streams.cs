@@ -57,6 +57,31 @@ public sealed partial class CanonicalizationGoldenFixtureTests
     }
 
     [Fact]
+    public async Task Alpaca_FinraParticipantKeepsMissingAndExplicitFacilitiesDistinct()
+    {
+        var sink = new TestMarketEventPublisher();
+        var publisher = new CanonicalizingPublisher(sink, _canonicalizer, dualWrite: false);
+        var quotes = new QuoteCollector(publisher);
+        var trades = new TradeDataCollector(publisher, quotes);
+        await using var client = new AlpacaFrames(trades, quotes);
+        client.SubscribeTrades(new SymbolConfig("AAPL")).Should().BePositive();
+
+        const string prints = """
+            [{"T":"t","S":"AAPL","i":11,"x":"D","z":"C","p":25,"s":7,"c":["@","T","I"],"t":"2026-12-31T05:00:00.123456Z"},
+             {"T":"t","S":"AAPL","i":12,"x":"D","f":" ","z":"C","p":25,"s":3,"c":["@","T","I"],"t":"2026-12-31T05:00:01Z"}]
+            """;
+        await client.Receive(prints);
+        await client.Receive(prints);
+
+        var events = sink.PublishedEvents.Where(e => e.Payload is Trade).ToArray();
+        events.Should().HaveCount(2).And.OnlyContain(e => e.CanonicalVenue == null);
+        var executions = events.Select(e => (Trade)e.Payload).ToArray();
+        executions.Should().OnlyContain(t => t.Venue == "D" && t.IsOffExchange == true);
+        executions.Select(t => t.Origin!.ReportingFacilityCode).Should().Equal(null, " ");
+        executions.Sum(t => t.Price * t.Quantity).Should().Be(250m);
+    }
+
+    [Fact]
     public async Task Massive_OffExchangeContingentTradesKeepExactQuantityWithoutCreatingHalts()
     {
         var sink = new TestMarketEventPublisher();

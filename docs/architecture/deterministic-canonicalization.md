@@ -276,11 +276,17 @@ The [venue table](../../config/venue-mapping.json) maps raw identifiers to [ISO 
 | Alpaca | `B` on SIP or delayed SIP | `XBOS` |
 | Alpaca | `B` on BOATS | `OCEA` |
 | Alpaca | `B` without feed or on derived overnight | Unresolved |
-| Alpaca | `D` | Unresolved execution venue. Preserve the native reporting facility. |
+| Alpaca | `D` on SIP or delayed SIP tapes A, B and C | FINRA off-exchange report. The execution venue stays unresolved. |
 | Massive | 1 / 12 / 15 | `XASE` / `XNAS` / `IEXG` |
 | Massive | 17 | `XPHL` in the provider's reference |
 | Massive | 4 or a TRF report | Unresolved execution venue |
 | IB | `ISLAND` / `SMART` | `XNAS` / unresolved routing directive |
+
+Use `Trade.IsOffExchange` or `HistoricalTrade.IsOffExchange` when counting executions. These
+properties combine the retained origin with the reporting participant. The origin alone can lack
+the specific facility. A FINRA participant code cannot supply a missing UTP sub-market, establish
+a trade correction relationship or identify the execution venue. Replay derives the classification
+from the retained fields without changing the stored observation or its identity.
 
 For Massive trades the retained [exchange reference](https://massive.com/docs/rest/stocks/market-operations/exchanges) takes precedence, even if the provider ID was unresolved. An off-exchange report never inherits the listing market's MIC. For quotes with side provenance both prices must be present and both sides must resolve to the same exchange for a shared MIC. The individual bid and ask identities stay on the quote. A rolling order-flow window from either provider can include multiple venues. Its triggering trade cannot establish a MIC for the whole window.
 

@@ -56,8 +56,23 @@ public sealed record TradeOrigin(string Feed, DateOnly TradingDate, string? Trad
         return FormattableString.Invariant($"t:{timestamp.UtcTicks}:{remainder}");
     }
 
+    /// <summary>Classification from facility and exchange evidence on the origin alone.</summary>
     public bool? IsOffExchange => ReportingFacilityId.HasValue || ReportingFacilityCode is not null || Exchange?.IsReportingFacility is true
         ? true : Exchange?.Type == "exchange" ? false : null;
+
+    /// <summary>
+    /// Include the participant carried on the trade. CTA and UTP identify FINRA with D.
+    /// This establishes off-exchange reporting without identifying the ADF or a particular TRF.
+    /// </summary>
+    public bool? ResolveOffExchange(string? source, string? participant)
+    {
+        if (IsOffExchange is { } known)
+            return known;
+
+        return Exchange is null && participant == "D" && Feed is "sip" or "delayed_sip" &&
+            Tape is "A" or "B" or "C" && string.Equals(source, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase)
+            ? true : null;
+    }
 }
 
 public enum QuoteSizeUnit { Unknown, RoundLots, Shares, BaseAsset, Contracts }
