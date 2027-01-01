@@ -60,7 +60,7 @@ public sealed class ResearchWorkingSetMarketDataDependencySource(IResearchWorkin
     /// The earliest day the working set needs kept: its range start, or the start of an earlier
     /// sealed partition carried into the range, whichever is earlier.
     /// </summary>
-    private static DateOnly EarliestSealedDay(ResearchWorkingSetManifest set) =>
+    internal static DateOnly EarliestSealedDay(ResearchWorkingSetManifest set) =>
         set.Entries
             .Where(static entry => entry.PeriodStart is not null)
             .Select(static entry => entry.PeriodStart!.Value)

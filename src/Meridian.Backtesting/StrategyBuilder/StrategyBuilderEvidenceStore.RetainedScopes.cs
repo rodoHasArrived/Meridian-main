@@ -16,7 +16,11 @@ public sealed record StrategyBuilderRetainedEvidenceScope(
     DateTimeOffset RecordedAt,
     IReadOnlyList<string>? Symbols,
     DateOnly From,
-    DateOnly To);
+    DateOnly To)
+{
+    public string? WorkingSetId { get; init; }
+    public string? DatasetIdentity { get; init; }
+}
 
 /// <summary>Every retained research record's data scope, and how many records could not be vouched for.</summary>
 public sealed record StrategyBuilderRetainedEvidenceScan(
@@ -68,7 +72,18 @@ public sealed partial class StrategyBuilderEvidenceStore
 
                 records.Add(new StrategyBuilderRetainedEvidenceScope(
                     record.EvidenceId, definitionId, record.Kind, record.RecordedAt, SymbolsOf(record),
-                    EarliestDayRead(record), record.Assumptions.To));
+                    EarliestDayRead(record), record.Assumptions.To)
+                {
+                    WorkingSetId = string.IsNullOrWhiteSpace(record.Assumptions.WorkingSetId)
+                        ? null : record.Assumptions.WorkingSetId.Trim(),
+                    DatasetIdentity = record.Kind switch
+                    {
+                        StrategyBuilderEvidenceKind.Backtest => record.Backtest?.DatasetIdentity,
+                        StrategyBuilderEvidenceKind.WalkForward => record.WalkForward?.Diagnostics?.DatasetIdentity,
+                        StrategyBuilderEvidenceKind.SourceAgreement => record.SourceAgreement?.DatasetIdentity,
+                        _ => null
+                    }
+                });
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or NotSupportedException)
             {

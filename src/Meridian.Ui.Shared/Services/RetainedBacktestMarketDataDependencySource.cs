@@ -29,11 +29,13 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
 
     private readonly IStrategyRepository _runs;
 
+    private readonly StorageOptions? _options;
     private readonly bool _wrongRoot;
 
     public RetainedBacktestMarketDataDependencySource(IStrategyRepository runs,
         StorageOptions? options = null, IOperationalCaseHistoryStore? history = null)
     {
+        _options = options;
         _runs = runs ?? throw new ArgumentNullException(nameof(runs));
         // A host can attest only its actual journal, using the same root as the publication lease.
         _wrongRoot = options is not null && (runs is not StrategyRunStore store
@@ -51,7 +53,9 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
             return MarketDataDependencyScan.Unavailable(SourceName,
                 "This host cannot verify the strategy journal under its configured market-data root.");
         var dependencies = new List<MarketDataDependency>();
+        var references = new RetainedWorkingSetReferences();
         var endedWithoutResult = 0;
+        string? problem = null;
         try
         {
             await foreach (var run in _runs.GetAllRunsAsync(ct).WithCancellation(ct).ConfigureAwait(false))
@@ -59,11 +63,31 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
                 if (run.RunType != RunType.Backtest)
                     continue;
 
+                if (run.Metrics is { Request: null })
+                {
+                    problem = "A retained backtest result lacks the request needed to determine its market-data scope.";
+                    continue;
+                }
+
                 var dependency = ToDependency(run);
                 if (dependency is null)
                     endedWithoutResult++;
                 else
+                {
                     dependencies.Add(dependency);
+                    if (run.Metrics?.Request is { } request)
+                    {
+                        var evidence = run.Metrics.ResearchWorkingSet;
+                        var id = request.ResearchWorkingSetId ?? evidence?.WorkingSetId;
+                        references.Add(id, run.DatasetIdentity);
+                        if (evidence is not null)
+                        {
+                            if (id != evidence.WorkingSetId)
+                                problem = "A retained backtest names different working sets in its request and result.";
+                            references.Add(id, evidence.DatasetIdentity);
+                        }
+                    }
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -85,10 +109,14 @@ public sealed class RetainedBacktestMarketDataDependencySource : IMarketDataDepe
                 "This repository cannot attest complete strategy-run history for market-data disposal.");
         }
 
+        if (problem is not null)
+            return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Unavailable, dependencies, problem);
+
         var detail = endedWithoutResult > 0
             ? $"{endedWithoutResult} backtest run(s) ended without a retained result and are not dependents."
             : null;
-        return new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Complete, dependencies, detail);
+        var scan = new MarketDataDependencyScan(SourceName, MarketDataDependencyCoverageStatus.Complete, dependencies, detail);
+        return await references.IncludeAsync(scan, _options, ct).ConfigureAwait(false);
     }
 
     /// <summary>The market data a backtest run depends on, or <c>null</c> when it retains nothing that does.</summary>
