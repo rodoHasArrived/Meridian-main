@@ -105,10 +105,9 @@ public sealed record HistoricalSourcePolicy
             problems.Add(refusal!);
         if (!string.IsNullOrWhiteSpace(Use) && (char.IsAsciiDigit(Use.Trim()[0]) || HistoricalSourceResolver.ParseUse(Use) is null))
             problems.Add("use must be research, backtest, display, redistribution or valuation.");
-        if (PinnedSources is { Count: > 32 })
-            problems.Add("At most 32 sources may be pinned.");
-        if (PinnedSources?.Any(string.IsNullOrWhiteSpace) == true)
-            problems.Add("Pinned source names cannot be empty.");
+        HistoricalSourcePins.Parse(PinnedSources, out var pinError);
+        if (pinError is not null)
+            problems.Add(pinError);
         if (!string.IsNullOrWhiteSpace(Completeness))
         {
             var completeness = HistoricalAcquisitionAdmission.Parse(Completeness);
@@ -187,6 +186,9 @@ public sealed record HistoricalSourceCandidate(
     string? Health = null,
     string? HealthDetail = null)
 {
+    /// <summary>Revision of the concrete instance, when available before dispatch.</summary>
+    public string? InstanceRevision { get; init; }
+
     /// <summary>
     /// This candidate with health taken from an assessment of its retained receipts. An assessment
     /// for another source is ignored.
@@ -223,7 +225,11 @@ public sealed record HistoricalSourceEvaluation(
     bool Eligible,
     int? Rank,
     DeclarativeInstrumentResolution? Instrument,
-    IReadOnlyList<HistoricalSourceFinding> Findings);
+    IReadOnlyList<HistoricalSourceFinding> Findings)
+{
+    /// <summary>Configuration observed during resolution. Use sourceId@instanceRevision to require it on acquisition.</summary>
+    public string? InstanceRevision { get; init; }
+}
 
 /// <summary>The explainable outcome of resolving a requirement against every known source.</summary>
 /// <param name="Requirement">The requirement as evaluated.</param>
@@ -275,9 +281,10 @@ public static class HistoricalSourceResolver
         if (requirement.EffectiveCompleteness < HistoricalAcquisitionAdmission.MinimumFor(requirement.Use))
             throw new ArgumentException($"{requirement.Use} use cannot allow partial acquisitions.", nameof(requirement));
 
-        var pinned = requirement.PinnedSources is { Count: > 0 } pins
-            ? pins.Select(static p => p.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase)
-            : null;
+        var pinned = HistoricalSourcePins.Parse(requirement.PinnedSources, out var pinError);
+        if (pinError is not null)
+            throw new ArgumentException(pinError, nameof(requirement));
+
         var evaluations = new List<(HistoricalSourceCandidate Candidate, HistoricalSourceEvaluation Evaluation)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var candidate in candidates)
@@ -289,7 +296,7 @@ public static class HistoricalSourceResolver
 
         var eligible = evaluations
             .Where(static e => e.Evaluation.Eligible)
-            .OrderBy(e => pinned is null ? 0 : IndexOf(requirement.PinnedSources!, e.Candidate.SourceId))
+            .OrderBy(e => pinned?.Rank(e.Candidate.SourceId) ?? 0)
             .ThenBy(static e => HealthTier(e.Candidate.Health))
             .ThenBy(static e => e.Candidate.Priority)
             .ThenBy(static e => e.Candidate.SourceId, StringComparer.Ordinal)
@@ -308,7 +315,7 @@ public static class HistoricalSourceResolver
     private static HistoricalSourceEvaluation Evaluate(
         HistoricalSourceRequirement requirement,
         HistoricalSourceCandidate candidate,
-        HashSet<string>? pinned)
+        HistoricalSourcePins? pinned)
     {
         var findings = new List<HistoricalSourceFinding>();
         void Block(string code, string detail) => findings.Add(new(code, detail, true));
@@ -318,8 +325,8 @@ public static class HistoricalSourceResolver
             Block($"source-{candidate.State.ToLowerInvariant()}",
                 candidate.StateDetail ?? $"The source is {candidate.State.ToLowerInvariant()} and cannot serve new requests.");
 
-        if (pinned is not null && !pinned.Contains(candidate.SourceId))
-            Block("not-pinned", "The request is pinned to other sources for reproducibility.");
+        if (pinned?.Check(candidate) is { } finding)
+            findings.Add(finding);
 
         var uses = candidate.PermittedUses ?? InternalUses;
         if (!uses.Contains(requirement.Use))
@@ -385,7 +392,8 @@ public static class HistoricalSourceResolver
         }
 
         var ordered = findings.OrderByDescending(static f => f.Blocking).ToArray();
-        return new(candidate.SourceId, candidate.Kind, !ordered.Any(static f => f.Blocking), null, instrument, ordered);
+        return new(candidate.SourceId, candidate.Kind, !ordered.Any(static f => f.Blocking), null, instrument, ordered)
+        { InstanceRevision = candidate.InstanceRevision };
     }
 
     /// <summary>0 for healthy or unassessed sources, 1 for degraded, 2 for failing.</summary>
@@ -399,17 +407,6 @@ public static class HistoricalSourceResolver
 
     private static string Detail(HistoricalSourceCandidate candidate)
         => string.IsNullOrWhiteSpace(candidate.HealthDetail) ? string.Empty : $" ({candidate.HealthDetail})";
-
-    private static int IndexOf(IReadOnlyList<string> pins, string sourceId)
-    {
-        for (var i = 0; i < pins.Count; i++)
-        {
-            if (string.Equals(pins[i].Trim(), sourceId, StringComparison.OrdinalIgnoreCase))
-                return i;
-        }
-
-        return int.MaxValue;
-    }
 
     /// <summary>Parses a use name (case-insensitive); null when unknown.</summary>
     public static HistoricalDataUse? ParseUse(string? value)
