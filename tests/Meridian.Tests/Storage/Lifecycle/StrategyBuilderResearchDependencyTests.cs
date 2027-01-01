@@ -42,6 +42,42 @@ public sealed class StrategyBuilderResearchDependencyTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyStudies_KeepSharedRetiredSeal_AndRefreshTheRegisterOnEachScan()
+    {
+        var spy = WriteExpiredPartition("SPY");
+        WriteExpiredPartition("TLT");
+        var options = new StorageOptions { RootPath = _root };
+        var sets = new FileResearchWorkingSetStore(options);
+        var start = Day.AddDays(1);
+        var end = start.AddDays(365);
+        var seal = await sets.SealAsync(new("Training", ["SPY", "TLT"], start, end), "analyst");
+        var store = new StrategyBuilderEvidenceStore(_root);
+        var source = new StrategyBuilderResearchMarketDataDependencySource(store, options);
+        for (var i = 0; i < 2; i++)
+        {
+            var study = Record(start.AddDays(120), end);
+            var bound = study with { Assumptions = study.Assumptions with { WorkingSetId = seal.WorkingSetId } };
+            (await store.AppendEvidenceAsync("tenant", "company", bound)).Should().BeTrue();
+        }
+
+        await sets.RetireAsync(seal.WorkingSetId, "Complete", "analyst");
+        var scan = await source.ScanAsync();
+        scan.Status.Should().Be(MarketDataDependencyCoverageStatus.Complete, scan.Detail);
+        scan.Dependencies.Should().ContainSingle(d => d.DependencyId == $"retained-working-set:{seal.WorkingSetId}" && d.From == Day);
+        scan.Dependencies.Count(d => d.From == start).Should().Be(2);
+        var assessor = Assessor(source);
+        (await assessor.RevalidateAsync(new FileInfo(spy))).Decision.Should().Be(MarketDataDispositionDecision.BlockedByRetainedDependency);
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.ScanAsync(cancelled.Token));
+        var path = Path.Combine(FileResearchWorkingSetStore.DirectoryFor(_root), $"{seal.WorkingSetId}.json");
+        File.Delete(path);
+        (await assessor.RevalidateAsync(new FileInfo(spy))).Decision.Should().Be(MarketDataDispositionDecision.BlockedByIncompleteCoverage);
+        File.Exists(spy).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task RetentionSweep_PreservesDataRetainedResearchRead_AndDisposesOfTheRest()
     {
         var spy = WriteExpiredPartition("SPY");

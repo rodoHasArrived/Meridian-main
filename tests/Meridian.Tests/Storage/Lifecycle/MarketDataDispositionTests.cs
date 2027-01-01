@@ -191,6 +191,85 @@ public sealed class MarketDataDispositionTests : IDisposable
     }
 
     [Fact]
+    public async Task ResultWithoutRequest_CannotAttestCompleteCoverage()
+    {
+        var runs = new StrategyRunStore();
+        var run = CompletedBacktest("partial", OldDay, OldDay, "SPY");
+        await runs.RecordRunAsync(run with { Metrics = run.Metrics! with { Request = null! } });
+        var scan = await new RetainedBacktestMarketDataDependencySource(runs).ScanAsync();
+        scan.Status.Should().Be(MarketDataDependencyCoverageStatus.Unavailable);
+        scan.Detail.Should().Contain("request");
+    }
+
+    [Theory]
+    [InlineData("intact")]
+    [InlineData("missing")]
+    [InlineData("digest")]
+    [InlineData("layout")]
+    [InlineData("schema")]
+    [InlineData("conflict")]
+    public async Task RetiredSeal_RetainedRunStillProtectsCarryIn_AfterRestart(string scenario)
+    {
+        const string prices = "{\"price\":101.250001,\"quantity\":125}\n";
+        var path = WriteExpiredPartition("SPY", "Trade", OldDay, prices);
+        var unused = WriteExpiredPartition("QQQ", "Trade", OldDay);
+        var day = OldDay.AddDays(1);
+        var options = new StorageOptions { RootPath = _storageRoot };
+        var sets = new FileResearchWorkingSetStore(options);
+        var seal = await sets.SealAsync(new("Baseline", ["SPY"], day, day), "analyst");
+        seal.Entries.Single().PeriodStart.Should().Be(OldDay);
+        await sets.RetireAsync(seal.WorkingSetId, "Finished study", "analyst");
+        var journal = new FileOperationalCaseHistoryStore(_storageRoot);
+        var runs = new StrategyRunStore(journal);
+        var source = new RetainedBacktestMarketDataDependencySource(runs, options, journal);
+        var assessor = CreateAssessor([source, new ResearchWorkingSetMarketDataDependencySource(sets, options)],
+            new FileMarketDataPreservationHoldStore(_storageRoot));
+        (await assessor.RevalidateAsync(new FileInfo(path))).Decision.Should().Be(MarketDataDispositionDecision.Eligible);
+
+        var id = scenario == "missing" ? $"ws-{new string('a', 32)}" : seal.WorkingSetId;
+        var digest = scenario == "digest" ? new string('a', 64) : seal.DatasetIdentity;
+        var run = CompletedBacktest("run-sealed", day, day, "SPY");
+        var metrics = run.Metrics!;
+        await runs.RecordRunAsync(run with
+        {
+            Metrics = metrics with
+            {
+                Request = metrics.Request with { ResearchWorkingSetId = id },
+                ResearchWorkingSet = new(scenario == "conflict" ? $"ws-{new string('b', 32)}" : id,
+                    "Baseline", digest, seal.SealedAtUtc, seal.SealedAtUtc, 1, [], "NotEstablished")
+            }
+        });
+
+        if (scenario == "layout")
+            options = options with { DatePartition = DatePartition.Monthly };
+        if (scenario == "schema")
+        {
+            var manifest = Path.Combine(FileResearchWorkingSetStore.DirectoryFor(_storageRoot), $"{id}.json");
+            await File.WriteAllTextAsync(manifest, "{\"schemaVersion\":999}");
+        }
+
+        var reopened = new FileOperationalCaseHistoryStore(_storageRoot);
+        var reader = new RetainedBacktestMarketDataDependencySource(new StrategyRunStore(reopened), options, reopened);
+        var scan = await reader.ScanAsync();
+        scan.Dependencies.Should().Contain(d => d.DependencyId == "strategy-run:run-sealed" && d.From == day);
+        var intact = scenario == "intact";
+        scan.Status.Should().Be(intact ? MarketDataDependencyCoverageStatus.Complete
+            : MarketDataDependencyCoverageStatus.Unavailable, scan.Detail);
+        if (intact)
+        {
+            var refreshed = await assessor.RevalidateAsync(new FileInfo(path));
+            refreshed.Decision.Should().Be(MarketDataDispositionDecision.BlockedByRetainedDependency);
+            refreshed.BlockingReferences.Should().Contain($"retained-working-set:{id}");
+            (await FileResearchWorkingSetStore.CheckReplayAsync(_storageRoot, id, ["SPY"], day, day))
+                .Permitted.Should().BeFalse();
+        }
+
+        await CreateSweep(30, [reader]).ExecuteMaintenanceAsync(MaintenanceTaskType.RetentionEnforcement);
+        (await File.ReadAllTextAsync(path)).Should().Be(prices);
+        File.Exists(unused).Should().Be(!intact, "incomplete coverage must protect even unrelated candidates");
+    }
+
+    [Fact]
     public async Task RetentionSweep_PreservesDataReadByARetainedBacktest_AndDisposesOfTheRest()
     {
         // Fixture A: a retained backtest read SPY over January 2024; AAPL was never read.

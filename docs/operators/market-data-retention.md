@@ -27,10 +27,20 @@ folders and links. A file is deleted only when the disposition assessor rates it
 | `BlockedByUnreadableHoldRegister` | The hold register failed its content hash or has an unknown schema. Nothing is deleted on a guess. |
 | `BlockedByIncompleteCoverage` | A dependency source (retained backtests, Strategy Builder research) could not report completely. |
 | `BlockedByUnidentifiedScope` | The symbol or observation period cannot be read from the path. |
-| `BlockedByRetainedDependency` | A retained backtest run or Strategy Builder research record read this symbol and period. |
+| `BlockedByRetainedDependency` | A working set or retained research reference covers this partition. |
 
-Unknown is never treated as absent. Governed reports and reconciliation casework read the ledger,
-Security Master and statements, not stored market-data partitions, so they do not keep files here.
+A `retained-working-set:ws-…` reference means a retained run or Strategy Builder study
+names that seal. Its protection survives retirement. A file named for the previous session
+can contain prices from the study window. The host conservatively keeps every event type
+for the seal's symbols from its earliest partition through the end of the seal. This can
+include prices the run never read. A separate run reference describes its own date range.
+
+If coverage is incomplete, inspect the source detail. Check the original manifest and
+continuity checkpoint together, the host layout and the dataset identity recorded with
+the result. Restore matching evidence from a verified backup if necessary, then preview
+again. Resealing today's files creates a different ID. A complete scan covers these
+registered sources only. Use holds for additional known requirements such as external
+reports. See the [financial lifecycle review](../engineering/retained-research-preservation.md).
 
 ## What can delete data
 

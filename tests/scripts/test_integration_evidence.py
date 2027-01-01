@@ -1,6 +1,7 @@
 """Exercise same-run integration receipt reuse against actual files and job gates."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -176,6 +177,27 @@ class IntegrationEvidenceTests(unittest.TestCase):
             "filter": "Category=Integration&Category!=LiveProvider",
             "database": MODULE.COMPANION_DATABASE,
         })
+
+    def test_coverage_is_fully_parsed_and_hashed_without_whole_file_reads(self):
+        relative = "direct-lending-integrations/coverage.cobertura.xml"
+        path = self.results / relative
+        body = b'<coverage line-rate="0.75">' + b'<line hits="1"/>' * 20000
+        data = body + b"</coverage>"
+        path.write_bytes(data)
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("whole-file read")):
+            inventory = MODULE.evidence(self.results)["files"]
+        self.assertEqual(inventory[relative], hashlib.sha256(data).hexdigest())
+        for tail in (b"", b"</wrong>", b"</coverage><extra/>"):
+            with self.subTest(tail=tail):
+                path.write_bytes(body + tail)
+                with self.assertRaises(MODULE.ET.ParseError):
+                    MODULE.evidence(self.results)
+
+    def test_nested_coverage_cannot_supply_the_root_rate(self):
+        path = self.results / "direct-lending-integrations/coverage.cobertura.xml"
+        path.write_text('<coverage><coverage line-rate="1"/></coverage>')
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            MODULE.evidence(self.results)
 
     def test_missing_or_invalid_coverage_rejects_certification(self):
         path = self.results / "direct-lending-integrations/coverage.cobertura.xml"
