@@ -21,7 +21,8 @@ full browser suite passed. The remaining local failure groups passed on separate
 `6ed5e08827`. [Meridian CI](https://github.com/rodoHasArrived/Meridian-main/actions/runs/52935945391)
 succeeded for that change. Phase 2 started from `774d9152be` on main. The scoped project,
 attempt, result and lineage APIs were present. No new backend or migration was needed.
-The branch then fast-forwarded to `c9704a692a` for the dashboard dependency updates.
+The branch incorporated the dashboard dependency updates at `c9704a692a` and the
+historical data routing changes through `5e0aac67a3` before the full rerun.
 
 ## Handoff
 

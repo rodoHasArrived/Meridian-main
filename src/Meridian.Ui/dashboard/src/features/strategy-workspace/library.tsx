@@ -43,8 +43,8 @@ function columns(): DenseDataTableColumn<Row>[] {
     { id: "lifecycle", label: "Lifecycle", render: row => <State value={row.lifecycle} /> },
     { id: "research", label: "Research", render: row => <>{row.research}
       {row.blockers && <Link className="strategy-link block" to={strategyLink(row, { ...row.review, inspector: "findings" })}>Review findings</Link>}</> },
-    { id: "paper", label: "Paper", render: row => row.paper },
-    { id: "live", label: "Live", render: row => row.live },
+    { id: "paper", label: "Paper", className: "min-w-24 wrap-normal", render: row => row.paper },
+    { id: "live", label: "Live", className: "min-w-24 wrap-normal", render: row => row.live },
     { id: "backtest", label: "Last backtest", render: row => <><Stamp value={row.backtest} />
       {row.result && <Link className="strategy-link block" to={strategyLink(row, row.result)}>Review result</Link>}</> },
     { id: "activity", label: "Last activity", render: row => <Stamp value={row.activity} /> }

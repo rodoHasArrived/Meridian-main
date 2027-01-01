@@ -17,7 +17,8 @@ Started from `774d9152be34244dfeb1d1e41bea5332f87a3ba7` on main after
 [Phase 1](https://github.com/rodoHasArrived/Meridian-main/pull/5128). Scoped research
 projects, experiments, attempt receipts, results and lineage were available in the host
 and typed browser client. No additional service, persistence or execution route was required.
-The verification base includes the dependency updates through `c9704a692a`.
+The final local verification base was `5e0aac67a3`, including the dashboard dependency
+updates at `c9704a692a` and the historical data routing changes.
 
 ### Reproduce the browser journey
 
@@ -69,7 +70,7 @@ corporate actions and live data coverage unverified.
 
 ### Phase 2 verification notes
 
-- The focused browser suite passed 66 cases across the workspace, deployment drafts,
+- The focused browser suite passed 67 cases across the workspace, deployment drafts,
   monitoring, run context and documented CSS breakpoints. TypeScript caught missing
   fields in two test records. They now supply the full saved definition and dates.
 - Chromium 151.0.7922.173 exercised the strategy journey at 1366 × 768, 1440 × 900 and
@@ -81,6 +82,10 @@ corporate actions and live data coverage unverified.
   `EnableWindowsTargeting=true` succeeded with analyzer warnings. `dotnet test` on
   that build passed 501 cases with no skips. The filter used
   `FullyQualifiedName~ResearchProject|FullyQualifiedName~StrategyBuilder|FullyQualifiedName~ResearchWorkingSet|FullyQualifiedName~PromotionServiceTests|FullyQualifiedName~LiveTradingEngineTests|FullyQualifiedName~StrategyArtifactAndLiveAuthorizationTests|FullyQualifiedName~StrategyDeploymentDraftService`.
+- The screenshot catalog now includes `W05L` for the new route alongside the existing
+  `W05` overview. Its synthetic history contains both original preview runs in the
+  run-summary format. Empty history would hide those rows on the overview.
+  All 61 screenshot workflow tests and 125 Node capture, scenario and smoke tests passed.
 - An earlier workstation suite stopped on the route inventory. The navigation test now
   includes the library and still checks the complete ordered set of Strategy destinations.
 - The CSS tier test caught two off-tier workspace breakpoints. The split layout now
@@ -93,10 +98,30 @@ corporate actions and live data coverage unverified.
 - At 1366 × 768, the equity axis clipped the first digit of a six-digit balance. The
   Builder chart now reserves space for the full label. The browser measures SVG bounds.
   A light theme callout measured 4.33:1 for normal text. The workspace now uses the
-  foreground token on tinted guidance.
+  foreground token on tinted guidance. A narrow assumptions panel keeps each date
+  intact when a window spans two lines.
+- Strict browser captures of `W05` and `W05L` passed using
+  `npm run screenshots -- --capture W05,W05L --strict` with a temporary output directory.
+  The read-only library exposed a wrap inside the Live status. Both runtime columns
+  now have room for “Unknown” at 1440 px.
 - A separate AI review identified risks in project and evidence selection, stale writes,
   snapshot ordering, read-only states, run identity and inspector focus. Regression checks
   exercise those paths. The review does not constitute human approval.
+
+### Verification environment
+
+The initial local gate caught two incomplete TypeScript test records and the missing
+screenshot entry. A benchmark fixture also saw a commit change during its run and the
+provider test's stubbed `dotnet` intercepted the PowerShell tool launcher. The individual
+modules passed on a stable commit with the native PowerShell executable. Keep the
+checkout at one revision for the entire gate. Use the Linux command below if the host
+lacks the per-process children file.
+
+The standalone `python build/scripts/docs/validate-doc-hashes.py --summary` remains
+nonzero. A clean archive of `5e0aac67a3` reported 81 findings. The same check reported
+76 on the branch after reviewing and refreshing only `SRC-UI` and `SRC-UI-DASHBOARD`
+and generating the two local manifests. All remaining findings appeared in the base
+report. Unrelated module fingerprints were left intact.
 
 ## Test map
 
