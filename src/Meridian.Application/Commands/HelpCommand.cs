@@ -192,6 +192,9 @@ REQUIRED OPTIONS:
     --statement-source-path <path>             Source file or directory path
     --statement-broker <broker>                Broker schema for canonical import (samplebroker)
     --statement-date <yyyy-MM-dd>              Statement date for canonical import
+
+OPTIONAL:
+    --statement-compare-cash                   With --statement-validate, compare booked and available closes (camt.053/BAI2)
     --statement-selector <selector>            Select a camt.053 statement listed by --statement-validate
 
 EXAMPLES:

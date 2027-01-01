@@ -26,6 +26,7 @@ public sealed record StatementSourceDocument(
     string? MappingProfileId = null,
     string? ExternalAccountId = null)
 {
+    internal ClosingCashCapture? ClosingCash { get; init; }
     public string? StatementSelector { get; init; }
     public DateOnly? BankStatementDate { get; init; }
     public string? ExpectedBankCurrency { get; init; }
