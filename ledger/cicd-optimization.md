@@ -5,6 +5,13 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2027-01-01 · main c9704a692ae25d0f38dfcc165cdb61cf396a5239 · week 1
+UTC Dec 18 09 to Jan 1 09, 18,437 runs, 85 partitions max 972. 864 runs / 2,327 jobs sampled.
+Dec 28 07 onward Meridian CI completed PR n=264 latest attempts 16,425 raw runner-min, 975 cancelled.
+Full green first attempts n=166 median/max seconds both 1,519/8,023 vs Dec 27 1,450/21,217 (different queues),
+quality elapsed 1,516.5/8,023. .NET 1,355/1,904, browser 937/1,266, docs 652/855, integration 1,032.5/1,430,
+quality 3/11. Job creation to start medians 7–17, quality tail p95 643. Classic protection 403.
+
 ### 2026-12-28 · main 39e1327dca1bd4ca14543db49efd0405b5e23a4a · PR follow-up only
 UTC 07:16:31–08:59:09, 52246378365 n=1. Both gates 6,158s vs 1,951s on #4962, different scheduling.
 .NET 1,078s, docs/workflows 716, browser 1,178, integration 1,136, quality 3. Job creation to start
@@ -42,19 +49,10 @@ PR follow-up only, Dec 28 06:14:45–06:47:16 UTC, n=1, 52237811013. Both gates 
   e9abbc721), 16 stale generated files, 29 two dashboard governance findings that were on main 14:34Z (14
   browser, 15 .NET). 23 of 71 runs failed more than one lane.
 
-### 2026-12-24 run 2 · main a6823f54 · week 4 (compressed)
-
-Dec 11–25 01:20Z 22,391 runs. Since Dec 22 PR n=289 both median 2,303s, p90 11,561, max 17,302.
-.NET 1,153, browser 884, docs 745, integration 1,010, quality 3. Lane delay 443–505s, runner 3,793s/run.
-PR cancelled share 14%. Last day ~23,800 runner-min and up to 20 concurrent jobs.
-
-### 2026-12-23 and 24 (13:40Z) · main 198c2c43 and ba8e244a · week 4 (compressed)
-
-- Attempt-one full green PRs since Dec 22 to Dec 24 13:40Z, n=244: both gates median 1,788s, p90 6,616;
-  .NET 1,135, browser 878, docs/workflows 750, integration 1,000; runner 3,772s per run. Since Dec 16
-  n=378: both 1,512s, .NET 1,104, browser 832, docs/workflows 732, integration 964, runner 3,647s.
-  Quality-gate wait p90 1,606s. Cancelled share 14.3% (14 days), 5.5% (Dec 22 to 24 13:40Z).
-- Since #4701: .NET artifact 33.5 to 18.4 MB. Secret Scan PR job 83s, checkout 75 of it.
+### 2026-12-23–24 (compressed)
+Since Dec 22 full green PRs to Dec 24 13:40 n=244 both checks median 1,788s, p90 6,616.
+To Dec 25 01:20 n=289 both 2,303s p90 11,561. .NET 1,153, browser 884, docs 745, integration 1,010, quality 3.
+PR cancelled share 14%. #4701 .NET artifact 33.5 to 18.4 MB.
 
 ### 2026-12-15 · main dcd0e9d0 · week 3 (compressed)
 
@@ -80,6 +78,20 @@ PR cancelled share 14%. Last day ~23,800 runner-min and up to 20 concurrent jobs
   two-pass replacement 10m16s.
 
 ## Recommendations
+
+#### 2027-01-01
+- **cicd-optimization-032** Stream integration_evidence.py hashes and Cobertura parsing through EOF.
+  30 green logs incl 53017340185 receipt 18.182s median, 24.547 max. Synthetic 46 MB three pairs
+  452,948 to 21,188 KiB median peak RSS, 5.945 to 2.692s, same receipt. Expect seconds on integration only.
+- **cicd-optimization-033** Require actual passing results in merge-dotnet-shard-summaries.py and match
+  Actions SHA/run/attempt. Baseline accepted all 29 dry-run entries without evidence. Reliability only.
+  Both raised/reviewed Jan 1, unresolved on main, draft [#5135](https://github.com/rodoHasArrived/Meridian-main/pull/5135)
+  2e202dc95e. Human governance review required. Measure 30 matched successes over >=7 days, integrity first.
+- **cicd-optimization-034** Rejected Jan 1. Two-worker ordering replay on those 30 logs saves 0.33s median, map slice 516s later.
+- 012 green 52238398046. 030/031 merged incl #4986. 52993761892 ten pilot passes, six files.
+  22 Golden PR greens pilot 404.5s, browser 47. Wait for 30 and WPF. 025 five Vitest pairs 53009711347 green,
+  decision artifact unreadable, owner review. 014 nightly red 53074498856. 015 cancelled 52232566947.
+  003/004 open, cancellation 5.9%. ci-health-031 72 cancelled pushes. Keep 016/018/021/022/028/029 owner-held.
 
 #### 2026-12-27 status updates
 
@@ -199,7 +211,6 @@ New findings therefore start at 011. Search both places before numbering.
   It and -011 do not touch the same files except docs.
 
 #### 2026-12-23 run 2 status updates
-
 - **cicd-optimization-018** New, owner decision. 16 PRs merged Dec 11–23 with verify-desktop failed on
   the merged head: #4083 #4131 #4132 #4134 #4139 #4141 #4143 #4146 #4158 #4159 #4414 #4437 #4456 #4461
   #4518 #4610. In 13 the run finished after the merge; in 3 (#4456 #4518 #4610) it was already red.
@@ -242,6 +253,12 @@ New findings therefore start at 011. Search both places before numbering.
 
 ## Run log
 
+### 2027-01-01 · week 1 · merge gate, builds and tests
+37 workflows, deep Meridian CI, shared PostgreSQL, certification. Compared Dec 6/27/28. All 33 PR references merged.
+.NET last 116/166. 032/033 #5135, 157 passed 3 pwsh skipped, hygiene clean. 53119470361 pending at submission,
+Maintenance 53119470442 started. No full local financial, Windows or release run. Separate PR run 53115039158
+two tax-lot failures Jan 1 posting vs 2026 period. Preserve failures. Next check TRX summary counters and #5135.
+
 ### 2026-12-28 · week 4 · Golden Path evidence follow-up
 031 #4986 on work. Fresh Linux pilot 10/10, six files, eight ready stages, real empty filter rejected.
 123 focused tests, 59 gate simulations, 22 TRX cases, actionlint and hygiene passed. Windows unexecuted.
@@ -249,18 +266,9 @@ Meridian CI 52246378365 attempt 1 all five jobs green, script suite 3,755 passed
 52246378366 green. Golden Path 52246378440, CI, Roadmap Source Docs and CodeQL skipped on draft.
 No manual validation dispatch. 030 performance and hosted Golden Path proof remain outstanding.
 
-### 2026-12-27 · week 4 · platform and evidence
-
-Reviewed 37 workflows, especially Golden Path, Windows, Meridian, repair, docs, release and certification.
-Compared Dec 24 runs and neighboring ledgers (dev-pace absent). All 32 prior referenced PRs merged.
-030/031 in draft [#4962](https://github.com/rodoHasArrived/Meridian-main/pull/4962) at 4ea1a90cea. 119 targeted tests passed, actionlint and hygiene clean. Docs regen exit 1 only for LFS-equivalent PNGs and Graphviz comments, excluded.
-No full local CI, Windows, PostgreSQL, release or manual validation dispatch.
-Follow-up Dec 27 Phoenix. 52229785803 failed workflow hygiene and quality-gate on the new fixture.
-Reproduced test_temporary_directory_cleanup_tolerance locally. edad69a49f adds ignore_cleanup_errors=True.
-Both affected modules passed 16/16 locally and hosted. Full script suite 3,772 total, 29 local skips,
-18 hosted skips, no failures after fix. 52237811013 all five jobs passed. Maintenance 52237810923 passed.
-Golden Path 52237811089, CI and CodeQL skipped on draft. Draft at that check.
-Defer binary reuse, benchmark scope and capacity. Next verify 030/031, 012 and nightly findings.
+### 2026-12-27 · week 4 · platform (compressed)
+#4962 merged. 52229785803 hygiene failed on temporary directory cleanup. Fixed edad69a49f.
+52237811013 green. 3,772 script tests, 18 hosted skips. Golden Path skipped on draft.
 
 ### 2026-12-23–24 · week 4 (compressed)
 
