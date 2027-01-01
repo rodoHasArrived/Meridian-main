@@ -50,6 +50,14 @@ async function installFixtures({ routes, loadModule, intercept }) {
       return { status: 200, body: { ...accountingPayload, breakQueue: [accountingBreak] } };
     }
     if (state.today && path === "/api/status") return { status: 200, body: { ...routes[path], recentEvents } };
+    // The selected order requests its own timeline. The request must follow the
+    // new account even when the snapshot for the previous one arrives late.
+    for (const [symbol, account] of [["AONLY", accountA], ["BONLY", accountB]]) {
+      if (path === `/api/execution/journal/orders/order-${symbol}/timeline`) {
+        assert.equal(url.searchParams.get("accountId"), account);
+        return { status: 503, body: { message: "Synthetic timeline unavailable" } };
+      }
+    }
     if (path === tradingPath) {
       const fundAccountId = url.searchParams.get("fundAccountId");
       if (!fundAccountId) return { status: 200, body: integrityTrading };
@@ -290,8 +298,8 @@ async function verifyToday({ page, base, capture, audit, check }, state) {
   assert.equal(newer.source, "Trading");
   assert.equal(newer.timestamp, "2026-05-03T12:00:00Z");
   // Other workspace signals can outrank this break. Select it before inspecting its proof.
-  const cash = page.getByRole("row", { name: "Cash variance needs review", exact: true });
-  await cash.getByRole("gridcell", { name: /Review Cash variance needs review/ }).click();
+  const cash = page.getByRole("row", { name: "Cash difference: Investigate cash", exact: true });
+  await cash.getByRole("gridcell", { name: /^Review Cash difference: Investigate cash/ }).click();
   assert.equal(await cash.getAttribute("aria-selected"), "true");
   const evidence = page.locator("#daily-control-tower-evidence-detail");
   await evidence.getByText("2026-05-01 10:15 UTC", { exact: true }).waitFor();

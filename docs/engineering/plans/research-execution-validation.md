@@ -109,9 +109,41 @@ corporate actions and live data coverage unverified.
   book. The interaction check supplies both classifications required by the current
   Resolve case form, verifies the rationale guard and button contrast, then cancels.
   No accounting component, ledger data or decision endpoint changed.
+  The development preview now uses UTC for its sample timestamps. The isolated
+  workbench test fails on any read of the operator's persisted preferences.
 - A separate AI review identified risks in project and evidence selection, stale writes,
   snapshot ordering, read-only states, run identity and inspector focus. Regression checks
   exercise those paths. The review does not constitute human approval.
+
+### Production regression checks
+
+The 16 scenarios in `scripts/dev/phase0/run.mjs` passed against the dashboard production
+bundle at each of the four settings below. Use `npm run build:bundle` from the dashboard,
+then `node scripts/dev/phase0/run.mjs --viewport 1366x768 --zoom 100` from the root.
+The harness verifies the browser zoom and physical screenshot dimensions and blocks
+outbound traffic.
+
+| Chromium viewport | Zoom | Scenarios passed | Axe scans | Violations | Incomplete contrast checks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1366 × 768 | 100% | 16 | 23 | 0 | 2 |
+| 1440 × 900 | 125% | 16 | 23 | 0 | 3 |
+| 1920 × 1080 | 150% | 16 | 23 | 0 | 3 |
+| 1280 × 720 | 200% | 16 | 22 | 0 | 8 |
+
+The Strategy Lab scenario waits for its separate retained history read. It checks
+exact P&L beyond JavaScript integer precision, missing P&L, return and Sharpe methodology.
+The synthetic scope and trading routes check the account on order timeline requests
+before returning a journal outage. Other updates align the Today cash selection with its
+accessible name and supply explicit unavailable responses for two provider reads.
+Unexpected requests still fail the scenario.
+
+A diagnostic repeat retained the affected nodes and computed styles. Across the 16
+incomplete rule results, the lowest contrast between the text and its nearest opaque
+background was 5.28:1. The affected screens used sticky order columns, a disclosure
+glyph, the accounting detail heading and overlays in order recovery and data quality.
+At 200% a dismissible backfill toast covered part of the Activity text. The underlying
+colors meet the normal text threshold. This measurement cannot certify visibility
+through an overlay. None of these incomplete checks came from the strategy workspace.
 
 ### Verification environment
 

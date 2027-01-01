@@ -28,6 +28,7 @@ afterEach(() => {
 describe("native component workbench", () => {
   it("renders signed, zero and semantic native records without network or persistence", async () => {
     const fetch = vi.spyOn(globalThis, "fetch");
+    const read = vi.spyOn(Storage.prototype, "getItem");
     const write = vi.spyOn(Storage.prototype, "setItem");
     const remove = vi.spyOn(Storage.prototype, "removeItem");
     renderWorkbench();
@@ -40,6 +41,7 @@ describe("native component workbench", () => {
     await userEvent.click(screen.getByRole("button", { name: "Primary preview" }));
     expect(screen.getByText("Primary preview completed locally. No data was sent.")).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
   });
