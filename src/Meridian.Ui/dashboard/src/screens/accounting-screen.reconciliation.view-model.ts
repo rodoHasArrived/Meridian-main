@@ -1,3 +1,4 @@
+import { reviewGlOffsets } from "@/lib/gl-offset-review";
 import { caseCommandRestriction } from "./reconciliation-break-lifecycle";
 import { caseQueueTolerance } from "@/lib/reconciliation-measure-presentation";
 import { sourceObservationLabel, sourceObservationAge } from "./reconciliation-source-observation";
@@ -684,6 +685,7 @@ export function buildReconciliationComparisonViewState({
     ledgerBalanceLabel,
     varianceLabel,
     varianceTone,
+    glOffsets: systemReconciliation ? reviewGlOffsets(systemReconciliation) : undefined,
     summaryUnavailableReason,
     tieOutUnavailableReason,
     legacyPrecisionNotice,
