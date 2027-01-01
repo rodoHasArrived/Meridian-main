@@ -1048,6 +1048,10 @@ dashboard, and WPF.
 
 ## Layer responsibility
 
+[WorkflowContractSources.props](WorkflowContractSources.props) lists contracts that remain in this
+source tree but compile in [Meridian.Contracts.Workflows](../Meridian.Contracts.Workflows/README.md).
+Check that list before choosing a project reference or moving a DTO.
+
 `SecurityAssetTermsSchema.ElementFields("Swap", "legs")` declares the serialized swap-leg
 field names and types. Codec tests compare this nested contract with persisted terms and the
 cash-flow reader so a top-level `legs` array alone cannot conceal missing leg economics.

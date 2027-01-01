@@ -614,8 +614,9 @@ For factor-bearing definitions, the production source adapter resolves a single 
 Operations book position by Security Master identity and account, carries its durable id/version,
 and fails the factor event closed when that position cannot be resolved. Multiple factor rows advance
 their expected position versions sequentially instead of reusing one optimistic-concurrency token.
-`GovernanceExceptionService` classifies ledger reconciliation breaks into strategy-governance
-exception severities and dashboard projections from this module instead of the Application layer.
+`Meridian.FSharp.Ledger.ReconciliationBreakRules.GovernanceSeverity` classifies ledger reconciliation
+breaks. `GovernanceExceptionService` maps that severity into strategy-governance exceptions and
+projects them for the dashboard.
 The shared reconciliation break queue also enforces v0.18 reviewed-automation boundaries: assistant
 or automation-origin commands may assist triage, comments, and evidence gathering, but resolve,
 sign-off, dismiss, and privileged reopen paths fail closed with a retained `MaterialActionDenied`

@@ -46,8 +46,8 @@ balanced document with a retained Meridian idempotency key. Lookup can authorize
 after a conclusive absence check and with the same document identity.
 
 `Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
-bars, corporate actions and reference exchange-rate fixings over REST; a definition declares only
-the capabilities its provider has). `DeclarativeConnectorDocument` parses with unknown properties rejected,
+bars, corporate actions, reference exchange-rate fixings and interest-rate fixings over REST).
+Each definition declares only its provider's capabilities. `DeclarativeConnectorDocument` parses with unknown properties rejected,
 validates identity, network policy, templates, constrained JSON paths and required financial
 semantics, and exports credential-free definitions with a `sha256:` revision.
 `DeclarativeConnectorEvidence` defines the durable evidence contract (revision records, sealed
