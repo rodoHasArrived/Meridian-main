@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getJson, postJson } from "@/lib/api/http-client";
 import type { FacilityObservation, TreasuryReviewData } from "@/types/treasury-review";
 import TreasuryReview from "./treasury-review";
+import { compareSale } from "./treasury-sale";
 import { calendarDay, dateRange, missing } from "./treasury-review.shared";
 
 vi.mock("@/lib/api/account-oversight.api", () => ({ listAccountOversightBooks: vi.fn() }));
@@ -49,15 +50,85 @@ function click(name: string | RegExp) {
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
-async function openReview() {
-  vi.mocked(getJson).mockResolvedValue(report);
+async function openReview(source = report) {
+  vi.mocked(getJson).mockResolvedValue(source);
   const rendered = render(<TreasuryReview defaultFundProfileId={profile} />);
   expect(getJson).not.toHaveBeenCalled();
   click("Review treasury");
   await screen.findByRole("table", { name: "Current outside facilities" });
   return rendered;
 }
+function saleFixture() {
+  const data = structuredClone(report);
+  const account = data.accounts[0];
+  const holding = account.holdings[0];
+  Object.assign(holding, { quantity: "100.25", pledged: "70", unpledged: "30.25", warning: null });
+  data.liabilities.facilities.push({ facilityId: "repo", current: { ...item, facilityId: "repo", lenderName: "Second" }, history: [] });
+  data.register.pledges = ["50", "45", "25"].map((quantity, i) => ({
+    fundProfileId: profile, recordedAt: time, recordedBy: "tester",
+    observation: { observationId: String(i), supersedes: i === 1 ? "0" : null, reference: "notice " + i,
+      accountId: "one", linkId: "link", holdingId: "position", symbol: "ABC", asOf: "2026-06-15",
+      quantity, facilityId: i === 2 ? "repo" : "line" },
+  }));
+  return { data, account, holding };
+}
+
 describe("fund treasury", () => {
+  it("compares separate releases without recording a pledge or order", async () => {
+    const { data } = saleFixture();
+    const original = structuredClone(data);
+    await openReview(data);
+    click("Pledged holdings");
+    const picker = screen.getByLabelText("Position to test") as HTMLSelectElement;
+    fill("Position to test", picker.options[1].value);
+    fill("Proposed sale (units)", "55.5");
+    fill("Unpledged reserve (units)", "5");
+    expect(screen.getByText(/Theoretical minimum release.*30\.25/)).toBeInTheDocument();
+    const rows = within(screen.getByRole("table", { name: "Modeled units after sale" })).getAllByRole("row");
+    expect(rows).toHaveLength(4);
+    expect(within(rows[1]).getByText("-25.25")).toBeInTheDocument();
+    expect(within(rows[2]).getByText("14.75")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("5.25")).toBeInTheDocument();
+    fill("Unpledged reserve (units)", "25");
+    expect(screen.getByText(/No single full release/)).toBeInTheDocument();
+    fill("Unpledged reserve (units)", "50");
+    expect(screen.getByText(/Reserve impossible/)).toBeInTheDocument();
+    fill("Proposed sale (units)", "");
+    expect(screen.queryByRole("table", { name: "Modeled units after sale" })).toBeNull();
+    expect(data).toEqual(original);
+    expect(postJson).not.toHaveBeenCalled();
+  });
+
+  it("preserves a fractional boundary above binary integer precision and replays it", () => {
+    const { data, account, holding } = saleFixture();
+    holding.quantity = "9007199254741063.000000000001";
+    holding.unpledged = "9007199254740993.000000000001";
+    const run = () => compareSale(data, account, holding, "9007199254740993", "0.000000000002");
+    expect(run().minimum).toBe("0.000000000001");
+    expect(run()).toEqual(run());
+    expect(compareSale(data, account, holding, holding.unpledged, "0").minimum).toBe("0");
+  });
+
+  it.each(["", "-1", "1e1", "1,2", "0", "101", "1.00000000000000000000000000001"])("rejects sale %s", sale => {
+    const { data, account, holding } = saleFixture();
+    expect(compareSale(data, account, holding, sale, "0").baseline).toBeUndefined();
+  });
+
+  it("withholds incomplete, stale, foreign, future or inconsistent evidence", () => {
+    for (const change of [{ warning: "old" }, { unpledged: null }, { pledged: "69" }, { readAt: "invalid" },
+      { linkId: "other" }, { holdingId: "other" }]) {
+      const { data, account, holding } = saleFixture();
+      expect(compareSale(data, account, Object.assign(holding, change), "1", "0").error).toBeTruthy();
+    }
+    for (const change of [{ accountId: "other" }, { asOf: "2026-06-17" }, { facilityId: "repo" }, { quantity: "44" }]) {
+      const { data, account, holding } = saleFixture();
+      Object.assign(data.register.pledges[1].observation, change);
+      expect(compareSale(data, account, holding, "1", "0").error).toBeTruthy();
+    }
+    const { data, account, holding } = saleFixture();
+    data.register.pledges[2].fundProfileId = "other";
+    expect(compareSale(data, account, holding, "1", "0").error).toBeTruthy();
+  });
   it("keeps the accounting day and never rolls missing or impossible dates forward", () => {
     expect(calendarDay("2028-02-29")).toBe("Feb 29, 2028");
     expect(calendarDay("2026-02-29")).toBe(missing);
