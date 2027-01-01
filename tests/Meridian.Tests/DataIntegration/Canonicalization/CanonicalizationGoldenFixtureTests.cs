@@ -22,7 +22,7 @@ namespace Meridian.Tests.DataIntegration.Canonicalization;
 ///
 /// Related: J8 — Golden Fixture Test Suite (archive/docs/status/IMPROVEMENTS.md).
 /// </summary>
-public sealed class CanonicalizationGoldenFixtureTests
+public sealed partial class CanonicalizationGoldenFixtureTests
 {
     private readonly EventCanonicalizer _canonicalizer;
     private static readonly string FixturesDir;

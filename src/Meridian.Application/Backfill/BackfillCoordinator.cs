@@ -343,7 +343,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             var requestedProvider = FindProvider(request.Provider, service.Providers);
             ValidateAlternative(request, alternativeFor, cfg.Backfill, service.Providers);
             var estimate = submissionEstimate ?? BackfillQuotaPlanner.Estimate(request, requestedProvider,
-                cfg.Backfill, statusStore, DateTimeOffset.UtcNow, service.ResolveCheckpointFeed(request));
+                cfg.Backfill, statusStore, DateTimeOffset.UtcNow, service.ResolveRunProvider(request));
             var concurrency = BackfillQuotaPlanner.ResolveConcurrency(request, cfg.Backfill, requestedProvider);
             request = request with { MaxConcurrentSymbols = concurrency };
 
@@ -506,7 +506,7 @@ public sealed partial class BackfillCoordinator : IDisposable
         var id = plan.Provider.Name;
         var proposed = draft.Apply(config, id);
         var estimate = BackfillQuotaPlanner.Estimate(plan.Request, plan.Provider, proposed, status, now,
-            service.ResolveCheckpointFeed(plan.Request));
+            service.ResolveRunProvider(plan.Request));
         BackfillQuotaEstimate Evaluate(BackfillQuotaEstimate quota, BackfillConfig? settings) =>
             BackfillQuotaCommitments.Apply(quota, id, tenantId, outstanding, null, now, BackfillQuotaPlanner.GetPolicy(settings, id));
         return (Evaluate(plan.Quota, config), Evaluate(estimate, proposed));
@@ -537,7 +537,7 @@ public sealed partial class BackfillCoordinator : IDisposable
         service.ValidateRequest(request);
         var provider = FindProvider(request.Provider, service.Providers);
         var estimate = BackfillQuotaPlanner.Estimate(request, provider, config, statusStore, now,
-            service.ResolveCheckpointFeed(request));
+            service.ResolveRunProvider(request));
         return (request with { Provider = provider.Name }, estimate, provider);
     }
 

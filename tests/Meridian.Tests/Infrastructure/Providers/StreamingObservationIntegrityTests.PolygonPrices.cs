@@ -1,9 +1,11 @@
 using System.Net;
 using FluentAssertions;
+using Meridian.Application.Composition;
 using Meridian.Application.Pipeline;
 using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.DataIntegration.Historical;
 using Meridian.Domain.Events;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
@@ -57,6 +59,66 @@ public sealed partial class StreamingObservationIntegrityTests
         await using var ledger = new PersistentDedupLedger(Path.Combine(_root, "ledger"));
         restored.Select(ledger.GetIdentity).Should().Equal(rows.Select(ledger.GetIdentity));
         restored.Select(ledger.GetIdentity).Distinct().Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StockFeeds_OvernightCopiesRemainDistinctOnRestartAndCannotDoubleChartVolume(bool delayedFirst)
+    {
+        // Sunday 21:30 ET and Monday 00:00 ET belong to Monday. The next
+        // sequence reset is valid at Monday 21:00 ET, the start of Tuesday.
+        foreach (var delayed in new[] { delayedFirst, !delayedFirst })
+        {
+            await using var socket = AssetClient("stocks", delayed);
+            socket.SubscribeTrades(new("PREF"));
+            socket.ProcessTestMessage("""
+                [{"ev":"T","sym":"PREF","x":12,"i":"a","q":90,"z":3,"p":25,"s":20,"ds":"20.125","t":1796610600000},
+                 {"ev":"T","sym":"PREF","x":12,"i":"b","q":91,"z":3,"p":25,"s":20,"ds":"20.125","c":[15],"t":1796610600000},
+                 {"ev":"T","sym":"PREF","x":4,"i":"x","q":1,"z":3,"p":26,"s":99,"t":1796619600000},
+                 {"ev":"T","sym":"PREF","x":1,"i":"c","q":1,"z":3,"p":27,"s":0,"ds":"0.875","t":1796695200000}]
+                """);
+        }
+
+        var events = _publisher.PublishedEvents;
+        events.Select(e => e.Payload).OfType<IntegrityEvent>().Select(i => i.StreamId).Should().Equal("x", "x");
+        var rows = events.Where(e => e.Payload is Trade or EquityPriceReport).ToArray();
+        rows.Should().HaveCount(6);
+        _stats.TryGet("PREF")!.Volume.Should().Be(0.875m);
+
+        var directory = PipelineDurabilityPaths.DedupDirectory(_root, PipelineWorkload.Collector);
+        await using (var ledger = new PersistentDedupLedger(directory))
+        {
+            await ledger.InitializeAsync();
+            var held = new List<DedupReservation>();
+            foreach (var row in rows)
+            {
+                var entry = await ledger.TryReserveAsync(row, DedupLookupScope.LiveIngress);
+                entry.Status.Should().Be(DedupReservationStatus.Reserved);
+                held.Add(entry.Reservation);
+            }
+            await WriteAsync(new StorageOptions { RootPath = _root, Compress = delayedFirst }, rows);
+            await ledger.CommitDurableAsync(held);
+        }
+
+        var replay = await ReadAsync(new JsonlReplayer(_root));
+        replay.Should().HaveCount(6);
+        await using var reopened = new PersistentDedupLedger(directory);
+        await reopened.InitializeAsync();
+        foreach (var row in replay)
+            (await reopened.TryReserveAsync(row, DedupLookupScope.WalRecovery)).Status.Should().Be(DedupReservationStatus.Duplicate);
+        foreach (var feed in new[] { "stocks:live", "stocks:delayed" })
+        {
+            var prints = replay.Select(r => r.Payload).OfType<Trade>().Where(t => t.Origin!.Feed == feed).ToArray();
+            prints.Select(t => t.Origin!.TradingDate).Should().Equal(new DateOnly(2026, 12, 7), new DateOnly(2026, 12, 8));
+            prints.Sum(t => t.Quantity).Should().Be(21m);
+            replay.Select(r => r.Payload).OfType<EquityPriceReport>().Should().ContainSingle(p => p.Feed == feed);
+        }
+
+        var chart = await new HistoricalDataQueryService(_root).GetBarsAsync(new HistoricalBarsQuery("PREF", 1));
+        chart.Success.Should().BeFalse();
+        chart.Bars.Should().BeEmpty();
+        chart.FileFailures.Should().ContainSingle().Which.Error.Should().Contain("incompatible feeds");
     }
 
     [Fact]

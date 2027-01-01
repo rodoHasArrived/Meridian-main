@@ -21,7 +21,7 @@ using AppBackfillRequest = Meridian.Application.Backfill.BackfillRequest;
 
 namespace Meridian.Tests.Application.Backfill;
 
-public sealed class PartialDailyRecoveryTests : IDisposable
+public sealed partial class PartialDailyRecoveryTests : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("daily-recovery-");
     private readonly List<Uri> _sent = [];
@@ -30,6 +30,8 @@ public sealed class PartialDailyRecoveryTests : IDisposable
     private HistoricalSessionSchedule? _schedule;
     private bool _openEnded;
     private bool _research;
+    private string _feed = "iex";
+    private string _adjustment = "all";
     private decimal _scale = 1m;
 
     public void Dispose() => _root.Delete(recursive: true);
@@ -71,6 +73,33 @@ public sealed class PartialDailyRecoveryTests : IDisposable
         var result = await ReadAsync(23, 30, false, 23, 24, 28, 29, 30);
         result.BatchReceipts!.Single().PartialSessions.Should().Equal(Day(30));
         (await EffectiveAsync()).Should().Equal((23, 25m), (24, 25m), (28, 25m), (29, 25m));
+    }
+
+    [Fact]
+    public async Task OpenEndedSip_ResumeMustAcquireThePriorDayAgainAfterTheDelay()
+    {
+        _feed = "sip";
+        _openEnded = true;
+        _schedule = new HistoricalSessionSchedule("XNYS", [Day(28)]);
+        _clock.Now = new(2026, 12, 29, 5, 14, 59, TimeSpan.Zero);
+        var open = (await ReadAsync(28, 28, false, 28)).BatchReceipts!.Single();
+        open.PartialSessions.Should().Equal(Day(28));
+        (await EffectiveAsync()).Should().BeEmpty();
+
+        _clock.Now = _clock.Now.AddSeconds(1);
+        // Elapsed time alone cannot promote the price to a completed session.
+        (await EffectiveAsync()).Should().BeEmpty();
+        var closed = (await ReadAsync(28, 28, true, 28)).BatchReceipts!.Single();
+        closed.PartialSessions.Should().BeNull();
+        closed.RevisionId.Should().NotBe(open.RevisionId);
+        (await EffectiveAsync()).Should().Equal((28, 25.1m));
+        _sent.Should().HaveCount(2).And.OnlyContain(uri => !uri.Query.Contains("&end="));
+
+        _openEnded = false;
+        (await ReadAsync(28, 28, true, 28)).SkippedSymbols.Should().Equal("AAPL");
+        _sent.Should().HaveCount(2);
+        var batches = new BackfillStatusStore(_root.FullName).Batches;
+        (await batches.ReadAsync(open.RevisionId))!.Receipt.PartialSessions.Should().Equal(Day(28));
     }
 
     [Fact]
@@ -146,6 +175,66 @@ public sealed class PartialDailyRecoveryTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacySipPrefix_AndNewlyCoveredSuffix_CanFinishOnResume()
+    {
+        _feed = "sip";
+        _clock.Now = new(2026, 12, 19, 6, 0, 0, TimeSpan.Zero);
+        var store = new BackfillStatusStore(_root.FullName);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, "alpaca", "closed-daily-v1:sip:all",
+            [new BackfillCoverageUpdate("AAPL", [new(Day(14), Day(15), 2)], ["alpaca"])]);
+        await ReadAsync(16, 18, false, 16, 17, 18);
+        _clock.Now = _clock.Now.AddMinutes(1);
+
+        await ReadAsync(14, 18, true, 14, 15, 16, 17, 18);
+        _sent.Should().HaveCount(2);
+        _sent[^1].Query.Should().Contain("start=2026-12-14").And.Contain("end=2026-12-19");
+        (await ReadAsync(14, 18, true, 14, 15, 16, 17, 18)).SkippedSymbols.Should().Equal("AAPL");
+        (await EffectiveAsync()).Should().Equal((14, 25m), (15, 25m), (16, 25m), (17, 25m), (18, 25.1m));
+        _sent.Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(false, "all", 1)]
+    [InlineData(true, "all", 1)]
+    [InlineData(false, "raw", 2)]
+    [InlineData(true, "raw", 2)]
+    public async Task SupersededSipCoverage_OnlyAdjustedPricesNeedTheWholeWindow(
+        bool research, string adjustment, int calls)
+    {
+        _feed = "sip";
+        _adjustment = adjustment;
+        _research = research;
+        _clock.Now = new(2026, 12, 19, 6, 0, 0, TimeSpan.Zero);
+        var store = new BackfillStatusStore(_root.FullName);
+        using var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Planning is offline."));
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", _feed, adjustment, 5, 200, http, null, _clock);
+        using var service = new HistoricalBackfillService([provider], checkpointStore: store);
+        var request = new AppBackfillRequest("alpaca", ["AAPL"], Day(14), Day(18), ResumeFromCheckpoint: true)
+        {
+            SourcePolicy = research ? new() { Use = "research" } : null
+        };
+        var route = service.ResolveRunProvider(request);
+        var earlier = HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).Last();
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, "alpaca", earlier,
+            [new BackfillCoverageUpdate("AAPL", [new(Day(14), Day(15), 2)], ["alpaca"])]);
+
+        // A newer, verified day splits the remaining dates into two gaps.
+        await ReadAsync(16, 16, false, 16);
+        _clock.Now = _clock.Now.AddMinutes(1);
+        long? Planned() => BackfillQuotaPlanner.Estimate(request, provider, null, store,
+            _clock.Now, service.ResolveRunProvider(request)).ExpectedRequests;
+        Planned().Should().Be(calls);
+        await ReadAsync(14, 18, true, 14, 15, 16, 17, 18);
+        _sent.Should().HaveCount(1 + calls);
+        Planned().Should().Be(0);
+        (await ReadAsync(14, 18, true, 14, 15, 16, 17, 18)).SkippedSymbols.Should().Equal("AAPL");
+        _sent.Should().HaveCount(1 + calls);
+        store.TryReadSymbolCoverage(DataGranularity.Daily, "alpaca", earlier)!["AAPL"]
+            .Should().Equal(new BackfillCoverageRange(Day(14), Day(15), 2));
+    }
+
+    [Fact]
     public async Task PolicyRefresh_SharesPriceIdentityWithPreviousDirectDownload()
     {
         _clock.Now = new(2026, 12, 15, 15, 0, 0, TimeSpan.Zero);
@@ -178,7 +267,7 @@ public sealed class PartialDailyRecoveryTests : IDisposable
         using var service = new HistoricalBackfillService([provider], checkpointStore: store);
         var request = new AppBackfillRequest(provider.Name, ["AAPL"], Day(14), Day(14), ResumeFromCheckpoint: true);
         long? Planned() => BackfillQuotaPlanner.Estimate(request, provider, null, store,
-            _clock.Now, service.ResolveCheckpointFeed(request)).ExpectedRequests;
+            _clock.Now, service.ResolveRunProvider(request)).ExpectedRequests;
         Planned().Should().Be(0);
         _clock.Now = _clock.Now.AddHours(1);
         _scale = 1m;
@@ -198,10 +287,15 @@ public sealed class PartialDailyRecoveryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LegacyAdjustedCoverage_NeedsFreshPricesTogetherAfterTheOpenDayCloses(bool includeCalendar)
+    [InlineData(false, "iex", "iex:all")]
+    [InlineData(true, "iex", "iex:all")]
+    [InlineData(false, "sip", "closed-daily-v1:sip:all")]
+    [InlineData(true, "sip", "closed-daily-v1:sip:all")]
+    [InlineData(true, "sip", "sip:all")]
+    public async Task LegacyAdjustedCoverage_NeedsFreshPricesTogetherAfterTheOpenDayCloses(
+        bool includeCalendar, string feed, string legacyKey)
     {
+        _feed = feed;
         var before = new DateTimeOffset(2026, 12, 15, 15, 0, 0, TimeSpan.Zero);
         _clock.Now = before;
         var store = new BackfillStatusStore(_root.FullName);
@@ -214,17 +308,19 @@ public sealed class PartialDailyRecoveryTests : IDisposable
             {
                 AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(Day(day)), "1Day",
                     TimeSpan.FromDays(1), "daily", false)
-                { Feed = "iex", TradeCount = 10, Vwap = 50m }
+                { Feed = feed, TradeCount = 10, Vwap = 50m }
             };
             old.Add(bar);
             await writer.WriteAsync(DataGranularity.Daily, [bar], "alpaca");
         }
         await writer.RecordDownloadAsync("old", Day(14), Day(15), old, "alpaca");
-        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, "alpaca", "iex:all",
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, "alpaca", legacyKey,
             [new BackfillCoverageUpdate("AAPL", [new(Day(14), Day(15), 2)], ["alpaca"])]);
 
         _clock.Now = before.AddHours(1);
         var open = await ReadAsync(14, 15, true, 14, 15);
+        open.SkippedSymbols.Should().BeEmpty();
+        open.BatchReceipts.Should().ContainSingle();
         open.BatchReceipts!.Single().PartialSessions.Should().Equal(Day(15));
         (await EffectiveAsync()).Should().Equal((14, 50m), (15, 50m));
         _clock.Now = new(2026, 12, 16, 5, 1, 0, TimeSpan.Zero);
@@ -242,7 +338,11 @@ public sealed class PartialDailyRecoveryTests : IDisposable
         (await EffectiveAsync()).Should().Equal((14, 25m), (15, 25m), (16, 25m), (17, 25m), (18, 25.1m), (21, 25.1m));
         (await ReadAsync(21, 21, true, 21)).SkippedSymbols.Should().Equal("AAPL");
         // Only the exchange calendar can certify the intervening empty weekend.
-        var verified = store.TryReadSymbolCoverage(DataGranularity.Daily, "alpaca", "closed-daily-v1:iex:all");
+        var current = feed == "sip" ? "closed-daily-v2:sip:all" : "closed-daily-v1:iex:all";
+        store.TryReadSymbolCoverage(DataGranularity.Daily, "alpaca", legacyKey)!["AAPL"]
+            .Should().Equal(new BackfillCoverageRange(Day(14), Day(15), 2));
+        var verified = store.TryReadSymbolCoverage(DataGranularity.Daily, "alpaca", current);
+        verified.Should().ContainKey("AAPL");
         var missing = BackfillCoverageMath.Missing(Day(14), Day(21), verified!["AAPL"]);
         if (includeCalendar)
         {
@@ -438,9 +538,15 @@ public sealed class PartialDailyRecoveryTests : IDisposable
         {
             req.Method.Should().Be(HttpMethod.Get);
             _sent.Add(req.RequestUri!);
+            // A split retry makes two GETs on one rate limiter. Advance the test clock between sends.
+            _clock.Now = _clock.Now.AddSeconds(1);
             var start = Uri.UnescapeDataString(req.RequestUri!.Query.Split("start=")[1].Split('&')[0]);
             var requested = DateTimeOffset.Parse(start, CultureInfo.InvariantCulture);
-            var bars = days.Where(day => day >= requested.Day).Select(day => new
+            var end = req.RequestUri.Query.Contains("&end=", StringComparison.Ordinal)
+                ? DateTimeOffset.Parse(Uri.UnescapeDataString(req.RequestUri.Query.Split("&end=")[1].Split('&')[0]),
+                    CultureInfo.InvariantCulture)
+                : DateTimeOffset.MaxValue;
+            var bars = days.Where(day => day >= requested.Day && UsEquityTradeDate.CalendarStartUtc(Day(day)) <= end).Select(day => new
             {
                 t = UsEquityTradeDate.CalendarStartUtc(Day(day)),
                 o = 25 * _scale,
@@ -457,7 +563,7 @@ public sealed class PartialDailyRecoveryTests : IDisposable
             };
         });
         using var http = new HttpClient(handler);
-        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", "iex", "all", 5, 200, http, null, _clock);
+        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", _feed, _adjustment, 5, 200, http, null, _clock);
         using var service = new HistoricalBackfillService([provider], checkpointStore: new BackfillStatusStore(_root.FullName),
             symbolTimelineResolver: _resolver)
         {

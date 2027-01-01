@@ -42,6 +42,10 @@ public sealed record HistoricalTrade : MarketEventPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TradeOrigin? Origin { get; init; }
 
+    /// <summary>Off-exchange reporting from the retained origin and participant, or null when unresolved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? IsOffExchange => Origin?.ResolveOffExchange(Source, Exchange);
+
     /// <summary>Source nanoseconds after the last complete 100 ns tick.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public byte NanosecondRemainder { get; init; }

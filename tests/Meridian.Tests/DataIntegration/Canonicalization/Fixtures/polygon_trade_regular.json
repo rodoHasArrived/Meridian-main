@@ -13,7 +13,7 @@
     "canonicalSymbol": "AAPL",
     "canonicalVenue": "XNAS",
     "tier": "Enriched",
-    "canonicalizationVersion": 1,
+    "canonicalizationVersion": 4,
     "rawSymbolUnchanged": true,
     "canonicalConditions": ["Regular"]
   }

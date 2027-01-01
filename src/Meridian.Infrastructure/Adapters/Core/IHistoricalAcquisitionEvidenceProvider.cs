@@ -50,8 +50,65 @@ public static class HistoricalAcquisitionEvidence
     /// Keep the old entries intact and use separate resume evidence on affected routes.
     /// </summary>
     public static string DailyCheckpointFeed(IHistoricalDataProvider provider)
+        => DailyCheckpointFeed(provider, checkSipCutoff: true);
+
+    /// <summary>
+    /// Older coverage can identify an adjusted series that needs a coherent refresh.
+    /// It cannot certify that a window closed, including on routes that used SIP.
+    /// </summary>
+    public static IEnumerable<string> SupersededDailyCheckpointFeeds(IHistoricalDataProvider provider)
+    {
+        var current = DailyCheckpointFeed(provider);
+        var legacy = CoverageLabel(provider, PolicyLabels.Display);
+        if (current == provider.CoverageFeed)
+        {
+            // Date-only sources can also hold adjusted prices under the previous policy label.
+            if (legacy != current)
+                yield return legacy;
+            yield break;
+        }
+
+        // A feed cutoff and the policy label can migrate independently. Read each
+        // distinct earlier identity once, never the currently admitted identity.
+        var seen = new HashSet<string>(StringComparer.Ordinal) { current, provider.CoverageFeed };
+        yield return provider.CoverageFeed;
+        if (seen.Add(legacy))
+            yield return legacy;
+        foreach (var labels in new[] { PolicyLabels.Current, PolicyLabels.RevisionPins, PolicyLabels.Display })
+        {
+            var beforeCutoff = DailyCheckpointFeed(provider, checkSipCutoff: false, labels);
+            if (seen.Add(beforeCutoff))
+                yield return beforeCutoff;
+            if (labels != PolicyLabels.Current)
+            {
+                var afterCutoff = DailyCheckpointFeed(provider, checkSipCutoff: true, labels);
+                if (seen.Add(afterCutoff))
+                    yield return afterCutoff;
+            }
+            if (provider is not CompositeHistoricalDataProvider && legacy == provider.CoverageFeed)
+                yield break;
+        }
+    }
+
+    // Revision pins were framed before ordinary allowlists. A composite can contain both.
+    private enum PolicyLabels { Display, RevisionPins, Current }
+
+    // A display label can refer to several different policies. Read it only as
+    // evidence of prices we may have to replace, never as permission to skip.
+    private static string CoverageLabel(IHistoricalDataProvider provider, PolicyLabels labels)
+    {
+        if (labels == PolicyLabels.Current || provider is not SourcePolicyHistoricalDataProvider policy ||
+            (labels == PolicyLabels.RevisionPins && policy.Policy.HasRevisionPins()))
+            return provider.CoverageFeed;
+        return "policy:" + policy.Policy.Describe();
+    }
+
+    private static string DailyCheckpointFeed(
+        IHistoricalDataProvider provider, bool checkSipCutoff, PolicyLabels labels = PolicyLabels.Current)
     {
         const string version = "closed-daily-v1:";
+        if (checkSipCutoff && provider is Alpaca.AlpacaHistoricalDataProvider { HistoricalFeed: "sip" })
+            return "closed-daily-v2:" + provider.CoverageFeed;
         if (provider is Alpaca.AlpacaHistoricalDataProvider or Polygon.PolygonHistoricalDataProvider)
             return version + provider.CoverageFeed;
 
@@ -63,37 +120,68 @@ public static class HistoricalAcquisitionEvidence
             SourcePolicyHistoricalDataProvider policy => policy.Sources,
             _ => null
         };
+        var label = CoverageLabel(provider, labels);
         if (members is null)
-            return provider.CoverageFeed;
+            return label;
         var identity = new System.Text.StringBuilder();
         var affected = false;
         foreach (var member in members)
         {
-            var feed = DailyCheckpointFeed(member);
-            affected |= feed != member.CoverageFeed;
+            // Keep excluded members in the ordered digest. When an old label
+            // admits multiple readings, today's pins cannot exclude an earlier SIP read.
+            var mayHaveUsedSip = label != provider.CoverageFeed ||
+                provider is not SourcePolicyHistoricalDataProvider route || AllowsSource(route, member);
+            var feed = DailyCheckpointFeed(member, checkSipCutoff && mayHaveUsedSip, labels);
+            // A wrapper's default feed cannot identify an inner policy, even
+            // if all of that policy's suppliers report only a date.
+            affected |= feed != CoverageLabel(member, labels) ||
+                (labels == PolicyLabels.Current && member is SourcePolicyHistoricalDataProvider);
             identity.Append(FormattableString.Invariant($"{member.Name.Length}:{member.Name}{feed.Length}:{feed}"));
         }
-        return affected ? version + provider.CoverageFeed + ":" + Sha256Digest.ComputeUtf8(identity.ToString())
-            : provider.CoverageFeed;
+        return affected ? version + label + ":" + Sha256Digest.ComputeUtf8(identity.ToString()) : label;
+    }
+
+    private static bool AllowsSource(SourcePolicyHistoricalDataProvider route, IHistoricalDataProvider member) =>
+        route.Policy.PinnedSources is not { Count: > 0 } pins ||
+        pins.Any(pin => pin.Trim().Equals(member.Name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Every adjusted series needs coherent prices. Only some sources attest window closure.</summary>
+    public readonly record struct DailyPriceSeries(string Source, string? Feed, HistoricalPriceBasis Basis, bool TracksWindows)
+    {
+        public bool CanClose(string source, string? feed, HistoricalPriceBasis basis) =>
+            TracksWindows && Source.Equals(source, StringComparison.OrdinalIgnoreCase) && Feed == feed && Basis == basis;
+    }
+
+    /// <summary>
+    /// Identify series that this route can refresh. For a concrete request, use the same
+    /// eligibility decision as acquisition. Health can change rank but never eligibility.
+    /// </summary>
+    public static IEnumerable<DailyPriceSeries> DailySeries(
+        IHistoricalDataProvider provider, string? symbol = null, DateOnly? from = null, DateOnly? to = null)
+    {
+        switch (provider)
+        {
+            case Alpaca.AlpacaHistoricalDataProvider alpaca:
+                return [new(alpaca.Name, alpaca.HistoricalFeed, alpaca.RequestedPriceBasis, true)];
+            case Polygon.PolygonHistoricalDataProvider polygon:
+                return [new(polygon.Name, null, polygon.DeclaredDailyPriceBasis, true)];
+            case CompositeHistoricalDataProvider composite:
+                return composite.Providers.SelectMany(member => DailySeries(member, symbol, from, to));
+            case SourcePolicyHistoricalDataProvider policy:
+                var eligible = symbol is null ? null : HistoricalSourceResolver.Resolve(
+                    policy.Policy.ToRequirement(symbol, from, to), policy.Candidates).EligibleInOrder;
+                return policy.Sources.Where(member =>
+                        eligible?.Contains(member.Name, StringComparer.OrdinalIgnoreCase) ?? AllowsSource(policy, member))
+                    .SelectMany(member => DailySeries(member, symbol, from, to));
+            default:
+                return [new(provider.Name, null, provider.DeclaredDailyPriceBasis, false)];
+        }
     }
 
     /// <summary>A policy can change delivery routes without changing the adjusted series.</summary>
     public static bool ServesDailySeries(
         IHistoricalDataProvider provider, string source, string? feed, HistoricalPriceBasis basis) =>
-        provider switch
-        {
-            Alpaca.AlpacaHistoricalDataProvider alpaca =>
-                source.Equals(alpaca.Name, StringComparison.OrdinalIgnoreCase) &&
-                feed == alpaca.HistoricalFeed && basis == alpaca.RequestedPriceBasis,
-            Polygon.PolygonHistoricalDataProvider polygon =>
-                source.Equals(polygon.Name, StringComparison.OrdinalIgnoreCase) &&
-                feed is null && basis == polygon.DeclaredDailyPriceBasis,
-            CompositeHistoricalDataProvider composite =>
-                composite.Providers.Any(candidate => ServesDailySeries(candidate, source, feed, basis)),
-            SourcePolicyHistoricalDataProvider policy =>
-                policy.Sources.Any(candidate => ServesDailySeries(candidate, source, feed, basis)),
-            _ => false
-        };
+        DailySeries(provider).Any(series => series.CanClose(source, feed, basis));
 
     internal static HistoricalAcquisitionAttestation WithOpenDays(
         HistoricalAcquisitionAttestation evidence, IEnumerable<DateOnly> sessions)

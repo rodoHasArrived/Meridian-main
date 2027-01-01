@@ -372,17 +372,13 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
     /// </summary>
     private static IMarketEventPublisher BuildCorePublisher(IServiceProvider sp)
     {
-        // Check if canonicalization should wrap the publisher
-        var canonPublisher = sp.GetService<CanonicalizingPublisher>();
-        if (canonPublisher is not null)
+        // Do not resolve the optional mapper or open its files when the feature is disabled.
+        var pipelineConfig = sp.GetRequiredService<ConfigStore>().Load();
+        if (pipelineConfig.Canonicalization is { Enabled: true } &&
+            sp.GetService<CanonicalizingPublisher>() is { } canonPublisher)
         {
-            var configStore = sp.GetRequiredService<ConfigStore>();
-            var config = configStore.Load();
-            if (config.Canonicalization is { Enabled: true })
-            {
-                PrometheusMetrics.RegisterCanonicalizationSource(canonPublisher.GetMetricsSnapshot);
-                return canonPublisher;
-            }
+            PrometheusMetrics.RegisterCanonicalizationSource(canonPublisher.GetMetricsSnapshot);
+            return canonPublisher;
         }
 
         var metrics = sp.GetRequiredService<IEventMetrics>();
@@ -390,9 +386,6 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         IMarketEventPublisher publisher = new PipelinePublisher(
             innerPublisher,
             metrics);
-
-        var pipelineConfigStore = sp.GetRequiredService<ConfigStore>();
-        var pipelineConfig = pipelineConfigStore.Load();
 
         if (pipelineConfig.Canonicalization is { Enabled: true })
         {
@@ -404,17 +397,14 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
                     "Canonicalization enabled but ICanonicalSymbolRegistry not registered; skipping");
                 return publisher;
             }
-            var conditionsPath = canonConfig.ConditionCodesPath
-                ?? Path.Combine(AppContext.BaseDirectory, "config", "condition-codes.json");
-            var conditions = ConditionCodeMapper.LoadFromFile(conditionsPath);
-            var venuesPath = canonConfig.VenueMappingPath
-                ?? Path.Combine(AppContext.BaseDirectory, "config", "venue-mapping.json");
-            var venues = VenueMicMapper.LoadFromFile(venuesPath);
+            var conditions = CanonicalMappingTables.Conditions(canonConfig.ConditionCodesPath);
+            var venues = CanonicalMappingTables.Venues(canonConfig.VenueMappingPath);
             var securityIdLookup = sp.GetService<ICanonicalSecurityIdLookup>();
             var canonicalizer = new EventCanonicalizer(
-                symbolRegistry, conditions, venues, (byte)canonConfig.Version, securityIdLookup);
+                symbolRegistry, conditions, venues, checked((byte)canonConfig.Version), securityIdLookup);
 
-            CanonicalizationMetrics.SetActiveVersion(canonConfig.Version);
+            (sp.GetService<ICanonicalizationMetrics>() ?? CanonicalizationMetrics.Current)
+                .SetActiveVersion(canonicalizer.Version);
 
             var canonicalizing = new CanonicalizingPublisher(
                 publisher, canonicalizer, canonConfig.PilotSymbols, canonConfig.EnableDualWrite);
@@ -423,7 +413,7 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 
             Log.ForContext<EventPipeline>().Information(
                 "Canonicalization enabled (version={Version}, pilotSymbols={PilotCount}, dualWrite={DualWrite})",
-                canonConfig.Version,
+                canonicalizer.Version,
                 canonConfig.PilotSymbols?.Length ?? 0,
                 canonConfig.EnableDualWrite);
         }

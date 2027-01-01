@@ -14,9 +14,12 @@ public sealed partial class AlpacaOptionsChainProvider
         var result = await ReadPageAsync(
             $"{DataBaseUrl}/v2/stocks/{Uri.EscapeDataString(underlying)}/trades/latest?feed={_underlyingFeed}",
             AlpacaOptionsJsonContext.Default.AlpacaLatestTradeResponse, 0, ct).ConfigureAwait(false);
+        if (result.Value.AdditionalFields?.Any(field => AlpacaLatestTradeProbe.IsFailureField(field.Key, field.Value)) == true)
+            throw Failure(0, "underlying-response-unavailable");
         if (!string.Equals(result.Value.Symbol, underlying, StringComparison.OrdinalIgnoreCase))
             throw Failure(0, "underlying-observation-identity-mismatch");
-        if (result.Value.Feed is { } returnedFeed && returnedFeed != _underlyingFeed)
+        if (result.Value.Feed is { ValueKind: not JsonValueKind.Undefined } returnedFeed &&
+            (returnedFeed.ValueKind != JsonValueKind.String || !returnedFeed.ValueEquals(_underlyingFeed)))
             throw Failure(0, "underlying-feed-mismatch");
         if (result.Value.Trade?.Price is not > 0m)
             throw Failure(0, "underlying-price-unavailable");
@@ -26,7 +29,42 @@ public sealed partial class AlpacaOptionsChainProvider
             fields.TryGetValue("x", out var exchange) &&
             (exchange.ValueKind != JsonValueKind.String || !exchange.ValueEquals("V")))
             throw Failure(0, "underlying-exchange-mismatch");
+        RequireStockExecution(result.Value.Trade);
         return result;
+    }
+
+    // The latest stock trade route can repeat the auction size in a later official
+    // price report. Even a positive size and a recent timestamp cannot make it a sale.
+    // Option trades have their own scalar condition codes and never enter this check.
+    private static void RequireStockExecution(AlpacaStockTrade trade)
+    {
+        // Required fields of the single-symbol stock_trade response. Only "u" is
+        // optional among the fields checked here. An omitted condition array can
+        // hide a price report. An explicitly empty one has no flags.
+        if (trade.AdditionalFields is not { } fields || !fields.TryGetValue("c", out var conditions) ||
+            conditions.ValueKind != JsonValueKind.Array)
+            throw Failure(0, "invalid-underlying-conditions");
+        foreach (var condition in conditions.EnumerateArray())
+        {
+            if (condition.ValueKind != JsonValueKind.String || condition.GetString() is not { Length: 1 } code ||
+                char.IsControl(code[0]))
+                throw Failure(0, "invalid-underlying-conditions");
+            if (AlpacaPriceReports.IsReportCondition(code))
+                throw Failure(0, "underlying-price-report");
+        }
+
+        if (trade.Size is not (> 0 and <= uint.MaxValue))
+            throw Failure(0, "underlying-size-unavailable");
+        var tape = NativeCode(fields, "z");
+        if (!fields.TryGetValue("i", out var id) || id.ValueKind != JsonValueKind.Number || !id.TryGetUInt64(out _) ||
+            NativeCode(fields, "x") is not { Length: 1 } venue || !char.IsAsciiLetterOrDigit(venue[0]) ||
+            tape is not ("A" or "B" or "C" or "N" or "O"))
+            throw Failure(0, "invalid-underlying-trade-identity");
+        if (fields.TryGetValue("u", out var update) &&
+            (update.ValueKind != JsonValueKind.String || !update.ValueEquals("corrected")))
+            throw Failure(0, "underlying-trade-unavailable");
+        if (!AlpacaLatestTradeProbe.CanSetLatestPrice(conditions, tape))
+            throw Failure(0, "underlying-price-ineligible");
     }
 
     private static Dictionary<string, AlpacaObserved<AlpacaOptionSnapshot>> ValidateSnapshotPopulation(

@@ -1455,13 +1455,20 @@ public sealed class BackfillServiceFactory
         {
             if (job.Granularity != DataGranularity.Daily)
                 return;
-            var candidates = routing?.SelectProviders(job.PreferredProviders).Select(static entry => entry.Provider)
-                ?? composite.Providers;
-            bool Serves(string source, string? feed, HistoricalPriceBasis basis) =>
-                candidates.Any(candidate => HistoricalAcquisitionEvidence.ServesDailySeries(candidate, source, feed, basis));
+            // A policy replaces priority routing at acquisition. Check pending adjustments
+            // against that same policy and its current declarations before planning gaps.
+            using var gate = job.Options.SourcePolicy is { } policy
+                ? BackfillWorkerService.CreateSourcePolicyGate(policy, routing, composite, appConfig.Backfill?.SourceDeclarations, _log)
+                : null;
+            IEnumerable<IHistoricalDataProvider> candidates = gate is not null ? [gate]
+                : routing?.SelectProviders(job.PreferredProviders).Select(static entry => entry.Provider) ?? composite.Providers;
             foreach (var symbol in job.Symbols)
             {
-                if (writer.HasPendingAdjustment(symbol, job.ToDate, Serves, ct))
+                var series = candidates.SelectMany(candidate => HistoricalAcquisitionEvidence.DailySeries(
+                    candidate, symbol, job.FromDate, job.ToDate)).Where(candidate => candidate.TracksWindows).ToArray();
+                bool Serves(string source, string? feed, HistoricalPriceBasis basis) =>
+                    series.Any(candidate => candidate.CanClose(source, feed, basis));
+                if (series.Length > 0 && writer.HasPendingAdjustment(symbol, job.ToDate, Serves, ct))
                     throw new InvalidOperationException(
                         $"{symbol} needs a full daily refresh across the adjusted history. Disable SkipExistingData and FillGapsOnly.");
             }

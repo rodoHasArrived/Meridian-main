@@ -46,6 +46,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     private const int MaxPageSize = 10000;
     private const string EnvKeyId = "ALPACA_KEY_ID";
     private const string EnvSecretKey = "ALPACA_SECRET_KEY";
+    private static readonly TimeSpan SipDelay = TimeSpan.FromMinutes(15);
 
     private readonly string? _keyId;
     private readonly string? _secretKey;
@@ -308,7 +309,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             var page = await ExecuteObservedGetAsync(url, normalizedSymbol, "history", ct,
                 classify: (sent, received) =>
                 {
-                    window.ObservePage(sent);
+                    // Without an explicit end Alpaca can cap the response at 15 minutes
+                    // ago. A successful answer alone does not establish real-time SIP.
+                    window.ObservePage(_feed == "sip" && end is null ? sent - SipDelay : sent);
                     return AccessRequest(DailyBarsDataset, end, sent, received);
                 }).ConfigureAwait(false);
             using var response = page.Response;
@@ -715,7 +718,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     {
         private DateOnly? _firstPage;
 
-        public void ObservePage(DateTimeOffset sent) => _firstPage ??= UsEquityTradeDate.CalendarDate(sent);
+        public void ObservePage(DateTimeOffset cutoff) => _firstPage ??= UsEquityTradeDate.CalendarDate(cutoff);
 
         public bool IsOpen(DateOnly session) => _firstPage is null || session >= _firstPage.Value;
     }
@@ -728,10 +731,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         if (_feed != "sip")
             return $"{_feed.ToUpperInvariant()} {dataset}";
 
-        var delay = TimeSpan.FromMinutes(15);
         var scope = end is null ? "provider cutoff"
-            : (sent - end >= delay) != (received - end >= delay) ? "crossed the 15-minute boundary"
-            : sent - end >= delay ? "end at least 15 minutes before request"
+            : (sent - end >= SipDelay) != (received - end >= SipDelay) ? "crossed the 15-minute boundary"
+            : sent - end >= SipDelay ? "end at least 15 minutes before request"
             : "end within the last 15 minutes or later";
         return $"SIP ({scope}) {dataset}";
     }

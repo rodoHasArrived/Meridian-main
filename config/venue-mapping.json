@@ -1,12 +1,18 @@
 {
   "$schema": "venue-mapping-schema",
-  "version": 3,
+  "version": 4,
   "description": "Provider-specific venue identifiers to ISO 10383 MIC (Market Identifier Code) mapping. Key format: 'PROVIDER:raw_venue' -> ISO MIC.",
   "mappings": {
     "ALPACA": {
-      "V": "XNAS",
+      "V": "IEXG",
       "NASDAQ": "XNAS",
       "Q": "XNAS",
+      "T": "XNAS",
+      "C": "XCIS",
+      "F": "TXSE",
+      "G": "24EQ",
+      "L": "LTSE",
+      "H": "EPRL",
       "P": "ARCX",
       "NYSE_ARCA": "ARCX",
       "N": "XNYS",
@@ -20,13 +26,19 @@
       "K": "EDGX",
       "IEX": "IEXG",
       "M": "XCHI",
-      "X": "XPHL",
+      "X": "XPSX",
       "MEMX": "MEMX",
       "U": "MEMX",
       "MIAX": "MIHI",
       "LTSE": "LTSE",
-      "D": "FINN",
-      "FINRA": "FINN"
+      "D": null,
+      "FINRA": null
+    },
+    "ALPACA:SIP": {
+      "B": "XBOS"
+    },
+    "ALPACA:BOATS": {
+      "B": "OCEA"
     },
     "POLYGON": {
       "1": "XASE",

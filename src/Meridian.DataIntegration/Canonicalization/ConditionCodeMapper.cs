@@ -35,6 +35,10 @@ public sealed class ConditionCodeMapper
         Version = version;
     }
 
+    internal bool Matches(ConditionCodeMapper other) => ReferenceEquals(this, other) ||
+        (Version == other.Version && _map.Count == other._map.Count &&
+            _map.All(pair => other._map.TryGetValue(pair.Key, out var value) && value == pair.Value));
+
     /// <summary>
     /// Loads the condition code mapping from a JSON file.
     /// </summary>
@@ -91,12 +95,29 @@ public sealed class ConditionCodeMapper
     /// <param name="rawConditions">Raw condition codes from the provider.</param>
     /// <returns>Tuple of canonical conditions and the original raw conditions.</returns>
     public (CanonicalTradeCondition[] Canonical, string[] Raw) MapConditions(
-        string provider, string[]? rawConditions)
+        string provider, string[]? rawConditions) => MapConditions(provider, rawConditions, null);
+
+    /// <summary>
+    /// Use the trade's consolidated tape when it resolves an ambiguous condition.
+    /// In particular, Alpaca B means average price on CTA and bunched trade on UTP.
+    /// Without tape evidence the shared table leaves B unresolved.
+    /// </summary>
+    public (CanonicalTradeCondition[] Canonical, string[] Raw) MapConditions(
+        string provider, string[]? rawConditions, string? tape)
     {
         if (rawConditions is null or { Length: 0 })
             return ([], []);
 
         var canonical = ConditionCodeRules.MapConditions(_map, provider, rawConditions);
+        if (tape is "A" or "B" or "C" && string.Equals(provider, "ALPACA", StringComparison.OrdinalIgnoreCase))
+        {
+            var scope = tape switch { "A" => "ALPACA:A", "B" => "ALPACA:B", _ => "ALPACA:C" };
+            for (var i = 0; i < rawConditions.Length; i++)
+            {
+                if (rawConditions[i] is { } code && _map.TryGetValue((scope, code), out var mapped))
+                    canonical[i] = mapped;
+            }
+        }
         return (canonical, rawConditions);
     }
 

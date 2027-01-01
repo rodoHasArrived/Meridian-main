@@ -107,7 +107,10 @@ public sealed partial class AlpacaOptionsChainProviderTests : IDisposable
                 ["p"] = 101m,
                 ["s"] = 80,
                 ["t"] = UnderlyingTime,
-                ["x"] = "V"
+                ["x"] = "V",
+                ["i"] = 123,
+                ["c"] = new JsonArray("@"),
+                ["z"] = "C"
             }
         };
 

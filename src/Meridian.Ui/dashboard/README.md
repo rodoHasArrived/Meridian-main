@@ -237,6 +237,12 @@ The browser provides read-only investigation views alongside existing records an
   quote while the underlying subscription is still unconfirmed.
   Live Quotes preserves pair separators and displays fractional base-asset sizes or contract
   counts when supplied. A fractional quote can have a whole-unit projection of zero.
+  Recent trades and the price chart distinguish FINRA reports by the supplied sub-market
+  or, when absent, the finer source clock. In Alpaca SIP reports the single-space facility
+  code denotes the ADF. A missing facility leaves only the participant. The reporter does
+  not identify the execution venue. Select a print to inspect its native ID and source time.
+  An amendment can change the ID while retaining the original sequence. When a sequence
+  exceeds JavaScript's safe integer range, the API also sends its exact digits as text.
   Session statistics use the observed trades for the displayed trading date. The last sale can
   predate that session. Historical charts apply known corrections and cancellations to stored
   trades. Provider bars can use different populations for prices and volume. For example,

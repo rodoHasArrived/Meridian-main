@@ -19,30 +19,16 @@ public sealed partial class TradeDataCollector
     private readonly IQuoteStateStore? _quotes;
     private readonly SessionStatsCollector? _sessionStats;
 
-    /// <summary>
-    /// Typed key that combines symbol, stream, and venue for per-stream continuity tracking.
-    /// Using strongly-typed components prevents accidental construction from unrelated strings.
-    /// Venue is normalized to uppercase to preserve case-insensitive semantics across sources.
-    /// </summary>
-    private readonly record struct StreamKey
-    {
-        public SymbolId Symbol { get; }
-        public string? StreamId { get; }
-        public string? Venue { get; }
-        public DateOnly? SequenceSessionDate { get; }
+    // The collector is shared. Each feed observes its own progression through
+    // a provider's sequence, even if the live and delayed routes repeat a print.
+    private readonly record struct StreamKey(
+        SymbolId Symbol,
+        string Source,
+        string? Feed,
+        string? StreamId,
+        string? Venue,
+        DateOnly? SequenceSessionDate);
 
-        public StreamKey(
-            SymbolId symbol,
-            string? streamId,
-            string? venue,
-            DateOnly? sequenceSessionDate = null)
-        {
-            Symbol = symbol;
-            StreamId = streamId;
-            Venue = venue is null ? null : venue.ToUpperInvariant();
-            SequenceSessionDate = sequenceSessionDate;
-        }
-    }
     // Per-stream rolling state. Providers can explicitly override the state scope when their
     // published trade identity or venue is narrower than the documented sequence domain.
     private readonly ConcurrentDictionary<StreamKey, SymbolTradeState> _stateBySymbol = new();
@@ -230,7 +216,7 @@ public sealed partial class TradeDataCollector
         var seq = update.SequenceNumber;
         var amendable = source == MarketDataSources.Alpaca && update.Origin is { TradeId: not null } native &&
             UsEquityTradeDate.IsAlpacaStockFeed(native.Feed);
-        var state = amendable ? null : _stateBySymbol.GetOrAdd(BuildSequenceStreamKey(symbolId, update),
+        var state = amendable ? null : _stateBySymbol.GetOrAdd(BuildSequenceStreamKey(symbolId, source, update),
             _ => new SymbolTradeState(_rollingWindows));
 
         // -------- Integrity / continuity --------
@@ -329,7 +315,7 @@ public sealed partial class TradeDataCollector
             // for that ticker and trading date, across IDs and venues.
             if (source == MarketDataSources.Polygon && report.Origin is { } origin && sequence > 0)
             {
-                var key = BuildStreamKey(symbol, MarketDataSources.Polygon, null, origin.TradingDate);
+                var key = new StreamKey(symbol, source, origin.Feed, MarketDataSources.Polygon, null, origin.TradingDate);
                 state = _stateBySymbol.GetOrAdd(key, _ => new SymbolTradeState(_rollingWindows));
                 if (!CheckSequence(state, report.Timestamp, report.Symbol, source, sequence,
                     report.NativeId, report.Venue, contiguous: false))
@@ -438,21 +424,10 @@ public sealed partial class TradeDataCollector
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private static StreamKey BuildStreamKey(
-        SymbolId symbol,
-        string? streamId,
-        string? venue,
-        DateOnly? sequenceSessionDate = null)
-        => new(symbol, streamId, venue, sequenceSessionDate);
-
-    private static StreamKey BuildSequenceStreamKey(SymbolId symbol, MarketTradeUpdate update)
+    private static StreamKey BuildSequenceStreamKey(SymbolId symbol, string source, MarketTradeUpdate update)
         => string.IsNullOrWhiteSpace(update.SequenceStreamId)
-            ? BuildStreamKey(symbol, update.StreamId, update.Venue)
-            : BuildStreamKey(
-                symbol,
-                update.SequenceStreamId,
-                venue: null,
-                update.SequenceSessionDate);
+            ? new(symbol, source, update.Origin?.Feed, update.StreamId, update.Venue?.ToUpperInvariant(), null)
+            : new(symbol, source, update.Origin?.Feed, update.SequenceStreamId, null, update.SequenceSessionDate);
 
     // =========================
     // Per-symbol state
@@ -472,6 +447,19 @@ public sealed partial class TradeDataCollector
         public SymbolTradeState(IEnumerable<TimeSpan> rollingWindows)
         {
             _rollingByWindow = rollingWindows.ToDictionary(w => w, _ => new RollingWindowState());
+        }
+
+        // A handoff clears the active session and recent tape. A return to
+        // this feed must keep its sequence but start the same fresh window.
+        public void ResetOrderFlow()
+        {
+            lock (_sync)
+            {
+                _tradeWindow.Clear();
+                foreach (var window in _rollingByWindow.Keys)
+                    _rollingByWindow[window] = new RollingWindowState();
+                _tradeCount = 0;
+            }
         }
 
         public void AcceptSequence(long sequenceNumber)

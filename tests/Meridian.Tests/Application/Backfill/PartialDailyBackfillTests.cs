@@ -67,12 +67,12 @@ public sealed class PartialDailyBackfillTests : IDisposable
         using var service = new HistoricalBackfillService([provider], checkpointStore: store);
         var request = new AppBackfillRequest(provider.Name, ["AAPL"], Session, Session, ResumeFromCheckpoint: true);
         var policy = request with { SourcePolicy = new() { Use = "research" } };
-        var direct = service.ResolveCheckpointFeed(request);
-        var governed = service.ResolveCheckpointFeed(policy);
+        var direct = HistoricalAcquisitionEvidence.DailyCheckpointFeed(service.ResolveRunProvider(request));
+        var governed = HistoricalAcquisitionEvidence.DailyCheckpointFeed(service.ResolveRunProvider(policy));
         direct.Should().NotBe(governed);
         var day = new BackfillCoverageUpdate("AAPL", [new(Session, Session, 1)], [provider.Name]);
         long? Requests(AppBackfillRequest selection) => BackfillQuotaPlanner.Estimate(
-            selection, provider, null, store, _clock.Now, service.ResolveCheckpointFeed(selection)).ExpectedRequests;
+            selection, provider, null, store, _clock.Now, service.ResolveRunProvider(selection)).ExpectedRequests;
 
         await store.WriteSymbolCoverageAsync(DataGranularity.Daily, provider.Name, direct, [day]);
         Requests(request).Should().Be(0);

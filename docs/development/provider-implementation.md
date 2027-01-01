@@ -185,6 +185,15 @@ executions. A report can have zero size or repeat the full auction size.
 Neither form contributes to notional, simulated fills or order flow.
 An ordinary stock execution must still have positive size.
 
+Massive trades and official prices share one ticker sequence per trading date
+on each stock feed. The live and delayed readers keep separate positions in
+that sequence. Both can retain the same publication. A chart rejects overlapping
+feeds in the same bar. Only the selected feed contributes to the active
+session. At equal timestamps the live stock feed
+takes precedence. Older prints remain available for replay. A handoff starts
+a new rolling window and session view without erasing the sequence that
+guards each feed against duplicate delivery.
+
 An official price must pass the live trade clock checks before it can advance
 the ticker sequence. A rejected announcement leaves an integrity event.
 Alpaca corrections, cancellations and partial daily bars also respect the

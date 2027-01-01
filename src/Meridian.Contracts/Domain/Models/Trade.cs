@@ -38,6 +38,10 @@ public sealed record Trade : MarketEventPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TradeOrigin? Origin { get; init; }
 
+    /// <summary>Off-exchange reporting from the retained origin and participant, or null when unresolved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? IsOffExchange => Origin?.ResolveOffExchange(StreamId, Venue);
+
     /// <summary>
     /// Identifies this print's arrival when the provider gives it neither a trade ID nor a sequence.
     /// Such a feed can report several genuine prints with the same time, price and size, and nothing

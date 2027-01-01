@@ -457,7 +457,7 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 | --- | --- | --- | --- | --- |
 | `Canonicalization` | object | `object (5 keys)` | See: docs/architecture/deterministic-canonicalization.md | [line 966](../../config/appsettings.sample.json#L966) |
 | `Canonicalization.Enabled` | boolean | `false` | Master switch - set true to enable canonicalization pipeline | [line 968](../../config/appsettings.sample.json#L968) |
-| `Canonicalization.Version` | integer | `1` | Mapping version stamped on enriched events. Bump when mapping tables change. | [line 971](../../config/appsettings.sample.json#L971) |
+| `Canonicalization.Version` | integer | `4` | Minimum version stamped on new events. The highest version of either table or this setting wins. | [line 971](../../config/appsettings.sample.json#L971) |
 | `Canonicalization.PilotSymbols` | array | `[]` | Pilot mode: canonicalize only these symbols. Empty/null = all symbols. Use for incremental rollout validation before full enablement. | [line 975](../../config/appsettings.sample.json#L975) |
 | `Canonicalization.EnableDualWrite` | boolean | `false` | Dual-write: persist both raw and enriched events for parity validation. Doubles write volume; use only during Phase 2 validation. | [line 979](../../config/appsettings.sample.json#L979) |
 | `Canonicalization.UnresolvedAlertThresholdPercent` | number | `0.1` | Alert threshold (%) for unresolved mapping rate per provider. | [line 982](../../config/appsettings.sample.json#L982) |
@@ -466,25 +466,25 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 995](../../config/appsettings.sample.json#L995) |
-| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 996](../../config/appsettings.sample.json#L996) |
-| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 997](../../config/appsettings.sample.json#L997) |
-| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 998](../../config/appsettings.sample.json#L998) |
-| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 999](../../config/appsettings.sample.json#L999) |
-| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 1000](../../config/appsettings.sample.json#L1000) |
-| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 1005](../../config/appsettings.sample.json#L1005) |
+| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 996](../../config/appsettings.sample.json#L996) |
+| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 997](../../config/appsettings.sample.json#L997) |
+| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 998](../../config/appsettings.sample.json#L998) |
+| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 999](../../config/appsettings.sample.json#L999) |
+| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 1000](../../config/appsettings.sample.json#L1000) |
+| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 1001](../../config/appsettings.sample.json#L1001) |
+| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 1006](../../config/appsettings.sample.json#L1006) |
 
 ## `ProviderQuotas`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 1010](../../config/appsettings.sample.json#L1010) |
-| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 1014](../../config/appsettings.sample.json#L1014) |
-| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 1015](../../config/appsettings.sample.json#L1015) |
-| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 1016](../../config/appsettings.sample.json#L1016) |
-| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 1017](../../config/appsettings.sample.json#L1017) |
-| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 1018](../../config/appsettings.sample.json#L1018) |
-| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 1021](../../config/appsettings.sample.json#L1021) |
-| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 1022](../../config/appsettings.sample.json#L1022) |
-| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 1023](../../config/appsettings.sample.json#L1023) |
-| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 1024](../../config/appsettings.sample.json#L1024) |
+| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 1011](../../config/appsettings.sample.json#L1011) |
+| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 1015](../../config/appsettings.sample.json#L1015) |
+| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 1016](../../config/appsettings.sample.json#L1016) |
+| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 1017](../../config/appsettings.sample.json#L1017) |
+| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 1018](../../config/appsettings.sample.json#L1018) |
+| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 1019](../../config/appsettings.sample.json#L1019) |
+| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 1022](../../config/appsettings.sample.json#L1022) |
+| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 1023](../../config/appsettings.sample.json#L1023) |
+| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 1024](../../config/appsettings.sample.json#L1024) |
+| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 1025](../../config/appsettings.sample.json#L1025) |

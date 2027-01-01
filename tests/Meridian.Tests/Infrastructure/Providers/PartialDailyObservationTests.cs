@@ -18,6 +18,89 @@ namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed class PartialDailyObservationTests
 {
+    [Fact]
+    public void PolicyCheckpoint_WrappedDateOnlyPoliciesCannotShareDefaultCompositeCoverage()
+    {
+        using var candles = new Meridian.Infrastructure.Adapters.Finnhub.FinnhubHistoricalDataProvider("sample");
+        using var named = new SourcePolicyHistoricalDataProvider("stocks", [candles],
+            new() { Market = "US", PinnedSources = ["Finnhub"] });
+        using var literal = new SourcePolicyHistoricalDataProvider("stocks", [candles], new() { Market = "US;pinned=Finnhub" });
+        using IHistoricalDataProvider first = new CompositeHistoricalDataProvider([named], ownsProviders: false);
+        using IHistoricalDataProvider second = new CompositeHistoricalDataProvider([literal], ownsProviders: false);
+        var key = HistoricalAcquisitionEvidence.DailyCheckpointFeed(first);
+        key.Should().NotBe(first.CoverageFeed).And.NotBe(HistoricalAcquisitionEvidence.DailyCheckpointFeed(second));
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(first).Should().Contain(first.CoverageFeed);
+    }
+
+    [Fact]
+    public void PolicyCheckpoint_PreviousCompositeCanMixFramedRevisionsWithUnframedMarketPins()
+    {
+        using var sip = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "raw");
+        using var candles = new Meridian.Infrastructure.Adapters.Finnhub.FinnhubHistoricalDataProvider("sample");
+        using var ordinary = new SourcePolicyHistoricalDataProvider("stocks", [candles],
+            new() { Market = "US", PinnedSources = ["Finnhub"] });
+        using var reviewed = new SourcePolicyHistoricalDataProvider("instances", [candles],
+            new() { PinnedSources = ["source@sha256:" + new string('a', 64)] });
+        using var composite = new CompositeHistoricalDataProvider([ordinary, reviewed, sip], ownsProviders: false);
+        var prior = string.Concat(composite.Providers.Select(member =>
+        {
+            var feed = member == ordinary ? "policy:" + ordinary.Policy.Describe()
+                : member == reviewed ? reviewed.CoverageFeed : "closed-daily-v1:sip:raw";
+            return FormattableString.Invariant($"{member.Name.Length}:{member.Name}{feed.Length}:{feed}");
+        }));
+        var old = $"closed-daily-v1:{((IHistoricalDataProvider)composite).CoverageFeed}:" +
+            Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(prior);
+        HistoricalAcquisitionEvidence.DailyCheckpointFeed(composite).Should().NotBe(old);
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(composite).Should().Contain(old);
+    }
+
+    [Fact]
+    public void PolicyCheckpoint_SeparatesFieldsAndPinsEvenWhenDisplayLabelsAgree()
+    {
+        using var sip = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "raw");
+        var pairs = new (HistoricalSourcePolicy Literal, HistoricalSourcePolicy Fields)[]
+        {
+            (new() { Market = "US;pinned=alpaca" }, new() { Market = "US", PinnedSources = ["alpaca"] }),
+            (new() { Market = "US;completeness=complete" }, new() { Market = "US", Completeness = "complete" }),
+            (new() { PinnedSources = ["alpaca;completeness=complete"] },
+                new() { PinnedSources = ["alpaca"], Completeness = "complete" }),
+            (new() { PinnedSources = ["alpaca,polygon"] }, new() { PinnedSources = ["alpaca", "polygon"] })
+        };
+        foreach (var (literal, fields) in pairs)
+        {
+            literal.Describe().Should().Be(fields.Describe());
+            using var first = new SourcePolicyHistoricalDataProvider("stocks", [sip], literal);
+            using var second = new SourcePolicyHistoricalDataProvider("stocks", [sip], fields);
+            first.CoverageFeed.Should().NotBe(second.CoverageFeed);
+            foreach (var route in new[] { first, second })
+            {
+                route.CoverageFeed.Should().NotBe("policy:" + literal.Describe());
+                HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route)
+                    .Should().Contain("policy:" + literal.Describe());
+            }
+        }
+    }
+
+    [Fact]
+    public void RevisionPins_KeepBothEarlierSipLabelsAsRefreshEvidenceOnly()
+    {
+        using var sip = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "raw");
+        var policy = new HistoricalSourcePolicy { PinnedSources = ["alpaca", "second@sha256:" + new string('b', 64)] };
+        using var route = new SourcePolicyHistoricalDataProvider("stocks", [sip], policy);
+        const string firstDigest = "456ead4c6f8960ab7d4bd097ef3ffd4359851d846a263b615ec7021dc1d0a160";
+        var original = "policy:" + policy.Describe();
+        route.CoverageFeed.Should().StartWith("policy-revision-v1:");
+        var earlier = HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(route).ToArray();
+        var current = HistoricalAcquisitionEvidence.DailyCheckpointFeed(route);
+        earlier.Should().BeEquivalentTo(new[]
+        {
+            original, route.CoverageFeed, $"closed-daily-v1:{original}:{firstDigest}",
+            $"closed-daily-v1:{route.CoverageFeed}:{firstDigest}",
+            $"closed-daily-v1:{original}:{current.Split(':')[^1]}"
+        });
+        earlier.Should().NotContain(current);
+    }
+
     // A daily window can remain open beyond the regular close. Dates and times
     // are UTC. Use the vendor's day boundary, including both DST changes.
     [Theory]
@@ -102,6 +185,59 @@ public sealed class PartialDailyObservationTests
     }
 
     [Theory]
+    [InlineData("sip", "none", "2026-12-30T05:00:00Z", "2026-12-31T05:14:59.9999999Z", true)]
+    [InlineData("sip", "none", "2026-12-30T05:00:00Z", "2026-12-31T05:15:00Z", false)]
+    [InlineData("sip", "max", "2026-12-30T05:00:00Z", "2026-12-31T05:01:00Z", true)]
+    [InlineData("sip", "bounded", "2026-12-30T05:00:00Z", "2026-12-31T05:00:00Z", false)]
+    [InlineData("iex", "none", "2026-12-30T05:00:00Z", "2026-12-31T05:00:00Z", false)]
+    [InlineData("sip", "none", "2026-03-08T05:00:00Z", "2026-03-09T04:14:59Z", true)]
+    [InlineData("sip", "none", "2026-03-08T05:00:00Z", "2026-03-09T04:15:00Z", false)]
+    [InlineData("sip", "none", "2026-11-01T04:00:00Z", "2026-11-02T05:14:59Z", true)]
+    [InlineData("sip", "none", "2026-11-01T04:00:00Z", "2026-11-02T05:15:00Z", false)]
+    public async Task DailyBars_RespectTheFirstPageSipCutoff(
+        string feed, string range, string start, string requestedAt, bool partial)
+    {
+        var first = DateTimeOffset.Parse(start, CultureInfo.InvariantCulture);
+        var day = DateOnly.FromDateTime(first.UtcDateTime);
+        DateOnly? through = range switch
+        {
+            "bounded" => day,
+            "max" => DateOnly.MaxValue,
+            _ => null
+        };
+        var clock = new Clock(DateTimeOffset.Parse(requestedAt, CultureInfo.InvariantCulture));
+        using var handler = new StubHttpMessageHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            query.Contains("&end=", StringComparison.Ordinal).Should().Be(range == "bounded");
+            var second = query.Contains("page_token=next", StringComparison.Ordinal);
+            // The target row only arrives after midnight plus 15 minutes.
+            clock.Now = clock.Now.AddMinutes(20);
+            var page = new
+            {
+                symbol = "AAPL",
+                bars = new[] { new
+                {
+                    t = second ? first : UsEquityTradeDate.CalendarStartUtc(day.AddDays(-1)),
+                    o = 25, h = 26, l = 24, c = 25.1m, v = 1500, n = 10, vw = 25m
+                } },
+                next_page_token = second ? null : "next"
+            };
+            return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(page)) };
+        });
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", feed, "raw", 5, 200, http, null, clock);
+        var result = await provider.AcquireDailyBarsAsync("AAPL", day.AddDays(-1), through);
+
+        handler.CallCount.Should().Be(2);
+        result.Bars.Select(bar => bar.AggregateWindow!.IsPartial).Should().Equal(false, partial);
+        result.Attestation.Completeness.Should().Be(partial
+            ? HistoricalAcquisitionCompleteness.Partial : HistoricalAcquisitionCompleteness.Unattested);
+        var publication = MarketEvent.HistoricalBar(first, "AAPL", result.Bars[1], "alpaca");
+        HistoricalBarVersions.Select([publication]).Should().HaveCount(partial ? 0 : 1);
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -178,6 +314,37 @@ public sealed class PartialDailyObservationTests
         Key(policy, "iex", "raw").Should().Be(original);
         Key(policy, "iex", "all").Should().NotBe(original);
         Key(policy, "sip", "raw").Should().NotBe(original);
+    }
+
+    [Fact]
+    public void PriorSipCheckpoints_CannotSkipRawHistory()
+    {
+        using var sip = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "raw");
+        HistoricalAcquisitionEvidence.DailyCheckpointFeed(sip).Should().Be("closed-daily-v2:sip:raw");
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(sip).Should()
+            .Equal("sip:raw", "closed-daily-v1:sip:raw");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlySipRoutes_MustRefreshFirstGenerationCoverage(bool policy)
+    {
+        using var sip = new AlpacaHistoricalDataProvider("sample", "sample", "sip", "raw");
+        using var iex = new AlpacaHistoricalDataProvider("sample", "sample", "iex", "raw");
+        IHistoricalDataProvider Route(IHistoricalDataProvider provider) => policy
+            ? new SourcePolicyHistoricalDataProvider("stocks", [provider], new HistoricalSourcePolicy { Use = "research" })
+            : new CompositeHistoricalDataProvider([provider]);
+
+        using var old = Route(iex);
+        using var affected = Route(sip);
+        // The original length-prefixed route identities for one Alpaca member on each feed.
+        var priorIex = $"closed-daily-v1:{old.CoverageFeed}:562693c38e7b13af298213c99d91590c00bf22d03d77744ca1249da26b1088b3";
+        var priorSip = $"closed-daily-v1:{affected.CoverageFeed}:456ead4c6f8960ab7d4bd097ef3ffd4359851d846a263b615ec7021dc1d0a160";
+        HistoricalAcquisitionEvidence.DailyCheckpointFeed(old).Should().Be(priorIex);
+        HistoricalAcquisitionEvidence.DailyCheckpointFeed(affected).Should().NotBe(priorSip);
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(old).Should().Equal(old.CoverageFeed);
+        HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(affected).Should().Equal(affected.CoverageFeed, priorSip);
     }
 
     [Fact]
