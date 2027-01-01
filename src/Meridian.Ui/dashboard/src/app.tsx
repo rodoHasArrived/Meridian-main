@@ -26,6 +26,8 @@ import {
   removeOperatingScopeFromSearch,
   type AppShellOperatingScopeInput
 } from "@/app-shell.operating-scope";
+import { StrategyReturn } from "@/features/strategy-workspace/return-link";
+import { createResearchEdits } from "@/features/strategy-workspace/edits";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
 import { ConfirmationHost } from "@/components/meridian/confirmation-host";
@@ -221,6 +223,9 @@ const QuantLabScreen = lazy(() => import("@/screens/quant-lab-screen").then((mod
 const PanelWorkspaceScreen = lazy(() => import("@/screens/panel-workspace-screen").then((module) => ({ default: module.PanelWorkspaceScreen })));
 const StrategyRunLedgerScreen = lazy(() => import("@/screens/strategy-run-ledger-screen").then((module) => ({ default: module.StrategyRunLedgerScreen })));
 const ReportingScreen = lazy(() => import("@/screens/reporting-screen").then((module) => ({ default: memo(module.ReportingScreen) })));
+const DeploymentDrafts = lazy(() => import("@/screens/strategy-screen.deployment-draft").then(module => ({ default: module.StrategyRunDeploymentDraftPanel })));
+const RunMonitoring = lazy(() => import("@/screens/strategy-screen.run-monitoring").then(module => ({ default: module.StrategyRunMonitoringPanel })));
+const StrategyWorkspace = lazy(() => import("@/features/strategy-workspace/workspace"));
 const StrategyScreen = lazy(() => import("@/screens/strategy-screen").then((module) => ({ default: memo(module.StrategyScreen) })));
 const StrategyBuilderScreen = lazy(() => importStrategyBuilder().then((module) => ({ default: module.StrategyBuilderScreen })));
 const StrategyDesignerScreen = lazy(() => import("@/screens/strategy-designer-screen").then((module) => ({ default: module.StrategyDesignerScreen })));
@@ -959,6 +964,8 @@ function AppShell({
   );
   // Kept per operator and company, like the strategy drafts.
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
+  const researchScope = JSON.stringify([investigationOwner, operatingScopeInput.fundAccountId]);
+  const researchEdits = useMemo(() => createResearchEdits(researchScope), [researchScope]);
   const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
   const activeInvestigation = investigations.active;
   const figurePin = useInvestigationFigurePin(investigations);
@@ -1241,6 +1248,7 @@ function AppShell({
 
           <div className="workbench-scroll">
             {shell.canRenderRoutes && <CloseReturnLink />}
+            {shell.canRenderRoutes && <StrategyReturn />}
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             <PageReadinessNotice page={pathname} enabled={!usingDevelopmentFixtures} />
@@ -1326,6 +1334,11 @@ function AppShell({
                     ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
                     : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
+                  <Route path="/strategy/library" element={<StrategyWorkspace key={researchEdits.scope} edits={researchEdits}
+                    account={operatingScopeInput.fundAccountId} readOnly={operator.strategyReadOnly} resume={() => setInvestigationsOpen(true)}
+                    tools={(run, section, reports) => section === "monitor" ? <RunMonitoring key={run.runId} runId={run.runId} onRead={reports.monitor} />
+                      : <DeploymentDrafts key={run.runId} runId={run.runId} readOnly={operator.strategyReadOnly} onReview={reports.deployment} mode={run.mode === "Backtest" ? "research" : run.mode === "Paper" ? "paper" : "live"} />}
+                    builder={workspace => <StrategyBuilderScreen onRunAdded={refreshWorkspace} workspace={workspace} />} />} />
                   <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />

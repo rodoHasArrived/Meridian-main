@@ -70,7 +70,9 @@ function Tolerance({ reading }: { reading: StrategyRunToleranceReading }) {
  * run is compared with research from its own result in the panel below, so its measures are not
  * repeated here.
  */
-export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
+export function StrategyRunMonitoringPanel({ runId, onRead }: {
+  runId: string; onRead?: (runId: string, monitoring: StrategyRunMonitoring | null, error: string | null) => void;
+}) {
   const [monitoring, setMonitoring] = useState<StrategyRunMonitoring | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -80,7 +82,7 @@ export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
     return apiGetJson<unknown>(workstationRunMonitoringEndpoint(runId), { signal, allowDevelopmentFallback: false })
       .then((next) => {
         if (signal?.aborted) return;
-        if (isMonitoring(next)) { setMonitoring(next); setError(null); }
+        if (isMonitoring(next) && next.runId === runId) { setMonitoring(next); setError(null); }
         else { setMonitoring(null); setError("What the run has done so far could not be read. This does not mean the run is healthy."); }
       })
       .catch((failure: unknown) => {
@@ -98,6 +100,10 @@ export function StrategyRunMonitoringPanel({ runId }: { runId: string }) {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (monitoring?.runId === runId || error) onRead?.(runId, monitoring, error);
+  }, [monitoring, error, runId, onRead]);
 
   const activity = monitoring ? ACTIVITY[monitoring.activity.status] ?? ACTIVITY.unknown : null;
   const ended = monitoring?.activity.status === "ended";

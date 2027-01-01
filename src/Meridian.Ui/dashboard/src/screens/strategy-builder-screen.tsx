@@ -4,7 +4,10 @@
 // `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`, `useStrategyBuilderEvidence` and
 // `useStrategyBuilderDividends` beside it), decisions in the view-models.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import type { BuilderWorkspace } from "@/features/strategy-workspace/builder-slot";
+import { Link, useSearchParams } from "react-router-dom";
+import { openStrategy } from "@/features/strategy-workspace/navigation";
+import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
 import { Button } from "@/components/ui/button";
@@ -48,8 +51,9 @@ import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary
 import { pluralizeCount } from "@/lib/format";
 
 /** Opens the saved definition a link names, once per link. */
-function useLinkedDefinition(open: (definitionId: string) => void) {
-  const linked = useSearchParams()[0].get("definitionId")?.trim() ?? "";
+function useLinkedDefinition(open: (definitionId: string) => void, embedded: boolean) {
+  const requested = useSearchParams()[0].get("definitionId");
+  const linked = embedded ? "" : requested?.trim() ?? "";
   const latestOpen = useRef(open);
   useEffect(() => { latestOpen.current = open; }, [open]);
   useEffect(() => {
@@ -76,12 +80,17 @@ function useBuilderEditorValue(builder: StrategyBuilderState): BuilderEditorCont
   ]);
 }
 
-export function StrategyBuilderScreen({ onRunAdded }: {
+export function StrategyBuilderScreen({ onRunAdded, workspace }: {
+  workspace?: BuilderWorkspace;
   /** Called when a backtest enters strategy history, so the strategy pages read their runs again. */
   onRunAdded?: () => unknown;
 } = {}) {
-  const builder = useStrategyBuilder();
-  useLinkedDefinition(builder.openSaved);
+  const builder = useStrategyBuilder({ savedDefinition: workspace?.saved, windowFields: workspace?.window, onWindowChange: workspace?.onWindowChange });
+  useLinkedDefinition(builder.openSaved, !!workspace);
+  const { dirty, identity } = builder;
+  const report = workspace?.report;
+  const currentRun = builder.backtestStale || builder.backtestInputsChanged ? null : builder.backtestResult;
+  useEffect(() => { report?.(dirty, identity, currentRun); }, [dirty, identity, currentRun, report]);
   const studies = useStrategyBuilderStudies(builder);
   const studyRuns = useStrategyBuilderStudyRuns();
   const scans = useStrategyBuilderScans(builder);
@@ -95,15 +104,23 @@ export function StrategyBuilderScreen({ onRunAdded }: {
   const definitionSymbols = useMemo(() => builder.definition.instruments.map((instrument) => instrument.symbol), [builder.definition.instruments]);
   const dividends = useStrategyBuilderDividends(builder.definition);
   const evidence = useStrategyBuilderEvidence(builder, studies);
+  const researchChanged = workspace?.onResearchChange;
+  const previousResearch = useRef(evidence.file);
+  useEffect(() => {
+    if (previousResearch.current && evidence.file && previousResearch.current !== evidence.file) researchChanged?.();
+    previousResearch.current = evidence.file;
+  }, [evidence.file, researchChanged]);
   const [jsonView, setJsonView] = useState(false);
   const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
   const drafts = useStrategyBuilderDrafts(builder);
   const editor = useBuilderEditorValue(builder);
+  const show = (section: string) => !workspace || workspace.section === section;
 
   return (
     <div className="min-w-0 space-y-6" data-testid="strategy-builder-screen">
+      {show("rules") && <>
       <section className="space-y-3" aria-labelledby="strategy-builder-screen-title">
-        <div className="min-w-0">
+        {workspace ? <h3 id="strategy-builder-screen-title">Rule editor</h3> : <div className="min-w-0">
           <div className="eyebrow-label">Strategy workspace</div>
           <h2 id="strategy-builder-screen-title" className="flex items-center gap-2 text-2xl font-semibold tracking-normal text-foreground">
             <Workflow className="h-6 w-6 text-primary" aria-hidden="true" />
@@ -113,19 +130,29 @@ export function StrategyBuilderScreen({ onRunAdded }: {
             Describe a strategy as data: instruments, series, trade rules, rebalances and halts. The definition is checked as you
             type. {builder.origin}.
           </p>
-        </div>
-        <Callout tone="info" title="Research only">{RESEARCH_BACKTEST_NOTICE}</Callout>
+        </div>}
+        {!workspace && <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm" variant="outline"><Link to={routes.strategyLibrary}>Strategy library</Link></Button>
+          {identity && <Button asChild size="sm" variant="outline"><Link to={openStrategy({ source: "builder",
+            strategyId: identity.definitionId, revision: identity.revision })}>Open saved revision</Link></Button>}
+        </div>}
+        {!workspace && <Callout tone="info" title="Research only">{RESEARCH_BACKTEST_NOTICE}</Callout>}
         <SaveControls definition={builder.definition} identity={builder.identity} dirty={builder.dirty} busy={builder.busy} onSave={builder.save} />
         <CommandFeedback builder={builder} />
-        <StrategyBuilderDraftsPanel drafts={drafts} saved={builder.saved} busy={builder.busy !== null} />
+        {!workspace && <StrategyBuilderDraftsPanel drafts={drafts} saved={builder.saved} busy={builder.busy !== null} />}
+        {workspace && builder.dirty && <div className="flex flex-wrap items-center gap-3 text-sm">
+          <p role="status">Unsaved rules · {drafts.keepStatus === "kept" ? "Draft kept in this browser" : "Save before leaving"}</p>
+          <Button type="button" size="sm" variant="outline" disabled={!!builder.busy}
+            onClick={() => void builder.openSaved(identity?.definitionId ?? workspace.saved.definitionId)}>Reload saved rules</Button>
+        </div>}
       </section>
 
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      {!workspace && <div className="grid min-w-0 gap-4 xl:grid-cols-2">
         <StartFromPanel examples={builder.examples} error={builder.examplesError} busy={builder.busy}
           onLoadExample={builder.loadExample} onNewBlank={builder.newBlank} />
         <SavedDefinitionsPanel saved={builder.saved} error={builder.savedError} busy={builder.busy} identity={builder.identity}
           onOpen={builder.openSaved} onDelete={builder.removeSaved} />
-      </div>
+      </div>}
 
       <ValidationSummaryPanel builder={builder} counts={counts} listAll={jsonView} />
 
@@ -134,7 +161,7 @@ export function StrategyBuilderScreen({ onRunAdded }: {
           <Braces className="h-4 w-4" aria-hidden="true" />
           <span className="ml-1.5">{jsonView ? "Back to the form" : "Edit as JSON"}</span>
         </Button>
-        <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.importDefinition} />
+        {!workspace && <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.importDefinition} />}
       </div>
 
       {jsonView ? (
@@ -154,7 +181,12 @@ export function StrategyBuilderScreen({ onRunAdded }: {
       <StrategyBuilderEconomicDataPanel existingNames={seriesNames}
         onAdd={(series) => builder.applyDefinition({ ...builder.definition, series: [...builder.definition.series, series] }, "Bound retained economic input")} />
 
-      <StrategyBuilderBacktestPanel
+      </>}
+      {show("backtest") && workspace && builder.backtestInputsChanged &&
+        <Callout tone="warning" title="Earlier backtest inputs">Run again to refresh results for the selected dates, data and assumptions.</Callout>}
+      {show("backtest") && <StrategyBuilderBacktestPanel
+        selectedDay={workspace?.selectedDay}
+        selectDay={workspace?.selectDay}
         form={builder.backtestForm}
         formErrors={builder.backtestFormErrors}
         summary={builder.summary}
@@ -168,16 +200,22 @@ export function StrategyBuilderScreen({ onRunAdded }: {
         seriesNames={seriesNames}
         resultRegimeSeries={builder.backtestRegimeSeries}
         definitionSymbols={definitionSymbols}
-      />
+      />}
 
-      <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} background={studyRuns} />
+      {show("robustness") && <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} background={studyRuns} />}
 
+      {show("explore") && <>
       <StrategyBuilderDiscoveryPanel discovery={discovery} />
 
       <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
-      <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />
+      </>}
+      {show("history") && (workspace ? <details className="text-sm">
+        <summary className="mb-3 font-semibold">Manage thesis, record evidence or publish a backtest</summary>
+        <p className="mb-3">Recording uses the saved definition and your current Backtest and Robustness settings.</p>
+        <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />
+      </details> : <StrategyBuilderEvidencePanel evidence={evidence} onRunAdded={onRunAdded} />)}
 
-      <StrategyBuilderDividendsPanel dividends={dividends} />
+      {show("backtest") && <StrategyBuilderDividendsPanel dividends={dividends} />}
     </div>
   );
 }

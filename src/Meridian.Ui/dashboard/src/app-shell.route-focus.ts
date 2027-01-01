@@ -43,6 +43,13 @@ export function buildRouteFocusState(
 
 function routeFocusSearch(pathname: string, search: string): string {
   const normalizedPath = pathname.replace(/\/$/, "").toLowerCase() || "/";
+  // Local research selectors must not steal focus from an editor, revision picker or drawer.
+  if (normalizedPath === WORKSTATION_ROUTE_CATALOG.strategyLibrary) {
+    const params = new URLSearchParams(search);
+    for (const key of ["inspector", "researchFrom", "researchTo", "dataset", "benchmark", "instrument", "timestamp",
+      "attemptId", "experimentId", "projectId", "compare", "selectedRun", "evidenceId"]) params.delete(key);
+    return params.size ? "?" + params : "";
+  }
   const isReporting = normalizedPath === WORKSTATION_ROUTE_CATALOG.reporting;
   const isPortfolio = normalizedPath === WORKSTATION_ROUTE_CATALOG.portfolio;
   const isFamilyOffice = normalizedPath === WORKSTATION_ROUTE_CATALOG.portfolioFamilyOffice;

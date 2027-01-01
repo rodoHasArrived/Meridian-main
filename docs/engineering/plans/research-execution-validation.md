@@ -1,15 +1,91 @@
 # Research and execution validation
 
-- **Status** — Phase 1 feature checks passed. Use the PR head for hosted gate results.
+- **Status** — Phase 1 merged. Phase 2 browser verification is recorded below. Use the PR head for hosted gate results.
 - **Owner** — Strategy Analytics
-- **Reviewed** — 2026-12-31
+- **Reviewed** — 2027-01-01
 
 This log accompanies the [plan](research-execution-modernization.md) and
-[implementation handoff](research-execution-progress.md). The starting revision was
+[implementation handoff](research-execution-progress.md). The Phase 1 starting revision was
 `bfbfa048ed640335c9fbdf8c46f39c33f5974863`. All cases use synthetic inputs under isolated
 temporary data roots. There are no provider credentials, market requests, broker connections
 or submitted orders in this scenario. The authoritative integration result belongs to the
 GitHub checks on the pull request's exact head.
+
+## Phase 2 browser workspace
+
+Started from `774d9152be34244dfeb1d1e41bea5332f87a3ba7` on main after
+[Phase 1](https://github.com/rodoHasArrived/Meridian-main/pull/5128). Scoped research
+projects, experiments, attempt receipts, results and lineage were available in the host
+and typed browser client. No additional service, persistence or execution route was required.
+The verification base includes the dependency updates through `c9704a692a`.
+
+### Reproduce the browser journey
+
+In `src/Meridian.Ui/dashboard`, run `npm ci`, start `npm run dev` on port 5173, and
+run `npm run verify:strategy-workspace` in a second terminal. An optional argument after
+`--` sets the screenshot directory. Use Playwright Chromium or set
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to the installed browser. The
+[script](../../../src/Meridian.Ui/dashboard/scripts/verify-strategy-workspace.mjs) opens
+the real React routes against [synthetic HTTP responses](../../../src/Meridian.Ui/dashboard/scripts/strategy-workspace-fixture.mjs).
+It intercepts research writes. A browser pass covers the UI and request contracts.
+The separate .NET tests cover the host. Neither check exercises a trading account.
+
+| Scenario | What the check establishes |
+| --- | --- |
+| Library and investigation | Search across fields, combine a revision filter with terms, sort, switch summary view and reopen a saved cost study without putting its notes in the address |
+| Revision and context | Select an older definition, use Back and Forward, select a frozen project hypothesis and restore the same attempt, dataset, dates, benchmark, instrument and timestamp after reload |
+| Research | Check zero P&L against missing Sharpe, keep unrelated definition results off an empty experiment, submit edited assumptions, inspect results and switch to retained cost sensitivity |
+| Authoring | Keep in-progress rule edits when changing sections, reject a stale project revision, preserve the baseline on update, copy saved rules without history and select the newly saved revision |
+| Safety | Deny the requested experiment without falling back to the live editor, keep deleted definitions read-only, handle missing records and ignore evidence responses arriving out of order |
+| Execution | Compare scoped runs, inspect a blocked draft, surface its finding and review a paused engine. Keep research publications ineligible |
+| Keyboard and sizing | Enter activates a strategy and chart time, Escape closes the inspector, focus returns to the trigger, the palette discovers history, chart labels fit and neither page nor workbench overflows horizontally |
+
+The feature tests in [workspace.test.tsx](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/workspace.test.tsx)
+and [identity.test.tsx](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/identity.test.tsx)
+exercise all 18 fields, portable selectors, scope separation, detached responses,
+missing identities and receipt handling.
+
+### Connected synthetic check
+
+A separate local Chromium check forwarded the Builder requests from the workstation
+into the in-process ASP.NET server from
+[ResearchProjectEndpointsTests](../../../tests/Meridian.Tests/Ui/ResearchProjectEndpointsTests.cs).
+The shell and unrelated sources used browser fixtures. The check used the isolated
+[Weekly dips scenario](../../../tests/Meridian.Tests/TestSupport/ResearchExecutionFixture.cs)
+for 1–19 March 2021. It created the project and experiment from the forms, ran the native
+engine, checked three trades and six fills, reloaded the result and reopened it from
+the library. The replay reported **Reproduced**. A separate **Run and record evidence**
+request wrote a Builder record that reopened by evidence ID after reload.
+
+This manual check used a temporary local test adapter. The checked-in Playwright command
+uses a deterministic HTTP fixture and has no .NET dependency. The in-process test server
+omits the publisher. Its publication lookup returned the expected HTTP 501. The UI
+kept the recorded metrics visible and reported publication status as unavailable.
+Synthetic prices, a mutable data root and the test host's missing Security Master leave
+corporate actions and live data coverage unverified.
+
+### Phase 2 verification notes
+
+- The focused Release build of `tests/Meridian.Tests/Meridian.Tests.csproj` with
+  `EnableWindowsTargeting=true` succeeded with analyzer warnings. `dotnet test` on
+  that build passed 501 cases with no skips. The filter used
+  `FullyQualifiedName~ResearchProject|FullyQualifiedName~StrategyBuilder|FullyQualifiedName~ResearchWorkingSet|FullyQualifiedName~PromotionServiceTests|FullyQualifiedName~LiveTradingEngineTests|FullyQualifiedName~StrategyArtifactAndLiveAuthorizationTests|FullyQualifiedName~StrategyDeploymentDraftService`.
+- An earlier workstation suite stopped on the route inventory. The navigation test now
+  includes the library and still checks the complete ordered set of Strategy destinations.
+- The CSS tier test caught two off-tier workspace breakpoints. The split layout now
+  uses the 1280 px tier and the inspector switches at 1600 px.
+- A fast edit during project creation could detach the pending save. The experiment
+  form waits for a saved project and blocks configuration during project edits.
+- The financial UI smoke chart lacked its required accessible data table. The sample
+  now provides both series and asserts the zero and unavailable cells. The existing
+  chart, focus, density and theme checks remain in place.
+- At 1366 × 768, the equity axis clipped the first digit of a six-digit balance. The
+  Builder chart now reserves space for the full label. The browser measures SVG bounds.
+  A light theme callout measured 4.33:1 for normal text. The workspace now uses the
+  foreground token on tinted guidance.
+- A separate AI review identified risks in project and evidence selection, stale writes,
+  snapshot ordering, read-only states, run identity and inspector focus. Regression checks
+  exercise those paths. The review does not constitute human approval.
 
 ## Test map
 
