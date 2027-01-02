@@ -1,8 +1,11 @@
 using System.Globalization;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
+using Meridian.Storage.SecurityMaster;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Application.SecurityMaster;
 
@@ -36,6 +39,10 @@ public sealed record SecurityMasterOperationalEvidenceItem(
 /// </summary>
 public interface ISecurityMasterOperationalReadinessService
 {
+    /// <summary>Read-only calculation checks for one dated revision. The fund key must already be authorized.</summary>
+    Task<SecurityBondReadinessDto> GetBondReadinessAsync(Guid securityId, DateTimeOffset asOf,
+        DateTimeOffset knownAt, string? fundProfileId, CancellationToken ct = default);
+
     Task<MultiAssetCoverageSummaryDto> GetReadinessAsync(
         SecurityMasterOperationalReadinessRequest request,
         CancellationToken ct = default);
@@ -44,7 +51,7 @@ public interface ISecurityMasterOperationalReadinessService
 /// <summary>
 /// Evaluates Security Master coverage for multi-asset operational readiness views.
 /// </summary>
-public sealed class SecurityMasterOperationalReadinessService : ISecurityMasterOperationalReadinessService
+public sealed partial class SecurityMasterOperationalReadinessService : ISecurityMasterOperationalReadinessService
 {
     // Compatibility accessors for existing internal guards; the pack registry owns the metadata.
     internal static IReadOnlyList<MultiAssetCoverageSpecification> Specifications
@@ -58,8 +65,15 @@ public sealed class SecurityMasterOperationalReadinessService : ISecurityMasterO
 
     public SecurityMasterOperationalReadinessService(
         AssetClassValidatorRegistry? assetClassValidators = null,
-        ISecurityAssetProfileCatalog? assetProfileCatalog = null)
+        ISecurityAssetProfileCatalog? assetProfileCatalog = null,
+        ISecurityTermsValidTimeReader? terms = null,
+        ISecurityMasterCashFlowService? cashFlows = null,
+        ISecurityMasterPricingService? pricing = null,
+        ISecurityFactorObservationStore? factors = null,
+        IBusinessDayCalendarSource? calendars = null,
+        ILogger<SecurityMasterOperationalReadinessService>? logger = null)
     {
+        (_terms, _cashFlows, _pricing, _factors, _calendars, _logger) = (terms, cashFlows, pricing, factors, calendars, logger);
         _assetProfileCatalog = assetProfileCatalog ?? StaticSecurityAssetProfileCatalog.CreateDefault();
         _assetClassValidators = assetClassValidators ?? AssetClassValidatorRegistry.CreateDefault(_assetProfileCatalog);
     }
@@ -77,7 +91,11 @@ public sealed class SecurityMasterOperationalReadinessService : ISecurityMasterO
                 .Where(spec => string.Equals(spec.AssetClass, SecurityAssetPackRegistry.ResolveAssetClass(request.AssetClass), StringComparison.Ordinal))
                 .ToArray();
 
-        var rows = filtered.Select(spec => BuildCoverageRow(spec, request.EvidenceSnapshot)).ToArray();
+        var now = DateTimeOffset.UtcNow;
+        var profiles = filtered.Any(spec => RequiresGovernedProfile(spec.AssetClass))
+            ? _assetProfileCatalog.GetProfiles(DateOnly.FromDateTime(now.UtcDateTime))
+            : [];
+        var rows = filtered.Select(spec => BuildCoverageRow(spec, request.EvidenceSnapshot, profiles)).ToArray();
         var blocked = rows.Count(static row => string.Equals(row.Status, "Blocked", StringComparison.OrdinalIgnoreCase));
         var reviewRequired = rows.Count(static row => string.Equals(row.Status, "ReviewRequired", StringComparison.OrdinalIgnoreCase));
         var ready = rows.Length - blocked - reviewRequired;
@@ -96,7 +114,7 @@ public sealed class SecurityMasterOperationalReadinessService : ISecurityMasterO
         return Task.FromResult(new MultiAssetCoverageSummaryDto(
             FundAccountId: fundAccountId,
             Entity: entity,
-            AsOfUtc: DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            AsOfUtc: now.ToString("O", CultureInfo.InvariantCulture),
             Metrics: metrics,
             AssetClasses: rows,
             DrillThroughRoutes: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -117,20 +135,20 @@ public sealed class SecurityMasterOperationalReadinessService : ISecurityMasterO
 
     private MultiAssetClassCoverageDto BuildCoverageRow(
         MultiAssetCoverageSpecification spec,
-        SecurityMasterOperationalEvidenceSnapshot? evidenceSnapshot)
+        SecurityMasterOperationalEvidenceSnapshot? evidenceSnapshot,
+        IReadOnlyList<SecurityAssetProfileDefinitionDto> profiles)
     {
         var hasValidator = _assetClassValidators.TryGetValidator(spec.AssetClass, out _);
         var hasCatalogDescriptor = SecurityAssetClassCatalog.TryGet(spec.AssetClass, out _);
-        // GetProfiles() already applies write-time governance: Approved OR Superseded versions
-        // whose effective window covers today. A Superseded predecessor stays THE selectable
-        // version while its future-dated replacement waits to activate, so re-filtering to
-        // Approved here would raise a false profile-missing Blocker for every covered asset class
-        // during that transition gap.
+        // Use the same profile identity mapping as admission. A reclassifying profile
+        // belongs to its registered family. An effective superseded version remains selectable.
         var hasProfileCoverage = !RequiresGovernedProfile(spec.AssetClass)
-            || _assetProfileCatalog.GetProfiles().Any(profile =>
-                string.Equals(profile.ProfileId, "structured-credit-io-po", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(profile.Category, "PrivateFunds", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(profile.Category, "PrivateEquity", StringComparison.OrdinalIgnoreCase));
+            || profiles.Any(profile =>
+                profile.Status is SecurityAssetProfileStatusDto.Approved or SecurityAssetProfileStatusDto.Superseded
+                && !string.IsNullOrWhiteSpace(profile.ProfileId)
+                && (SecurityAssetPackRegistry.ProfileAssetClasses.TryGetValue(profile.ProfileId.Trim(), out var owner)
+                    ? string.Equals(owner, spec.AssetClass, StringComparison.OrdinalIgnoreCase)
+                    : spec.AssetClass is SecurityAssetClassNames.CustomAsset or SecurityAssetClassNames.OtherSecurity));
 
         var evidence = SelectEvidence(spec, evidenceSnapshot);
         var requirements = BuildRequirements(spec, hasValidator, hasCatalogDescriptor, hasProfileCoverage, evidenceSnapshot, evidence);

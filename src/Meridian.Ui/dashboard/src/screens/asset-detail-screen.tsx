@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { LotsTrackerPanel, SecurityDetailsPanel } from "@/components/meridian/security-details-tracker";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { SecurityBondReadinessPanel } from "@/components/meridian/security-bond-readiness-panel";
+import { SecurityRevisionUsagePanel } from "@/components/meridian/security-revision-usage-panel";
 import { SecurityPassportEditorLauncher } from "@/components/meridian/security-passport-editor-launcher";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -337,6 +340,7 @@ const detailTabs = [
 
 export function AssetDetailPanel({ securityId, embedded = false }: { securityId: string; embedded?: boolean }) {
   const [params, setParams] = useSearchParams();
+  const operator = useSignedInUsername();
   const requestedBondAction = resolveBondWorkflowAction(params.get("bondAction"));
   const entryResource = useAssetDetailResource(securityId, getSecurityDetail);
   const identityResource = useAssetDetailResource(securityId, getSecurityIdentity);
@@ -446,6 +450,9 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
   const navigationContext = inheritedContext && (linkedInstrument === securityId || (!linkedInstrument && linkedTicker && linkedTicker === record?.scope?.symbol)) ? inheritedContext : recordContext;
   const relatedHref = (route: string) => navigationContext ? appendRecordWorkspaceContext(route, navigationContext) ?? route : route;
   const isBond = isBondAssetClass(entry.classification.assetClass);
+  const version = identity?.version ?? entry.economicDefinition.version;
+  const pricingFund = params.get("fundProfileId")?.trim() ?? null;
+  const evidenceKey = JSON.stringify([operator, securityId, version, pricingFund]);
   if (isBond && requestedBondAction) return <Navigate to={relatedHref(bondWorkflowRoute(entry.securityId, requestedBondAction))} replace />;
 
   return (
@@ -600,8 +607,9 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
                   Recorded events for {overview.symbol}; dates and source lifecycle state remain separate.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
                 <AssetDetailEvents resource={safeEvents} retry={eventsResource.retry} />
+                <SecurityRevisionUsagePanel key={evidenceKey} securityId={securityId} versions={version ? [version] : []} />
               </CardContent>
             </Card>
           ) : null}
@@ -663,12 +671,15 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
         </TabPanel>
         <TabPanel>
           {keepTab("passport") ? (
-            <SecurityPassportEditorLauncher
-              securityId={securityId}
-              symbol={overview.symbol}
-              assetClass={entry.classification.assetClass}
-              initialFieldPath={params.get("field")}
-            />
+            <div className="space-y-4">
+              {isBond && <SecurityBondReadinessPanel key={evidenceKey} securityId={securityId} fundProfileId={pricingFund} />}
+              <SecurityPassportEditorLauncher
+                securityId={securityId}
+                symbol={overview.symbol}
+                assetClass={entry.classification.assetClass}
+                initialFieldPath={params.get("field")}
+              />
+            </div>
           ) : null}
         </TabPanel>
         <TabPanel>

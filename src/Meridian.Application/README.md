@@ -713,6 +713,13 @@ alias resolution, so securitized evidence cannot satisfy Bond or CustomAsset req
 Profile-based reclassification also reads registry mappings and refuses contradictory classification
 metadata in both the envelope and nested profile fields.
 
+The [instrument readiness check](../../docs/domain/security.md#bond-workflow-readiness) evaluates
+an active fixed or floating rate bond on demand. It separates contractual income projection
+from quoted valuation and returns a decision for each workflow using the same governing terms
+and knowledge cutoff. The check uses the non-retaining projection path and the quoted model's
+selection evaluator. It cannot issue a price or cash-flow receipt, authorize a posting or
+turn a class coverage result into approval to use an instrument.
+
 Security Master schema validation and canonical mapping consume the shared typed economic-schedule
 parser. Invalid selected rows produce the same source-path diagnostics as cash-flow resolution and
 PostgreSQL projections. Mapping preserves the original valid row order and carries selected common-term

@@ -1,3 +1,4 @@
+using Meridian.Contracts.Calendars;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.Integrity;
@@ -7,6 +8,47 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class SecurityMasterCashFlowService
 {
+    // Readiness checks the observed resets first. A missing forecast curve must not
+    // hide a past reset, and the legacy undated-rate fallback is not dated evidence.
+    internal static SecurityCashFlowBlockerDto? FloatingResetBlocker(SecurityDetailDto security,
+        StructuredCashFlowTerms terms, DateTimeOffset asOf, IBusinessDayCalendarSource? calendars)
+    {
+        if (terms.Legs is not [{ RateKind: CashFlowLegRateKind.Floating } leg] || string.IsNullOrWhiteSpace(leg.IndexName))
+            return new("FloatingIndexRequired", "One floating bond leg with an identified index is required.");
+
+        var declared = ScheduleSpecFactory.Resolve(security, terms, calendars);
+        if (declared.Status == DeclaredScheduleStatus.Refused)
+            return new("InvalidEconomicSchedule", declared.Refusal!.Message);
+        IEnumerable<(DateOnly AccrualStart, DateOnly PaymentDate)> periods;
+        if (declared.IsDeclared)
+        {
+            var schedule = ScheduleGenerator.Generate(declared.Spec!);
+            if (!schedule.Succeeded)
+                return new("InvalidEconomicSchedule", schedule.Failure.Message);
+            periods = schedule.Periods.Select(period => (period.AccrualStart, period.PaymentDate));
+        }
+        else
+        {
+            if (terms.IssueDate is not { } issue || terms.MaturityDate is not { } maturity)
+                return new("ScheduleDatesRequired", "An issue date and maturity are required to identify contractual resets.");
+            var months = Math.Max(1, 12 / SecurityTermConventions.LegacyCouponPaymentsPerYear(leg.PaymentFrequency ?? terms.PaymentFrequency));
+            periods = BuildPaymentPeriods(issue, maturity, months);
+        }
+
+        var date = DateOnly.FromDateTime(asOf.UtcDateTime);
+        foreach (var (reset, payment) in periods.Where(p => p.PaymentDate >= date && p.AccrualStart <= date))
+        {
+            if (leg.ResetSchedule?.Any(row => row.ResetDate == reset && row.FixingRate is not null) != true && DatedScalarFixing(leg, reset) is null)
+                return new(HistoricalFixingMissingException.Code,
+                    $"Supply the observed {leg.IndexName} fixing for {reset:yyyy-MM-dd} for the payment on {payment:yyyy-MM-dd}.");
+        }
+        return null;
+    }
+
+    private static decimal? DatedScalarFixing(StructuredCashFlowLeg leg, DateOnly reset)
+        => !leg.HasDeclaredResetSchedule && leg.CurrentIndexResetDate == reset
+            && !string.IsNullOrWhiteSpace(leg.CurrentIndexRateSource) ? leg.CurrentIndexRate : null;
+
     private static StructuredCashFlowProjectionDto BuildDeclaredBondLegProjection(
         SecurityDetailDto security, StructuredCashFlowSourceKind sourceKind, StructuredCashFlowScenario scenario,
         StructuredCashFlowStaleness staleness, DateTimeOffset? sourceLastUpdatedUtc, StructuredCashFlowTerms terms,
@@ -41,8 +83,7 @@ public sealed partial class SecurityMasterCashFlowService
         {
             var alreadyReset = period.AccrualStart <= asOfDate;
             var exactReset = leg.ResetSchedule?.FirstOrDefault(row => row.ResetDate == period.AccrualStart);
-            var retainedScalar = !leg.HasDeclaredResetSchedule && leg.CurrentIndexResetDate == period.AccrualStart
-                && !string.IsNullOrWhiteSpace(leg.CurrentIndexRateSource) ? leg.CurrentIndexRate : null;
+            var retainedScalar = DatedScalarFixing(leg, period.AccrualStart);
             var index = alreadyReset
                 ? unifiedEconomics ? exactReset is not null ? exactReset.FixingRate : retainedScalar
                     : leg.FixingOn(period.AccrualStart) ?? leg.CurrentIndexRate

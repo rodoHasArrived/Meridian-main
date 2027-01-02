@@ -19,6 +19,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
     // Domain registration keeps authorization, scope filters and registration order intact.
     internal static void Map(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        MapBondReadiness(group, jsonOptions);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationSecurityMasterSearch), async (
             string? query,

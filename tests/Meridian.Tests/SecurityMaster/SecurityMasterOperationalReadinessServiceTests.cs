@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.ReferenceData.SecurityMaster;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -12,7 +14,7 @@ public sealed class SecurityMasterOperationalReadinessServiceTests
 
         var result = await service.GetReadinessAsync(new SecurityMasterOperationalReadinessRequest());
 
-        result.AssetClasses.Select(static row => row.AssetClass).Should().Contain(
+        result.AssetClasses.Select(static row => row.AssetClass).Should().Contain([
             "Equity",
             "Option",
             "Future",
@@ -25,8 +27,7 @@ public sealed class SecurityMasterOperationalReadinessServiceTests
             "RealEstateHolding",
             "CommitmentGuarantee",
             "CustomAsset",
-            "OtherSecurity",
-            "__VACUITY_PROBE__");
+            "OtherSecurity"]);
         result.AssetClasses.Should().OnlyContain(static row =>
             row.EvidenceRequirements.Any(static requirement => requirement.Category == "SecurityMaster")
             && row.EvidenceRequirements.Any(static requirement => requirement.Category == "ProviderEvidence")
@@ -165,6 +166,47 @@ public sealed class SecurityMasterOperationalReadinessServiceTests
         row.DrillThroughTargets.Should().Contain(target =>
             target.TargetType == "StructuredCollateralTape" &&
             target.Status == "Blocked");
+    }
+
+    [Theory]
+    [InlineData("CustomAsset", "structured-credit-io-po")]
+    [InlineData("OtherSecurity", "structured-credit-io-po")]
+    [InlineData("CustomAsset", "private-fund-interest")]
+    [InlineData("OtherSecurity", "private-company-equity")]
+    public async Task ReclassifyingProfile_CannotCoverAnotherFamily(string assetClass, string profileId)
+    {
+        var profile = StaticSecurityAssetProfileCatalog.CreateDefault().GetProfiles().Single(p => p.ProfileId == profileId);
+        var catalog = new StaticSecurityAssetProfileCatalog([profile]);
+        var service = new SecurityMasterOperationalReadinessService(assetProfileCatalog: catalog);
+
+        var result = await service.GetReadinessAsync(new(AssetClass: assetClass));
+
+        var row = result.AssetClasses.Should().ContainSingle().Subject;
+        row.EvidenceRequirements.Should().Contain(r => r.Category == "Governance" && r.Status == "Blocked");
+        row.Blockers.Should().Contain(b => b.Code == assetClass + ":profile-missing");
+    }
+
+    [Theory]
+    [InlineData(SecurityAssetProfileStatusDto.Approved, 0, "Ready")]
+    [InlineData(SecurityAssetProfileStatusDto.Superseded, 0, "Ready")]
+    [InlineData(SecurityAssetProfileStatusDto.Draft, 0, "Blocked")]
+    [InlineData(SecurityAssetProfileStatusDto.Retired, 0, "Blocked")]
+    [InlineData(SecurityAssetProfileStatusDto.Approved, 1, "Blocked")]
+    [InlineData(SecurityAssetProfileStatusDto.Superseded, -1, "Blocked")]
+    public async Task GovernedCoverage_UsesSelectableProfileVersions(SecurityAssetProfileStatusDto status, int window, string expected)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var profile = StaticSecurityAssetProfileCatalog.CreateDefault().GetProfiles().Single(p => p.ProfileId == "co-invest-spv") with
+        {
+            Status = status,
+            EffectiveFrom = window > 0 ? today.AddYears(1) : today.AddYears(-1),
+            EffectiveTo = window < 0 ? today.AddMonths(-1) : null
+        };
+        var service = new SecurityMasterOperationalReadinessService(assetProfileCatalog: new StaticSecurityAssetProfileCatalog([profile]));
+
+        var result = await service.GetReadinessAsync(new(AssetClass: "CustomAsset"));
+
+        result.AssetClasses.Single().EvidenceRequirements.Should().Contain(r => r.Category == "Governance" && r.Status == expected);
     }
 
     [Fact]
@@ -343,12 +385,11 @@ public sealed class SecurityMasterOperationalReadinessServiceTests
         row.EvidenceRequirements.Should().Contain(requirement =>
             requirement.Category == "ProviderEvidence" &&
             requirement.Label.Contains("Unfunded commitment", StringComparison.OrdinalIgnoreCase));
-        row.DrillThroughTargets.Select(static target => target.TargetType).Should().Contain(
+        row.DrillThroughTargets.Select(static target => target.TargetType).Should().Contain([
             "LoanScheduleEvidence",
             "CommitmentCovenantEvidence",
             "PaydownObligationLedger",
-            "DirectLendingRuleKernel",
-            "__VACUITY_PROBE__");
+            "DirectLendingRuleKernel"]);
         row.DrillThroughTargets.Should().Contain(target =>
             target.TargetType == "PaydownObligationLedger" &&
             target.Source == "LoanAccountingProjector");
@@ -390,12 +431,11 @@ public sealed class SecurityMasterOperationalReadinessServiceTests
             blocker.Source == "ProviderEvidence" &&
             blocker.Severity == "Review" &&
             blocker.Message.Contains("Servicer report", StringComparison.OrdinalIgnoreCase));
-        row.DrillThroughTargets.Select(static target => target.TargetType).Should().Contain(
+        row.DrillThroughTargets.Select(static target => target.TargetType).Should().Contain([
             "AssetProfileLineage",
             "ServicerTrusteeEvidence",
             "StructuredValuationEvidence",
-            "ObligationCloseEvidence",
-            "__VACUITY_PROBE__");
+            "ObligationCloseEvidence"]);
         row.DrillThroughTargets.Should().Contain(target =>
             target.TargetType == "ObligationCloseEvidence" &&
             target.Status == "ReviewRequired" &&

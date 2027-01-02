@@ -45,6 +45,14 @@ public sealed class QuotedPriceValuationModel : ISecurityValuationModel
         var selection = await _pricing
             .GetGoldenCopyPriceAsOfAsync(security.SecurityId, request.AccountId, request.AsOf, ct, request.KnownAt)
             .ConfigureAwait(false);
+        return await EvaluateSelectionAsync(request, security, selection, knowledgeAsOf, ct).ConfigureAwait(false);
+    }
+
+    // A passive prerequisite check uses precisely the same price, currency and outstanding-face
+    // rules as valuation. Only ValueAsync selects and retains a receipt.
+    internal async Task<SecurityValuationResult> EvaluateSelectionAsync(SecurityValuationRequest request,
+        SecurityDetailDto security, SecurityPriceGoldenCopyDto? selection, DateTimeOffset knowledgeAsOf, CancellationToken ct)
+    {
         if (selection is null)
         {
             return SecurityValuationResult.Blocked(
