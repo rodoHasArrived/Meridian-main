@@ -158,6 +158,7 @@ public sealed partial class AssetPositionValuationRetentionTests
     [InlineData("unknown-kind")]
     [InlineData("role")]
     [InlineData("anonymous")]
+    [InlineData("api-key")]
     public async Task UsageEndpoint_UnauthorizedValuationIsIndistinguishableFromAnEmptyIndex(string denied)
     {
         using var fixture = new AssetBondValuationFixture();
@@ -223,6 +224,8 @@ public sealed partial class AssetPositionValuationRetentionTests
             context.Items[LoginSessionMiddleware.CurrentUserKey] = Actor;
             if (denied == "anonymous")
                 context.Items[LoginSessionMiddleware.AnonymousPrincipalKey] = true;
+            if (denied == "api-key")
+                context.Items[ApiKeyMiddleware.ApiKeyPrincipalKey] = true;
             await next();
         });
         app.MapSecurityMasterWorkbenchEndpoints(new JsonSerializerOptions(JsonSerializerDefaults.Web));

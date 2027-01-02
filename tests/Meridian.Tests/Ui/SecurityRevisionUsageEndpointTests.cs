@@ -48,7 +48,7 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
     private ReportPackWorkflowService? _reports;
     private ILedgerJournalStore? _ledger;
     private bool _allowLedgerScope = true;
-    private bool _anonymous;
+    private string? _principalMarker;
 
     public SecurityRevisionUsageEndpointTests()
     {
@@ -134,11 +134,17 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
 
     [Theory]
     [InlineData("anonymous")]
+    [InlineData("api-key")]
     [InlineData("ledger-scope")]
     [InlineData("role")]
     public async Task PostedLotsAndLines_RequireInteractiveScopedLedgerAccess(string denial)
     {
-        _anonymous = denial == "anonymous";
+        _principalMarker = denial switch
+        {
+            "anonymous" => LoginSessionMiddleware.AnonymousPrincipalKey,
+            "api-key" => ApiKeyMiddleware.ApiKeyPrincipalKey,
+            _ => null
+        };
         _allowLedgerScope = denial != "ledger-scope";
         var batch = Guid.NewGuid();
         var reader = SeedPostings([new(batch, "Acquisition", OwnBook, "own-fund", "Primary",
@@ -431,8 +437,8 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
             context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "accountant";
-            if (_anonymous)
-                context.Items[LoginSessionMiddleware.AnonymousPrincipalKey] = true;
+            if (_principalMarker is not null)
+                context.Items[_principalMarker] = true;
             await next();
         });
         app.MapSecurityMasterWorkbenchEndpoints(Json);

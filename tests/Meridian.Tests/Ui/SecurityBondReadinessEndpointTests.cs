@@ -53,6 +53,19 @@ public sealed class SecurityBondReadinessEndpointTests
     }
 
     [Theory]
+    [InlineData(LoginSessionMiddleware.AnonymousPrincipalKey)]
+    [InlineData(ApiKeyMiddleware.ApiKeyPrincipalKey)]
+    public async Task NonInteractivePrincipal_CannotReadFundOrBondEvidence(string principalMarker)
+    {
+        await using var host = await HostAsync(UserPermission.ViewSecurityMaster, principalMarker: principalMarker);
+        using var response = await host.GetTestClient().GetAsync(Route + Times + "&fundProfileId=fund");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        _owners.ReceivedCalls().Should().BeEmpty();
+        _service.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(UserPermission.ViewStrategies, "tenant", "company", "fund")]
     [InlineData(UserPermission.ViewSecurityMaster, "all", "company", "fund")]
     [InlineData(UserPermission.ViewSecurityMaster, "tenant", "", "fund")]
@@ -86,7 +99,8 @@ public sealed class SecurityBondReadinessEndpointTests
         _service.ReceivedCalls().Should().BeEmpty();
     }
 
-    private async Task<WebApplication> HostAsync(UserPermission permissions, string tenant = "tenant", string company = "company")
+    private async Task<WebApplication> HostAsync(UserPermission permissions, string tenant = "tenant", string company = "company",
+        string? principalMarker = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -102,6 +116,8 @@ public sealed class SecurityBondReadinessEndpointTests
             context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
             context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "steward";
+            if (principalMarker is not null)
+                context.Items[principalMarker] = true;
             await next();
         });
         SecurityMasterWorkstationEndpoints.MapBondReadiness(app.MapGroup("/api/workstation"), new JsonSerializerOptions(JsonSerializerDefaults.Web));

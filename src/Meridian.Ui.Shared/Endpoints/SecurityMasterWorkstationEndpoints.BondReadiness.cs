@@ -56,7 +56,7 @@ internal static partial class SecurityMasterWorkstationEndpoints
         .RequireAuthenticatedSession()
         .RequireWorkstationTenantCompanyScope()
         .Produces<SecurityBondReadinessDto>()
-        .Produces(400).Produces(403).Produces(503);
+        .Produces(400).Produces(401).Produces(403).Produces(503);
 
     private static bool TryReadUtc(string? input, out DateTimeOffset value)
         => DateTimeOffset.TryParseExact(input, ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"],
