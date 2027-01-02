@@ -1,3 +1,4 @@
+import { revisions } from "./bond-revision";
 import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
@@ -80,7 +81,8 @@ describe("Bond collection evidence", () => {
                 provenance: { evidence: { sourceReference: "advice-2" } }
             }
         ];
-        await open(async () => [next, first], vi.fn());
+        const captureSpy = vi.fn();
+        await open(async () => [next, first], captureSpy);
         const inspector = screen.getByLabelText("Collection explanation");
         expect(inspector).toHaveTextContent(
             "Gross received USD 90. Withholding USD 8 · fees USD 1 · net received USD 81. Outstanding USD 10."
@@ -88,6 +90,11 @@ describe("Bond collection evidence", () => {
         expect(inspector).toHaveTextContent("advice-2");
         expect(inspector).toHaveTextContent("Spendable forecast excluded");
         fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "first" } });
+        fireEvent.click(screen.getByText(/Explain cash changes/));
+        expect(screen.getByLabelText("Revision comparison")).toHaveTextContent(
+            "Net change 1 · gross 0 · withholding effect 0 · fee effect 1 · unexplained 0"
+        );
+        expect(captureSpy).not.toHaveBeenCalled();
         const table = screen.getByLabelText("Compare payment versions");
         expect(table).toHaveTextContent("payment-v1");
         expect(table).toHaveTextContent("payment-v2");
@@ -184,5 +191,59 @@ describe("Bond collection evidence", () => {
         expect(review).toHaveTextContent("gross USD 90 · withholding USD 8 · fees USD 2 · net USD 80");
         expect(review).toHaveTextContent("Revised to 2026-10-14");
         expect(review).toHaveTextContent("New remittance advice");
+    });
+});
+
+describe("retained collection attribution", () => {
+    it("detects substitution without changing cash or mutating the source", () => {
+        const a = record("a"), b = record("b", "a");
+        Object.assign(b.collections[0], { grossCollected: "95", withholdingTax: "14", remainingAmount: "5", netCollected: "80" });
+        const before = JSON.stringify([a, b]);
+        const result = revisions(a, b);
+        expect(result?.[0]).toMatchObject({ offset: true, net: 0n, due: -5n * 10n ** 28n, gaps: [0n,0n,0n,0n] });
+        expect(revisions(a, b)).toEqual(result);
+        expect(JSON.stringify([a, b])).toBe(before);
+    });
+
+    it("keeps persistent discrepancies as well as the change in residual", () => {
+        const a = record("a"), b = record("b", "a");
+        a.collections[0].netCollected = "79";
+        b.collections[0].netCollected = "80";
+        b.collections[0].remainingAmount = "11";
+        const unit = 10n ** 28n;
+        expect(revisions(a,b)?.[0]).toMatchObject({gaps:[-unit,-unit,0n,unit],cashResidual:0n,dueResidual:unit});
+    });
+
+    it("preserves the smallest digit and signed flows above safe integer size", () => {
+        const a = record("a"), b = record("b", "a");
+        for (const s of [a,b]) Object.assign(s.collections[0], {
+            expectedAmount:"-9007199254740993",grossCollected:"-1",netCollected:"-1",fees:"0",withholdingTax:"0",
+            remainingAmount:"-9007199254740992"
+        });
+        b.collections[0].fees = "0.0000000000000000000000000001";
+        b.collections[0].netCollected = "-1.0000000000000000000000000001";
+        expect(revisions(a,b)?.[0]).toMatchObject({net:-1n,fees:-1n,cashResidual:0n,dueResidual:0n});
+        expect(revisions(b,a)?.[0].net).toBe(1n);
+    });
+
+    it.each(["tenantId","companyId","accountId","bookId","baseCurrency"] as const)("blocks a different %s", key => {
+        const a = record("a"), b = record("b", "a");
+        b.inputs.scope[key] = "other";
+        expect(revisions(a,b)).toBeNull();
+    });
+
+    it.each([{fees:1},{fees:"-1"},{fees:""},{fees:"1e5"},{netCollected:null},{currency:"EUR"},
+        {securityId:"other"},{dueDate:"2027-01-01"},{flowType:"Principal"},{grossCollected:"101"}])("refuses %o", change => {
+        const a = record("a"), b = record("b", "a");
+        Object.assign(b.collections[0], change);
+        expect(revisions(a,b)?.[0].reason).toBeTruthy();
+    });
+
+    it("keeps unmatched and duplicate rows out of arithmetic and isolates plans", () => {
+        const a = record("a"), b = record("b", "a");
+        b.collections.push(b.collections[0], {...b.collections[0], obligationId:"new"});
+        expect(revisions(a,b)?.map(r=>!!r.reason)).toEqual([true,true]);
+        b.inputs.planningRunId = "another";
+        expect(revisions(a,b)).toBeNull();
     });
 });

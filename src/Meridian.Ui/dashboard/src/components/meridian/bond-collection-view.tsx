@@ -1,3 +1,4 @@
+import { RevisionReview } from "./bond-revision-view";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseRowDetailPanel } from "./dense-row-detail-accessibility";
 import { useId, useState } from "react";
@@ -175,6 +176,7 @@ export function Comparison({ left, right }: { left: Snapshot; right: Snapshot })
     }
     return (
         <section aria-label="Revision comparison" className="space-y-2">
+            <RevisionReview from={left} to={right} />
             <h4 className="font-medium">Obligations</h4>
             <DenseDataTable
                 ariaLabel="Compare obligations"
