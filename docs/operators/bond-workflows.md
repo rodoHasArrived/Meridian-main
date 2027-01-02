@@ -825,6 +825,16 @@ mandates or limits.
 
 ### Import liabilities from CSV and check for duplicates
 
+**Retained liability totals** compares undiscounted payments with each base ladder period.
+The check rounds each period sum once to currency precision, with midpoints away from zero.
+Displayed source subtotals keep their precision. Expand the counts to see contractual and projected amounts by currency through the horizon
+(inclusive) and after it. The first period includes overdue payments. Missing amounts stay
+separate from known subtotals. Investigate period or later-count differences before using the
+ladder. Older numeric values without exact decimal text can make the check unavailable.
+Reopening uses the saved result, independent of the current editor. **Last CSV import totals**
+describes the last accepted file before edits. Compare both views with the original source.
+Neither detects omissions common to both records or establishes funding adequacy.
+
 **Import liabilities from CSV** (inside the asset-liability analysis) fills the liability profile from a file.
 State the profile ID, name, version, source and any assumptions; the panel offers a template.
 

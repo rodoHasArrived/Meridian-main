@@ -33,6 +33,7 @@ describe("LiabilityCsvImport", () => {
     expect(within(table).getByText("Likely")).toBeTruthy();
     expect(within(table).getByText(/Account cash forecast · LoanInterest/)).toBeTruthy();
     expect(screen.getByText(/Intercompany loan: This account is not linked/)).toBeTruthy();
+    expect(screen.getByText("1 · 1250.50")).toBeTruthy();
     expect(onImported).toHaveBeenCalledWith(imported.profile);
     expect(read).toHaveBeenCalledWith("book", "account", expect.objectContaining({ defaultCurrency: "USD", csv: expect.stringContaining("1250.50") }), expect.anything());
   });

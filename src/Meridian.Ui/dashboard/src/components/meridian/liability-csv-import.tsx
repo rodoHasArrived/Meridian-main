@@ -1,3 +1,4 @@
+import { LiabilityControls } from "./liability-controls";
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
@@ -106,6 +107,7 @@ export function LiabilityCsvImport({ bookId, accountId, onImported, read = readL
     {error ? <StatusBanner role="alert" tone="danger" title="Liabilities were not imported" detail={error} /> : null}
     {result && !result.profile ? <StatusBanner role="alert" tone="danger" title="Nothing was imported. Correct the file and try again." detail={<ul>{result.errors.map((issue, index) => <li key={index}>{issueText(issue)}</li>)}</ul>} /> : null}
     {result?.profile ? <StatusBanner role="status" tone="info" title={`${result.profile.flows.length} liabilities imported into the profile below`} detail={result.warnings.length ? <ul>{result.warnings.map((issue, index) => <li key={index}>{issueText(issue)}</li>)}</ul> : undefined} /> : null}
+    {result?.profile && <LiabilityControls imported={result.profile} />}
     {result?.financingCheck ? <FinancingCheckNotice check={result.financingCheck} /> : null}
   </div></details>;
 }

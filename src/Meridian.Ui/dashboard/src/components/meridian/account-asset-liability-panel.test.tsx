@@ -181,6 +181,9 @@ describe("AccountAssetLiabilityPanel", () => {
     fireEvent.click(screen.getByText("Investigate USD shortfall on 2027-01-20"));
     expect(screen.getByText(/jan · Contractual · 50,000/)).toBeTruthy();
     expect(screen.getByText(/First reported close at or above reserve after breach: 2027-02-28/).textContent).toContain("20,000 USD");
+    const controls = within(screen.getByRole("region", { name: "Retained liability totals" }));
+    expect(controls.getByText(/Period ending 2027-02-28 differs/)).toBeTruthy();
+    expect(controls.getAllByText("1 · 50000")).toHaveLength(2);
     expect(load).toHaveBeenCalledWith("book", "account", "alm-1", expect.any(Object));
     fireEvent.change(screen.getByLabelText("Compare with retained run ID"), { target: { value: "alm-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Compare retained runs" }));
