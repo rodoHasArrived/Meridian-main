@@ -1602,6 +1602,7 @@ public static class UiApiRoutes
     public const string WorkstationSecurityMasterHistory = "/api/workstation/security-master/securities/{securityId:guid}/history";
     public const string WorkstationSecurityMasterIdentity = "/api/workstation/security-master/securities/{securityId:guid}/identity";
     public const string WorkstationSecurityMasterInstrumentPassport = "/api/workstation/security-master/securities/{securityId:guid}/passport";
+    public const string WorkstationSecurityMasterBondReadiness = "/api/workstation/security-master/securities/{securityId:guid}/passport/bond-readiness";
     public const string WorkstationSecurityMasterEconomicDefinition = "/api/workstation/security-master/securities/{securityId:guid}/economic-definition";
     public const string WorkstationSecurityMasterTrustSnapshot = "/api/workstation/security-master/securities/{securityId:guid}/trust-snapshot";
     public const string WorkstationSecurityMasterBulkResolveConflicts = "/api/workstation/security-master/conflicts/bulk-resolve";

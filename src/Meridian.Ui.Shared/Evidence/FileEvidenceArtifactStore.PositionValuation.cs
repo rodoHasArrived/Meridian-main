@@ -35,8 +35,10 @@ public sealed partial class FileEvidenceArtifactStore
             IntakeChannelKind = EvidenceDocumentIntakeChannelDto.Api
         };
         var retained = await RetainIntakeOnceAsync(request, result.CalculationId!, ct).ConfigureAwait(false);
-        return await ReadAssetPositionValuationAsync(retained, result.SecurityId, result.PositionId, result.LedgerBookId, result.AccountId,
+        var verified = await ReadAssetPositionValuationAsync(retained, result.SecurityId, result.PositionId, result.LedgerBookId, result.AccountId,
             tenantId, companyId, result.CalculationId, ct).ConfigureAwait(false);
+        await IndexValuationRevisionAsync(verified, tenantId, companyId, ct).ConfigureAwait(false);
+        return verified;
     }
 
     public async Task<IReadOnlyList<RetainedAssetPositionValuationDto>> ListAssetPositionValuationsAsync(Guid securityId, Guid positionId,
@@ -75,6 +77,16 @@ public sealed partial class FileEvidenceArtifactStore
         Guid securityId, Guid positionId, Guid bookId, string accountId, string tenantId, string companyId,
         string? calculationId, CancellationToken ct)
     {
+        var retained = await ReadVerifiedValuationForBookAsync(identity, securityId, bookId, tenantId, companyId, calculationId, ct)
+            .ConfigureAwait(false);
+        if (retained.Result.PositionId != positionId || retained.Result.AccountId != accountId)
+            throw new InvalidOperationException("The retained position or account differs from the requested scope.");
+        return retained;
+    }
+
+    private async Task<RetainedAssetPositionValuationDto> ReadVerifiedValuationForBookAsync(EvidenceVaultIdentityDto identity,
+        Guid securityId, Guid bookId, string tenantId, string companyId, string? calculationId, CancellationToken ct)
+    {
         var document = identity.Documents.Count == 1 ? identity.Documents[0] : null;
         if (identity.TenantId != tenantId || identity.Scope != companyId || identity.SubjectKind != "instrument"
             || identity.SubjectId != securityId.ToString("D") || document is null
@@ -92,14 +104,14 @@ public sealed partial class FileEvidenceArtifactStore
         { result = JsonSerializer.Deserialize<AssetPositionMarketValuationDto>(content, AssetPositionValuationIdentity.JsonOptions); }
         catch (JsonException ex) { throw new InvalidOperationException("Retained calculation content is unreadable; restore its original evidence.", ex); }
         if (!Sha256Digest.FixedEquals(document.SourceHashSha256, Sha256Digest.Compute(content))
-            || result is null || result.SecurityId != securityId || result.PositionId != positionId
-            || result.LedgerBookId != bookId || result.AccountId != accountId || result.BondExplanation is null
+            || result is null || result.SecurityId != securityId || result.PositionId == Guid.Empty
+            || result.LedgerBookId != bookId || string.IsNullOrWhiteSpace(result.AccountId) || result.BondExplanation is null
             || result.CalculationId != document.SourceReference || !AssetPositionValuationIdentity.IsValid(result))
             throw new InvalidOperationException("Retained calculation content, identity or scope differs from its original evidence.");
         var receipt = new EvidenceVaultIntakeRequestDto("instrument", securityId.ToString("D"), AssetPositionValuationIntakeChannel,
             result.CalculationId + ".json", ContentType: "application/json", SourceSystem: AssetPositionValuationSourceSystem,
             SourceReference: result.CalculationId, ExpectedContentHashSha256: document.SourceHashSha256,
-            Linkage: new(AssetPositionValuationSubject(securityId, positionId, bookId, accountId), result.CalculationId, null, null, null))
+            Linkage: new(AssetPositionValuationSubject(securityId, result.PositionId, bookId, result.AccountId), result.CalculationId, null, null, null))
         { TenantId = tenantId, Scope = companyId, Classification = EvidenceDocumentClassificationDto.ValuationSupport };
         if (!await VerifyIntakeReceiptAsync(receipt, result.CalculationId!, identity.VaultId, ct).ConfigureAwait(false))
             throw new InvalidOperationException("Retained calculation has no matching server-intake receipt; uploaded labels are not calculation authority.");

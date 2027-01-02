@@ -12,8 +12,10 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Tenancy;
 using Meridian.Contracts.Workstation;
+using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Meridian.Storage.AssetOperations;
+using Meridian.Storage.Ledger;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
@@ -44,6 +46,9 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
     private readonly IStrategyRepository _runs = Substitute.For<IStrategyRepository>();
     private readonly StrategyBuilderEvidenceStore _research;
     private ReportPackWorkflowService? _reports;
+    private ILedgerJournalStore? _ledger;
+    private bool _allowLedgerScope = true;
+    private string? _principalMarker;
 
     public SecurityRevisionUsageEndpointTests()
     {
@@ -78,7 +83,6 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             {
                 ["accounting-event-projection"] = 3,
                 ["journal-entry"] = 1,
-                ["cash-flow-receipt"] = 1,
                 ["backtest-run"] = 1,
                 ["strategy-evidence"] = 1
             });
@@ -89,8 +93,101 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             "cash-flow-receipt", "backtest-run"]);
         usage.Untraced.Should().Contain(gap => gap.Kind == "backtest-run" && gap.Reason.StartsWith("1 backtests used too many securities"));
         usage.Untraced.Should().NotContain(gap => gap.Kind == "strategy-evidence");
-        usage.Untraced.Should().Contain(gap => gap.Kind == "cash-flow-receipt" && gap.Reason.Contains("from any company on this host"),
-            "receipts record no owner, so the list cannot be limited to the caller's company");
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "cash-flow-receipt")
+            .Which.Reason.Should().Contain("tenant and company");
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
+    }
+
+    [Fact]
+    public async Task PostedLotsAndLines_KeepOpeningAndReliefDistinctAndDeduplicateTheJournal()
+    {
+        var lot = Guid.NewGuid();
+        var opening = new LedgerSecurityRevisionUse(Guid.NewGuid(), "Acquisition", OwnBook, "own-fund", "Primary",
+            Guid.NewGuid(), Journal, new(2026, 1, 1), lot, null);
+        var relief = opening with
+        {
+            MutationBatchId = Guid.NewGuid(),
+            MutationKind = "Disposal",
+            EffectiveDate = new(2026, 4, 1),
+            PeriodId = Guid.NewGuid(),
+            JournalEntryId = Guid.NewGuid()
+        };
+        var leg = relief with { TaxLotRecordId = null, JournalLegId = Guid.NewGuid() };
+        SeedPostings([opening, relief, leg]);
+
+        var usage = await ReadAsync(Everything);
+
+        var lots = usage.Items.Where(item => item.Kind == "tax-lot").ToArray();
+        lots.Should().HaveCount(2).And.OnlyContain(item => item.Id == lot.ToString("D") && item.LedgerBookId == OwnBook);
+        lots.Select(item => item.MutationBatchId).Should().Equal(opening.MutationBatchId, relief.MutationBatchId);
+        lots.Select(item => item.PeriodId).Should().Equal(opening.PeriodId, relief.PeriodId);
+        var line = usage.Items.Should().ContainSingle(item => item.Kind == "journal-leg").Which;
+        line.Id.Should().Be(leg.JournalLegId.ToString());
+        line.MutationBatchId.Should().Be(relief.MutationBatchId);
+        line.JournalEntryId.Should().Be(relief.JournalEntryId);
+        usage.Items.Where(item => item.Kind == "journal-entry").Select(item => item.JournalEntryId)
+            .Should().Equal(Journal, relief.JournalEntryId);
+        usage.Untraced.Should().Contain(gap => gap.Kind == "tax-lot" && gap.Reason.Contains("unpinned"));
+        usage.Untraced.Should().Contain(gap => gap.Kind == "journal-leg");
+        usage.Truncated.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("anonymous")]
+    [InlineData("api-key")]
+    [InlineData("ledger-scope")]
+    [InlineData("role")]
+    public async Task PostedLotsAndLines_RequireInteractiveScopedLedgerAccess(string denial)
+    {
+        _principalMarker = denial switch
+        {
+            "anonymous" => LoginSessionMiddleware.AnonymousPrincipalKey,
+            "api-key" => ApiKeyMiddleware.ApiKeyPrincipalKey,
+            _ => null
+        };
+        _allowLedgerScope = denial != "ledger-scope";
+        var batch = Guid.NewGuid();
+        var reader = SeedPostings([new(batch, "Acquisition", OwnBook, "own-fund", "Primary",
+            Guid.NewGuid(), Journal, new(2026, 1, 1), Guid.NewGuid(), null)]);
+
+        var usage = await ReadAsync(denial == "role" ? UserPermission.ViewSecurityMaster : Everything);
+
+        usage.Items.Should().NotContain(item => item.Kind == "tax-lot" || item.Kind == "journal-leg");
+        usage.Items.Should().NotContain(item => item.Kind == "accounting-event-projection" || item.Kind == "journal-entry");
+        JsonSerializer.Serialize(usage).Should().NotContain(batch.ToString("D")).And.NotContain(Journal.ToString("D"));
+        usage.Untraced.Should().Contain(gap => gap.Kind == "tax-lot");
+        await _events.DidNotReceiveWithAnyArgs().ListBySecurityVersionAsync(default, default, default!, default, default);
+        if (!_allowLedgerScope)
+            reader.ReceivedCalls().Should().ContainSingle();
+        else
+            reader.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PostingSource_BoundsResultsWithoutDroppingPreviouslyTracedRecords()
+    {
+        var row = new LedgerSecurityRevisionUse(Guid.NewGuid(), "Disposal", OwnBook, "own-fund", "Primary",
+            Guid.NewGuid(), Journal, new(2026, 1, 1), Guid.NewGuid(), null);
+        SeedPostings(Enumerable.Range(0, 201).Select(_ => row with { TaxLotRecordId = Guid.NewGuid() }).ToArray());
+        var usage = await ReadAsync(Everything);
+        usage.Items.Count(item => item.Kind == "tax-lot").Should().Be(200);
+        usage.Items.Count(item => item.Kind == "accounting-event-projection").Should().Be(3);
+        usage.Truncated.Should().BeTrue();
+    }
+
+    private ILedgerSecurityRevisionReader SeedPostings(IReadOnlyList<LedgerSecurityRevisionUse> records)
+    {
+        _ledger = Substitute.For<ILedgerJournalStore, ILedgerSecurityRevisionReader>();
+        var reader = (ILedgerSecurityRevisionReader)_ledger;
+        reader.FindLotAndJournalUsesAsync(Bond, 3, "tenant", "company", Arg.Any<Func<Guid, Task<string?>>>(), 201,
+            Arg.Any<CancellationToken>()).Returns(async call =>
+            {
+                var authorize = call.ArgAt<Func<Guid, Task<string?>>>(4);
+                if (await authorize(ForeignBook) is not null)
+                    throw new InvalidOperationException("An out-of-scope book passed the ownership check.");
+                return await authorize(OwnBook) == "own-fund" ? records : Array.Empty<LedgerSecurityRevisionUse>();
+            });
+        return reader;
     }
 
     [Fact]
@@ -133,9 +230,17 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
         usage.Untraced.Should().ContainSingle(gap => gap.Kind == "certified-report").Which.Reason.Should().Be("The retained records could not be read.");
     }
 
-    [Fact]
-    public async Task ReleasedReport_IsListedOnlyWhenItCitesATracedJournalForThisSecurity()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReleasedReport_IsListedOnlyWhenItCitesATracedJournalForThisSecurity(bool postingOnly)
     {
+        if (postingOnly)
+        {
+            _events.ListBooksUsingSecurityVersionAsync(Bond, 3, Arg.Any<CancellationToken>()).ThrowsAsync(new TimeoutException("Synthetic outage."));
+            SeedPostings([new(Guid.NewGuid(), "Disposal", OwnBook, "own-fund", "Primary",
+                Guid.NewGuid(), Journal, new(2026, 6, 30), Guid.NewGuid(), null)]);
+        }
         var policy = new ReportAccessPolicyDto(CompanyId: "company");
         var cited = Report(new("nav.line", "ledger", Journal.ToString("D"), "ev-1", LedgerEntryId: Journal.ToString("D"), SecurityMasterId: Bond.ToString("D")));
         _reports = new ReportPackWorkflowService(new SeededReports([
@@ -177,10 +282,52 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
     {
         var usage = await ReadAsync(UserPermission.ViewSecurityMaster);
 
-        usage.Items.Select(item => item.Kind).Should().Equal("cash-flow-receipt");
+        usage.Items.Should().BeEmpty();
         usage.Untraced.Select(gap => gap.Kind).Should().Contain(["accounting-event-projection", "backtest-run", "strategy-evidence"]);
         await _events.DidNotReceiveWithAnyArgs().ListBooksUsingSecurityVersionAsync(default, default, default);
         await _runs.DidNotReceiveWithAnyArgs().QueryVisibleRunsAsync(default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("tenant", "company")]
+    [InlineData("tenant", "another-company")]
+    [InlineData("other-tenant", "company")]
+    public async Task SharedSecurity_UnownedReceiptActivityCannotChangeTheScopedResponse(string tenant, string company)
+    {
+        await using var app = await HostAsync(UserPermission.ModifySecurityMaster, tenant, company);
+        using var client = app.GetTestClient();
+        var route = $"/api/security-master/{Bond}/revisions/3/usage";
+
+        // No receipt carries an owner. Neither the shared bond nor its exact revision establishes one.
+        _receipts.FindBySecurityVersionAsync(Bond, 3, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowReceiptSearch([], Complete: true));
+        var empty = await client.GetStringAsync(route);
+        var foreign = new SecurityCashFlowReceiptMatch(new string('c', 64), "foreign-model", DateTimeOffset.UnixEpoch);
+        _receipts.FindBySecurityVersionAsync(Bond, 3, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowReceiptSearch(Enumerable.Repeat(foreign, 201).ToArray(), Complete: false));
+        var populated = await client.GetStringAsync(route);
+
+        populated.Should().Be(empty, "even truncation and search limits could disclose another company's activity");
+        var usage = JsonSerializer.Deserialize<SecurityRevisionUsageDto>(populated, Json)!;
+        usage.Truncated.Should().BeFalse();
+        usage.Items.Should().BeEmpty();
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "cash-flow-receipt")
+            .Which.Reason.Should().Contain("tenant and company");
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
+    }
+
+    [Theory]
+    [InlineData("all", "company")]
+    [InlineData("tenant", "all")]
+    [InlineData("tenant", "")]
+    public async Task UnresolvedScope_IsForbidden(string tenant, string company)
+    {
+        await using var app = await HostAsync(Everything, tenant, company);
+        using var response = await app.GetTestClient().GetAsync($"/api/security-master/{Bond}/revisions/3/usage");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await _events.DidNotReceiveWithAnyArgs().ListBooksUsingSecurityVersionAsync(default, default, default);
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
     }
 
     [Fact]
@@ -210,6 +357,8 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
         await using var app = await HostAsync(permissions);
         using var response = await app.GetTestClient().GetAsync($"/api/security-master/{Bond}/revisions/3/usage");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl.Should().NotBeNull();
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
         return (await response.Content.ReadFromJsonAsync<SecurityRevisionUsageDto>(Json))!;
     }
 
@@ -254,7 +403,7 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             });
     }
 
-    private async Task<WebApplication> HostAsync(UserPermission permissions)
+    private async Task<WebApplication> HostAsync(UserPermission permissions, string tenant = "tenant", string company = "company")
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -271,15 +420,25 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
         builder.Services.AddSingleton(Substitute.For<ISecurityMasterWorkbenchCommandService>());
         builder.Services.AddSingleton(securities).AddSingleton(books).AddSingleton(owners).AddSingleton(_events).AddSingleton(_receipts)
             .AddSingleton(_runs).AddSingleton(_research);
+        var auth = Substitute.For<IScopedAuthorizationService>();
+        auth.AuthorizeAsync("accountant", UserPermission.ViewLedgerReports, AccessScopeKindDto.Fund, Arg.Any<Guid?>(),
+            Arg.Any<UserPermission>(), Arg.Any<CancellationToken>()).Returns(new ScopedAuthorizationDecisionDto(
+                _allowLedgerScope, "accountant", UserPermission.ViewLedgerReports, AccessScopeKindDto.Fund,
+                null, _allowLedgerScope ? "Allowed" : "Denied"));
+        builder.Services.AddSingleton(auth);
+        if (_ledger is not null)
+            builder.Services.AddSingleton(_ledger);
         if (_reports is not null)
             builder.Services.AddSingleton(_reports);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
-            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "accountant";
+            if (_principalMarker is not null)
+                context.Items[_principalMarker] = true;
             await next();
         });
         app.MapSecurityMasterWorkbenchEndpoints(Json);

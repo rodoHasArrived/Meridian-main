@@ -39,6 +39,44 @@ describe("SecurityRevisionUsagePanel", () => {
     expect(gaps).toHaveTextContent("Only the 500 most recent backtests were searched.");
   });
 
+  it("shows the original calculation, authorized book and selected price as review evidence", async () => {
+    const linked: SecurityRevisionUsage = { ...usage, items: [
+      { kind: "position-valuation", id: "calculation-9", label: "Bond position valuation", asOf: "2026-11-30",
+        status: "Partial", journalEntryId: null, ledgerBookId: "book-3", priceReceiptId: "receipt-1" },
+      { kind: "price-receipt", id: "receipt-1", label: "Price selected for a retained bond valuation",
+        asOf: "2026-11-30T14:00:00Z", status: "Retained", journalEntryId: null }
+    ] };
+    render(panel(vi.fn().mockResolvedValue(linked)));
+    fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
+
+    fireEvent.click(await screen.findByText("Valuation references"));
+    expect(screen.getByText("calculation-9")).toBeVisible();
+    expect(screen.getByText("book-3")).toBeVisible();
+    expect(screen.getAllByText("receipt-1")[0]).toBeVisible();
+    expect(screen.getByText(/does not recalculate amounts/)).toBeVisible();
+    expect(screen.getByText("Partial")).toBeVisible();
+  });
+
+  it("keeps an opening and a relief for the same lot linked to their own posting references", async () => {
+    const postings = { ...usage, items: ["Acquisition", "Disposal"].map((kind, index) => ({
+      kind: "tax-lot", id: "lot-1", label: kind + " · Primary", status: "Posted", asOf: "2026-11-30", ledgerBookId: "book-3",
+      journalEntryId: "journal-" + index, mutationBatchId: "batch-" + index, periodId: "period-" + index
+    })) };
+    render(panel(vi.fn().mockResolvedValue(postings)));
+    fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
+    const details = await screen.findAllByText("Posting references");
+    expect(details).toHaveLength(2);
+    fireEvent.click(details[1]);
+    expect(screen.getByText("batch-1")).toBeVisible();
+    expect(screen.getByText("journal-1")).toBeVisible();
+    expect(screen.getByText("period-1")).toBeVisible();
+    expect(screen.getByText("batch-0")).not.toBeVisible();
+    fireEvent.click(details[0]);
+    expect(screen.getByText("batch-0")).toBeVisible();
+    expect(screen.getAllByText("lot-1")).toHaveLength(2);
+    expect(screen.getByText(/both acquisition and disposal/)).toBeVisible();
+  });
+
   it("shows no record as a link, because no screen opens one by the id it is listed under", async () => {
     render(panel(vi.fn().mockResolvedValue(usage)));
     fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
@@ -66,7 +104,8 @@ describe("SecurityRevisionUsagePanel", () => {
   it("shows the gaps when nothing was traced, and never calls a truncated list complete", async () => {
     const { rerender } = render(panel(vi.fn().mockResolvedValue({ ...usage, items: [] })));
     fireEvent.change(screen.getByLabelText("Revision"), { target: { value: "3" } });
-    expect(await screen.findByText("No traced record used this version.")).toBeInTheDocument();
+    expect(await screen.findByText("This search found no matching records.")).toBeInTheDocument();
+    expect(screen.getByText(/financial impact of version 3 remains unknown/)).toBeVisible();
     expect(screen.getByRole("region", { name: "Not traced" })).toHaveTextContent("Tax lots do not record");
 
     rerender(panel(vi.fn().mockResolvedValue({ ...usage, truncated: true })));

@@ -81,7 +81,17 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
         if (await _queryService.GetByIdAsync(securityId, ct).ConfigureAwait(false) is null)
             return null;
         var securityCurrency = await SecurityCurrencyAsync(securityId, asOf, ct).ConfigureAwait(false);
+        return await EvaluateHierarchyAsync(securityId, accountId, asOf, knowledgeAsOf, securityCurrency, ct).ConfigureAwait(false);
+    }
 
+    public Task<SecurityPriceGoldenCopyDto?> PreviewGoldenCopyPriceAsync(SecurityDetailDto security, string? accountId,
+        DateTimeOffset asOf, DateTimeOffset knownAt, CancellationToken ct = default)
+        => EvaluateHierarchyAsync(security.SecurityId, accountId, asOf, knownAt, ProviderCurrencyCodes.Canonicalize(security.Currency), ct);
+
+    private async Task<SecurityPriceGoldenCopyDto?> EvaluateHierarchyAsync(Guid securityId, string? accountId,
+        DateTimeOffset asOf, DateTimeOffset knowledgeAsOf, string? securityCurrency, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         // No asset-class shortcuts: par, stable NAV and straight-line accretion require actual
         // economic evidence. They cannot silently override a configured market hierarchy.
         var hierarchy = await _store.GetHierarchyAsOfAsync(securityId, accountId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);

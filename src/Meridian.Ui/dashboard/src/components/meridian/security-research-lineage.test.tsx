@@ -112,6 +112,31 @@ it("reopens a published correction from a fresh instrument passport without a dr
   expect(screen.queryByRole("button", { name: "Refresh impact preview" })).toBeNull();
 });
 
+it("looks up the reviewed version on demand alongside a published correction, independently of the receipt", async () => {
+  const fetch = setResponses(lineage);
+  render(<SecurityPassportEditorLauncher securityId={receipt.securityId} symbol="SYN" loadVersion={async () => 3} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Inspect published corrections" }));
+  await userEvent.click(await screen.findByRole("button", { name: /reviewed version 2/ }));
+  const lookup = await screen.findByRole("button", { name: "Find records that used version 2" });
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/usage"))).toBe(false);
+  fetch.mockImplementationOnce(() => Promise.resolve(Response.json({
+    securityId: receipt.securityId, version: 2, truncated: false,
+    items: [{ kind: "tax-lot", id: "lot", mutationBatchId: "batch", label: "Acquisition · Primary", status: "Posted" }],
+    untraced: [{ kind: "price-receipt", reason: "Earlier price receipts are untraced." }]
+  })));
+  await userEvent.click(lookup);
+  const current = within(screen.getByRole("region", { name: "Current revision usage" }));
+  expect(await current.findByText("Acquisition · Primary")).toBeVisible();
+  expect(current.getByText(/Earlier price receipts are untraced/)).toBeVisible();
+  expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/security-master/security-a/revisions/2/usage");
+  expect(fetch.mock.calls.every(([, opts]) => (opts.method ?? "GET") === "GET")).toBe(true);
+  const captured = screen.getByRole("region", { name: "Retained edit impact" });
+  expect(captured).not.toContainElement(lookup);
+  await userEvent.click(current.getByRole("button", { name: "Close usage" }));
+  expect(screen.queryByText("Acquisition · Primary")).toBeNull();
+  expect(captured).toBeVisible();
+});
+
 it("refuses a published receipt for another instrument before showing financial details", async () => {
   setResponses(lineage, source, 200, { ...receipt, securityId: "other-instrument" });
   render(<SecurityPassportEditorLauncher securityId={receipt.securityId} symbol="SYN" loadVersion={async () => 3} />);
@@ -119,6 +144,7 @@ it("refuses a published receipt for another instrument before showing financial 
   await userEvent.click(await screen.findByRole("button", { name: /preferredTerms.dividendRate · reviewed version/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("does not match this correction");
   expect(screen.queryByRole("button", { name: "Inspect retained research" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Current revision usage" })).toBeNull();
 });
 
 it("continues the authorized scan and preserves the first page through a failed continuation", async () => {

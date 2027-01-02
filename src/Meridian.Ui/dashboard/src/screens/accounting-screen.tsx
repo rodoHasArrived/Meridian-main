@@ -1,7 +1,9 @@
 import { BookCheck, Landmark, Network, Search, ShieldCheck, WalletCards } from "lucide-react";
+import { isBondAssetClass } from "@/lib/fixed-income-navigation";
 import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { SecurityBrowseControls } from "@/components/meridian/security-browse-controls";
 import { SecurityContractNoticesPanel } from "@/components/meridian/security-contract-notices-panel";
+import { SecurityBondReadinessPanel } from "@/components/meridian/security-bond-readiness-panel";
 import { SecurityRevisionUsagePanel } from "@/components/meridian/security-revision-usage-panel";
 import { SecurityStartSimilar } from "@/components/meridian/security-start-similar";
 import { SecurityRecordHeader, type SecurityRecordTrust } from "@/components/meridian/security-record-header";
@@ -305,6 +307,8 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const identityTechnicalFields = identity?.summaryFields.filter((field) => !identityPrimaryFields.includes(field)) ?? [];
   const selectedSecurityEntry = securityMaster.selectedEntry;
   const registryDetail = securityMaster.identity?.securityId === securityMaster.selectedSecurityId ? securityMaster.identity : null;
+  const selectedBond = selectedSecurityEntry && selectedSecurityEntry.securityId.toLowerCase() === securityMaster.selectedSecurityId?.toLowerCase()
+    && isBondAssetClass(selectedSecurityEntry.classification.assetClass);
   const registryRecord = instrumentRecordIdentity(selectedSecurityEntry, registryDetail);
   const registryRecordContext = useRecordWorkspaceContext(registryRecord, { securityId: securityMaster.selectedSecurityId }, "#security-detail-page-title");
   // The previous security's snapshot stays until the next one arrives; never show it under the new name.
@@ -818,7 +822,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 <div className="eyebrow-label">Multi-asset coverage</div>
                 <CardTitle className="mt-2 text-base">Accounting, reconciliation, and close readiness</CardTitle>
                 <CardDescription>
-                  Asset-class readiness is supplied by portfolio coverage evidence and rendered without Accounting-local rules.
+                  This summary covers asset classes. Check an individual bond’s income and valuation inputs in its Passport.
                 </CardDescription>
               </div>
               <Badge variant={multiAssetCoveragePanel.statusTone === "default" ? "outline" : multiAssetCoveragePanel.statusTone}>
@@ -1762,7 +1766,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                       onSelect={securityMaster.selectCorporateAction}
                     />
                     <SecurityChangeHistoryPanel view={securityMaster.changeHistoryView} />
-                    <SecurityRevisionUsagePanel securityId={securityMaster.selectedSecurityId} versions={securityMaster.changeHistoryVersions} />
+                    <SecurityRevisionUsagePanel key={securityMaster.reviewKey} securityId={securityMaster.selectedSecurityId} versions={securityMaster.changeHistoryVersions} />
                   </div>
                 </TabPanel>
                 <TabPanel>
@@ -1779,6 +1783,13 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                 </TabPanel>
                 <TabPanel>
                   <div className="grid gap-4 xl:grid-cols-2">
+                    {selectedBond && (
+                      <SecurityBondReadinessPanel
+                        key={JSON.stringify([securityMaster.reviewKey, registryDetail?.version ?? selectedSecurityEntry?.economicDefinition.version])}
+                        securityId={securityMaster.selectedSecurityId}
+                        fundProfileId={securityMaster.repairFundProfileId}
+                      />
+                    )}
                     <InstrumentPassportPanel view={securityMaster.instrumentPassportView} />
                     <TradingParametersPanel view={securityMaster.tradingParametersView} />
                   </div>
@@ -1799,9 +1810,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
                     {selectedSecurityEntry && selectedSecurityEntry.securityId === securityMaster.selectedSecurityId &&
                       supportsPoolFactors(selectedSecurityEntry.classification.assetClass) &&
                       <SecurityFactorPanel key={selectedSecurityEntry.securityId} securityId={selectedSecurityEntry.securityId} />}
-                    {selectedSecurityEntry && ["bond", "fixedincome"].includes(
-                      selectedSecurityEntry.classification.assetClass.toLowerCase().replace(/[\s_-]/g, "")
-                    ) ? (
+                    {selectedBond ? (
                       <>
                         <div id="bond-analytics-action" tabIndex={-1} aria-label="Bond analytics" className="scroll-mt-6 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
                         <div id="bond-calculation-context" tabIndex={-1}>

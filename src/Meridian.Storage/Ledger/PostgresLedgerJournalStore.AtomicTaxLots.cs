@@ -1078,6 +1078,8 @@ public sealed partial class PostgresLedgerJournalStore
                 created_at,
                 security_id,
                 book_position_id,
+                security_master_version,
+                book_position_version,
                 proceeds_allocation_version,
                 disposal_sale_price,
                 proceeds_decimals,
@@ -1102,6 +1104,8 @@ public sealed partial class PostgresLedgerJournalStore
                 @created_at,
                 @security_id,
                 @book_position_id,
+                @security_master_version,
+                @book_position_version,
                 @proceeds_allocation_version,
                 @disposal_sale_price,
                 @proceeds_decimals,
@@ -1125,6 +1129,10 @@ public sealed partial class PostgresLedgerJournalStore
         var assetScope = ResolveAtomicAssetScope(command.Journal);
         insert.Parameters.AddWithValue("security_id", assetScope.SecurityId);
         insert.Parameters.AddWithValue("book_position_id", assetScope.BookPositionId);
+        // Preserve only the authority locked for this acquisition or disposal. An exact replay
+        // returns its retained result before this insert and never annotates a legacy batch.
+        insert.Parameters.AddWithValue("security_master_version", (object?)command.ReferenceVersions?.SecurityMasterVersion ?? DBNull.Value);
+        insert.Parameters.AddWithValue("book_position_version", (object?)command.ReferenceVersions?.BookPositionVersion ?? DBNull.Value);
         var disposal = command.MutationKind == AtomicTaxLotMutationKind.Disposal;
         insert.Parameters.Add("proceeds_allocation_version", NpgsqlDbType.Integer).Value = disposal
             ? LedgerTaxLotReliefProjector.CurrentProceedsAllocationVersion : DBNull.Value;

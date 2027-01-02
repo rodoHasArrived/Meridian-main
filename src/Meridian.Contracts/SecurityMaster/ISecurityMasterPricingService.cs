@@ -19,6 +19,14 @@ public interface ISecurityMasterPricingService
     Task<SecurityPriceGoldenCopyDto?> PreviewGoldenCopyPriceAsync(Guid securityId, string? accountId,
         DateTimeOffset asOf, CancellationToken ct = default) => Task.FromResult<SecurityPriceGoldenCopyDto?>(null);
 
+    /// <summary>
+    /// Evaluates a price for already selected historical terms with a separate information cutoff.
+    /// Implementations must not retain a receipt or fall back to current terms or prices.
+    /// </summary>
+    Task<SecurityPriceGoldenCopyDto?> PreviewGoldenCopyPriceAsync(SecurityDetailDto security, string? accountId,
+        DateTimeOffset asOf, DateTimeOffset knownAt, CancellationToken ct = default)
+        => throw new NotSupportedException("This pricing service cannot preview prices at separate cutoffs.");
+
     /// <summary>Replays an exact retained selection; absent or differently scoped receipts return null.</summary>
     Task<SecurityPriceGoldenCopyDto?> GetGoldenCopySelectionAsync(Guid securityId, string? accountId, Guid receiptId, CancellationToken ct = default);
     /// <summary>Retains one exact choice receipt per eligible source observation for an operator picker.</summary>

@@ -397,6 +397,19 @@ A blank search lists every active security by name, optionally one asset class (
 Pages hold 25 rows; one more is requested, so the status line says "Showing the first 25 … There are more"
 instead of calling a full page the total. "Load more securities" reads the next page.
 
+## Bond workflow readiness
+
+In Asset Detail → Passport, or in the Accounting Security Master passport, open a fixed or
+floating rate bond. Set the economic time and knowledge cutoff in UTC and run the readiness
+check. Compare contractual income projection and quoted valuation independently. A dated
+fixing can satisfy one check while the other still needs a fresh price. The server supplies
+the governing version, reasons, evidence dates and model versions. Changing inputs clears
+the assessment. No receipt, trade or journal is created. Class coverage remains separate.
+
+Run `node scripts/e2e-security-bond-readiness.mjs` with Playwright Chromium or
+`MERIDIAN_CHROMIUM_PATH` to exercise both the Passport and Events tabs with synthetic API
+responses. Optional `MERIDIAN_EVIDENCE_DIR` captures the panels for visual inspection.
+
 ## Contract notices and revision usage
 
 `SecurityContractNoticesPanel` reads `GET /api/security-master/contract-notices` when opened and always shows
@@ -405,12 +418,17 @@ limited to the account in the operating scope; with **Held** selected and no acc
 one. A missed notice deadline stays listed, marked "Notice deadline passed", until its contract date. A schedule
 date links to the asset, because the passport editor cannot select a schedule.
 
-`SecurityRevisionUsagePanel`, under the change history, reads
-`GET /api/security-master/{securityId}/revisions/{version}/usage` for a chosen version. The untraced record
-kinds are always shown beside the result. The picker lists the versions in the loaded change history; when that is
-not every version, the panel says so and accepts any other version number. Records are
-named, not linked: no screen opens one by the id it is listed under. A certified report's id is its workflow
-record's, which the evidence workbench and the run detail do not look up.
+`SecurityRevisionUsagePanel` is available in Asset Detail → Events and under the Accounting
+Security Master change history. Choose a version or enter a version missing from the list.
+The panel reads `GET /api/security-master/{securityId}/revisions/{version}/usage` and keeps
+untraced evidence visible alongside the matches. Expand valuation references to compare a
+retained calculation with its selected price. Expand posting references to compare lot
+openings, relief and journal lines by book, batch, period and journal. A correction can
+require review of several uses of the same lot or price. The list never recalculates or posts.
+
+In **Inspect published corrections**, a verified receipt also offers a lookup of its reviewed
+canonical version. This current lookup spans the caller’s authorized funds. It appears separately
+from the captured impact and cannot change the retained receipt or count as an approval.
 
 ## Structured credit factor drift
 

@@ -111,6 +111,26 @@ into Storage. The workstation packaging endpoints and package CLI use this confi
 An unconfigured transport refuses accounting evidence even when ordinary file checksums are
 disabled. Reserved ledger and manifest archive paths cannot be duplicated or aliased.
 
+## Security revision evidence for lot postings
+
+Ledger migration 110 adds `security_master_version` and `book_position_version` to
+`atomic_tax_lot_posting_batches` and indexes pinned revisions. An acquisition or disposal
+stores the pair checked under the existing authority locks, in the posting transaction.
+Pre-migration rows keep both columns null. Exact replay never fills in missing versions,
+changes a fingerprint or infers a dependency from the current instrument.
+
+Deploy the migration before the new writer. Drain reads and writes to the batch table for
+the maintenance window. The migration takes an exclusive lock without waiting and holds it
+through constraint validation and the partial index build. If busy, retry the transactional
+migration in a quiet window. To roll back application code, retain the additive columns
+and index. The old writer leaves new batches unpinned until the upgrade resumes.
+
+`ILedgerSecurityRevisionReader` matches the exact security and version, ambient tenant, book
+and period ownership, company binding and caller-authorized funds. It returns separate lot
+mutation and instrument/position journal line references. An average-cost disposal can
+also restate basis on survivor lots. Those mutations appear as basis redistributions.
+A later relief can cite a different revision from the opening. Read access conveys no authority to amend a posted period.
+
 ## Accounting dates
 
 `JournalAccountingDate` (in `Meridian.Ledger`) gives the date that placed a retained journal in its accounting
