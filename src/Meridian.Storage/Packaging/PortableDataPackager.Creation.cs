@@ -182,7 +182,7 @@ public sealed partial class PortableDataPackager
 
     private static bool IsKnownEventType(string value)
     {
-        var knownTypes = new[] { "Trade", "TradeAmendment", "HistoricalTrade", "BboQuote", "Quote", "L2Snapshot", "OrderBook", "Bar", "HistoricalBar", "AggregateBar", "Depth" };
+        var knownTypes = new[] { "Trade", "TradeAmendment", "EquityPriceReport", "HistoricalTrade", "BboQuote", "Quote", "L2Snapshot", "OrderBook", "Bar", "HistoricalBar", "AggregateBar", "Depth" };
         return knownTypes.Any(t => t.Equals(value, StringComparison.OrdinalIgnoreCase));
     }
 

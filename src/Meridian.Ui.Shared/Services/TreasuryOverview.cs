@@ -22,12 +22,17 @@ internal static partial class TreasuryOverview
     private static decimal? Parse(string? value) =>
         value is null ? null : decimal.Parse(value, CultureInfo.InvariantCulture);
 
-    internal static TreasuryCashRead Cash(AccountBalanceSnapshotDto balance) => new(
-        balance.SnapshotId, Number(balance.CashBalance), Number(TreasuryCashBasis.ReportedSettlement(balance)),
+    internal static TreasuryCashRead Cash(AccountBalanceSnapshotDto balance) => Cash(balance, Number);
+
+    internal static TreasuryCashRead Cash(AccountBalanceSnapshotDto balance, Func<decimal?, string?> amount) => new(
+        balance.SnapshotId, amount(balance.CashBalance), amount(TreasuryCashBasis.ReportedSettlement(balance)),
         Currency(balance.Currency), balance.AsOfDate, balance.RecordedAt, balance.Source, balance.ProviderBalanceAt, balance.FetchedAt);
 
-    private static bool FromPlaid(AccountBalanceSnapshotDto? row) =>
+    internal static bool FromPlaid(AccountBalanceSnapshotDto? row) =>
         row?.Source?.Trim().StartsWith("Plaid", StringComparison.OrdinalIgnoreCase) == true;
+
+    internal static bool FromBroker(AccountBalanceSnapshotDto? row) =>
+        row?.Source?.Trim().StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase) == true;
 
     private static bool VerifiedDeposit(AccountBalanceSnapshotDto row) =>
         row.Source is BankBalanceEvidence.ValidatedPlaidSource or BankBalanceEvidence.ValidatedPlaidTestSource &&
@@ -58,8 +63,6 @@ internal static partial class TreasuryOverview
             return result;
 
         // Reusing a fund account for a different broker must not imply a continuous cash balance.
-        static bool FromBroker(AccountBalanceSnapshotDto row) =>
-            row.Source?.StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase) == true;
         if ((FromBroker(selected) || FromBroker(read)) && (selected.Source != read.Source ||
             string.IsNullOrWhiteSpace(selected.ExternalReference) || selected.ExternalReference != read.ExternalReference))
             return result;
@@ -73,7 +76,7 @@ internal static partial class TreasuryOverview
     internal static string? InstitutionCashExclusion(AccountBalanceSnapshotDto? balance, string? brokerEnvironment,
         bool verifiedBrokerOrigin)
     {
-        if (balance?.Source?.Trim().StartsWith("brokerage-sync:", StringComparison.OrdinalIgnoreCase) == true &&
+        if (FromBroker(balance) &&
             (!verifiedBrokerOrigin || !string.Equals(brokerEnvironment, "live", StringComparison.OrdinalIgnoreCase)))
             return "A verified balance from the current live broker link is required for institution totals.";
         if (balance is not null && FromPlaid(balance) &&
@@ -163,7 +166,10 @@ internal static partial class TreasuryOverview
                 allow && state?.ReportedAt is not null ? Number(state.MarginDebit) : null,
                 allow ? Currency(state?.Currency) : null, allow ? state?.ReportedAt : null,
                 marginExcluded, holdings, note)
-            { IsBank = account.AccountType == AccountTypeDto.Bank });
+            {
+                IsBank = account.AccountType == AccountTypeDto.Bank,
+                SupportsPhysicalProfile = PhysicalAccountProfileQuery.Supports(account.AccountType)
+            });
         }
         return Build(liabilities, register, reviews, notes);
     }

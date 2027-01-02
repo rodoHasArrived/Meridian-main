@@ -34,6 +34,12 @@ for remaining work. Earlier baselines and the close package do not exclude these
 
 ## Execution boundary context
 
+For the browser [strategy workspace](../../../src/Meridian.Ui/dashboard/src/features/strategy-workspace/) and Builder projects, start with the [research handoff](../../engineering/plans/research-execution-progress.md)
+and [validation record](../../engineering/plans/research-execution-validation.md). A published
+Builder run is research-only. Resolve its source by exact scoped IDs. Preserve the distinction
+between a saved definition revision, a Designer draft, a registry version and a retained run.
+Use `researchFrom` and `researchTo` for research dates. The shell owns `from` and `to`.
+
 For shared paper depth and cumulative reports, see [partial fills](../../../src/Meridian.Execution/README.md#partial-fills-and-shared-paper-liquidity). For historical sensitivity, see the [offline execution comparison](../../../src/Meridian.Execution/README.md#comparing-decisions-with-executable-results).
 
 For order-entry and pre-trade risk changes, read the

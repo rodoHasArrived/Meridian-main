@@ -100,6 +100,14 @@ export function readOnlySmokeResponse(url, method = "GET") {
     // never answer for a person. This operator holds no permission that would enable a write.
     body = { username: "synthetic-smoke-operator", permissionNames: [] };
     limitation = "Synthetic signed-in operator with no permissions; authentication is not exercised.";
+  } else if (pathname === "/api/workstation/runs/history" && requestUrl.search === "?limit=500") {
+    // The overview also displays its loaded snapshot. Never turn those rows into history.
+    body = [];
+    limitation = "Synthetic empty strategy run history. No retained results or runtime state are asserted.";
+  } else if (pathname === "/api/workstation/accounting/receipt-queue/runs"
+      && requestUrl.search === "?ledgerBookId=00000000-0000-0000-0000-0000000000aa") {
+    body = [];
+    limitation = "Synthetic empty receipt history for the reconciliation fixture book. No posting evidence is supplied.";
   } else if (pathname === "/api/workstation/operator/investigations") {
     // The shell reads the operator's investigations on every page load.
     body = [];
@@ -114,9 +122,12 @@ export function readOnlySmokeResponse(url, method = "GET") {
   } else if (pathname === "/api/workstation/provider-verification-history/provider-alpaca-paper") {
     body = { connectionId: "provider-alpaca-paper", providerId: "alpaca", asOfUtc: "2026-11-11T00:00:00Z", observations: [], isTruncated: false };
     limitation = "Synthetic empty verification history; no provider uptime or live verification claim.";
-  } else if (pathname === "/api/symbols/search" && requestUrl.search === "?query=portfolio") {
-    body = [];
+  } else if (pathname === "/api/symbols/search" && requestUrl.search === "?q=portfolio") {
+    body = { query: "portfolio", results: [] };
     limitation = "Synthetic empty symbol search for the exact command-palette keyboard scene; no provider lookup is claimed.";
+  } else if (pathname === "/api/workstation/search/records" && requestUrl.search === "?q=portfolio") {
+    body = { items: [], isPartial: false };
+    limitation = "Synthetic empty record search for the command-palette keyboard scene. No tenant records are queried.";
   } else return null;
   return {
     status: 200, body,
@@ -131,6 +142,18 @@ export function supportingSmokeResponse(url, method = "GET") {
   if (readOnly) return readOnly;
   const pathname = new URL(url, "http://meridian.test").pathname;
   if (method === "GET" && pathname === "/api/risk/escalations") return { status: 200, body: [] };
+  // accounting.normal supplies empty lists. The interaction proof needs both choices
+  // before it can verify enabled button contrast, then cancels the synthetic decision.
+  if (method === "GET" && pathname === "/api/workstation/reconciliation/break-queue/taxonomy"
+      && !new URL(url, "http://meridian.test").search) {
+    const item = { version: 1, isActive: true, requiredEvidencePrefixes: null };
+    return {
+      status: 200,
+      body: { version: 1, rootCauses: [{ ...item, code: "DATA_ERROR", displayName: "Source data error" }],
+        resolutionCodes: [{ ...item, code: "NO_ACTION", displayName: "No action required" }] },
+      smokeFixture: { method, path: pathname, limitation: "Synthetic classification choices for a cancelled form. No decision is submitted." }
+    };
+  }
   if (["GET", "POST"].includes(method) && pathname === "/api/workstation/operator/visits/reconciliation-breaks") {
     return {
       status: 200,

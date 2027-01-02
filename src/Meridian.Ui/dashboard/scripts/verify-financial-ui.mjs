@@ -111,6 +111,8 @@ try {
         document.body.append(container);
         const labels = Array.from({ length: 8 }, (_, i) => "2026-10-0" + (i + 1));
         const points = values => values.map((value, index) => ({ index, value }));
+        const portfolio = [1, 4, 2, null, 2, 5, 3, 6];
+        const benchmark = [0, 1, 3, 2, 4, 3, 4, 5];
         const root = createRoot(container);
         window.renderTotals = async () => {
             const { TableWorkbench } = await import("/workstation/src/components/meridian/table-workbench.tsx");
@@ -128,12 +130,18 @@ try {
                 h(FormRow, { label: "Quantity", error: "Enter a whole number" }, h(Input, { inputMode: "numeric" }))),
             h(ChartCard, { title: "Daily change", subtitle: "Synthetic observations · USD",
                 readout: [{ label: "Cash", value: 0 }, { label: "Margin", value: null }] },
-            h(TimeSeriesChart, { ariaLabel: "Daily change", labels, series: [
-                { label: "Portfolio", color: "var(--ws-text)", points: points([1, 4, 2, null, 2, 5, 3, 6]) },
-                { label: "Benchmark", color: "var(--chart-crosshair)", points: points([0, 1, 3, 2, 4, 3, 4, 5]) }
+            h(TimeSeriesChart, { ariaLabel: "Daily change", labels, accessibleData: {
+                columns: ["Date", "Portfolio", "Benchmark"],
+                rows: labels.map((day, index) => [day, portfolio[index] ?? "Not available", benchmark[index]])
+            }, series: [
+                { label: "Portfolio", color: "var(--ws-text)", points: points(portfolio) },
+                { label: "Benchmark", color: "var(--chart-crosshair)", points: points(benchmark) }
             ] }))));
     });
     await page.locator("#sample [data-series]").first().waitFor();
+    const alternative = page.getByRole("table", { name: "Daily change data" });
+    assert.equal(await alternative.getByRole("cell", { name: "Not available" }).count(), 1);
+    assert.equal(await alternative.getByRole("cell", { name: "0", exact: true }).count(), 1);
     assert.equal(await page.locator('#sample [data-series="Portfolio"] path').count(), 2);
     assert.equal(await page.getByLabel("Quantity", { exact: true }).getAttribute("aria-invalid"), "true");
     for (const [theme, density, width] of [["light", "compact", 1100], ["dark", "spacious", 640]]) {

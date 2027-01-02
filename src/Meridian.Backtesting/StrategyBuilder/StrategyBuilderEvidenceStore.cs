@@ -218,6 +218,40 @@ public sealed partial class StrategyBuilderEvidenceStore
         }
     }
 
+    /// <summary>
+    /// A historical check may be readable but incomplete. In particular, the enum's default
+    /// is Reproduced. Require the outcome to be explicitly present before claiming a match.
+    /// </summary>
+    internal async Task<bool> VerifiesCheckAsync(ResearchScope scope, StrategyBuilderEvidenceRecord record,
+        StrategyBuilderReproductionCheck check, CancellationToken ct)
+    {
+        if (!IsValidRecordId(check.CheckId) || check.EvidenceId != record.EvidenceId || check.CheckedAt == default
+            || string.IsNullOrWhiteSpace(check.CheckedBy) || string.IsNullOrWhiteSpace(check.Detail)
+            || !Enum.IsDefined(check.Outcome) || record.Backtest is not { Summary: { } original }
+            || check.RecordedFillCount != original.FillCount || check.RecordedNetPnl != original.NetPnl)
+            return false;
+        if (check.Outcome == StrategyBuilderReproductionOutcome.Reproduced
+            && (check.ObservedNetPnl != original.NetPnl || check.ObservedFillCount != original.FillCount))
+            return false;
+        if (check.Outcome == StrategyBuilderReproductionOutcome.Diverged
+            && (check.ObservedNetPnl is null || check.ObservedFillCount is null))
+            return false;
+        try
+        {
+            var path = Path.Combine(RequireDirectory(scope.TenantId, scope.CompanyId, record.DefinitionId), $"{CheckPrefix}{check.CheckId}.json");
+            _paths.EnsurePath(path);
+            using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false),
+                new JsonDocumentOptions { AllowDuplicateProperties = false });
+            return document.RootElement.TryGetProperty("outcome", out var outcome)
+                && outcome.ValueKind == JsonValueKind.String && outcome.GetString() == check.Outcome.ToString()
+                && document.RootElement.Deserialize(StrategyBuilderJsonContext.Default.StrategyBuilderReproductionCheck) == check;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>A new identifier that sorts by time and is not reused: a UTC stamp and a random suffix.</summary>
     public static string NewId(DateTimeOffset at) =>
         $"{at.UtcDateTime.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}";

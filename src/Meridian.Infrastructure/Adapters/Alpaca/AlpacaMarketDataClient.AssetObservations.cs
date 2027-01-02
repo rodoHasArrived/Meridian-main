@@ -9,6 +9,13 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
 
 public partial class AlpacaMarketDataClient
 {
+    /// <inheritdoc/>
+    public bool CanServeSubscription(SymbolConfig symbol) => IsSubscriptionAvailable &&
+        ((symbol.SubscribeTrades && SupportsSubscription(symbol, "trades")) ||
+         (symbol.SubscribeDepth && Options.SubscribeQuotes && SupportsSubscription(symbol, "quotes")));
+
+    protected virtual bool SupportsSymbol(SymbolConfig symbol) => StreamCapabilityProfiles.MatchesAsset(symbol, AssetClass);
+
     private bool SupportsSubscription(SymbolConfig cfg, string kind)
     {
         // STK + Equity is also the legacy untyped subscription. An explicit asset
@@ -17,7 +24,7 @@ public partial class AlpacaMarketDataClient
             return kind == "news";
         if (AssetClass == MarketDataAssetClass.Options && kind == "quotes" && cfg.Symbol == "*")
             return false;
-        return StreamCapabilityProfiles.MatchesAsset(cfg, AssetClass);
+        return SupportsSymbol(cfg);
     }
 
     private string AssetStreamId => AssetClass == MarketDataAssetClass.Equities ? "ALPACA" :
@@ -38,16 +45,33 @@ public partial class AlpacaMarketDataClient
             }
             : AggressorSide.Unknown;
 
+    // A single space can be a native option condition. Identifiers such as
+    // symbols and venues still require nonblank text.
+    private static string OptionCondition(JsonElement element) =>
+        element.GetProperty("c").GetString() == " " ? " " : RequiredText(element, "c");
+
     private string[]? ReadConditions(JsonElement element)
     {
         if (!element.TryGetProperty("c", out var conditions))
             return null;
         if (AssetClass == MarketDataAssetClass.Options)
-            return [RequiredText(element, "c")];
+            return [OptionCondition(element)];
         return conditions.EnumerateArray().Select(value => value.GetString() ?? throw new JsonException()).ToArray();
     }
 
-    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId)
+    // The v2 stream does not promise the historical trades field f. Never fill
+    // it from a previous print, the exchange code or a guessed ID range.
+    private static string? ReadUtpFacility(JsonElement row, string feed, string? venue, string? tape)
+    {
+        if (!TradeOrigin.UsesUtpFacility(feed, venue, tape) || !row.TryGetProperty("f", out var value))
+            return null;
+        if (value.ValueKind != JsonValueKind.String || value.GetString() is not { Length: 1 } code ||
+            char.IsControl(code[0]))
+            throw new JsonException("Invalid SIP reporting facility.");
+        return code;
+    }
+
+    private TradeOrigin TradeProvenance(JsonElement element, DateTimeOffset time, long tradeId, byte remainder, string? venue)
     {
         var date = AssetClass switch
         {
@@ -55,29 +79,16 @@ public partial class AlpacaMarketDataClient
             MarketDataAssetClass.Options => UsEquityTradeDate.CalendarDate(time),
             _ => UsEquityTradeDate.ResolveAlpaca(time)
         };
-        return new(AlpacaStreamProfiles.FeedFor(Options, AssetClass), date,
-            tradeId > 0 ? tradeId.ToString(CultureInfo.InvariantCulture) : null,
-            element.TryGetProperty("z", out var tape) ? tape.GetString() : null);
-    }
-
-    // TryReadSourceTime has validated the RFC 3339 timestamp and retained the
-    // first seven fractional digits. Alpaca can distinguish quotes inside a tick.
-    private static byte QuoteNanosecondRemainder(JsonElement element)
-    {
-        var text = element.GetProperty("t").GetString()!;
-        if (text[19] != '.')
-            return 0;
-        var fraction = text.AsSpan(20, text.Length - 20 - (text[^1] == 'Z' ? 1 : 6));
-        return fraction.Length switch
+        var feed = AlpacaStreamProfiles.FeedFor(Options, AssetClass);
+        var tape = element.TryGetProperty("z", out var value) ? value.GetString() : null;
+        return new(feed, date, tradeId > 0 ? tradeId.ToString(CultureInfo.InvariantCulture) : null, tape)
         {
-            <= 7 => 0,
-            8 => (byte)((fraction[7] - '0') * 10),
-            9 => (byte)((fraction[7] - '0') * 10 + fraction[8] - '0'),
-            _ => throw new JsonException("Unsupported quote timestamp precision.")
+            NanosecondRemainder = remainder,
+            ReportingFacilityCode = ReadUtpFacility(element, feed, venue, tape)
         };
     }
 
-    private QuoteOrigin QuoteProvenance(JsonElement element, decimal? bid, decimal? ask)
+    private QuoteOrigin QuoteProvenance(JsonElement element, decimal? bid, decimal? ask, byte remainder)
     {
         var unit = AssetClass switch
         {
@@ -90,11 +101,11 @@ public partial class AlpacaMarketDataClient
             BidExchangeCode = element.TryGetProperty("bx", out var bidVenue) ? bidVenue.GetString() : null,
             AskExchangeCode = element.TryGetProperty("ax", out var askVenue) ? askVenue.GetString() : null,
             ConditionCode = AssetClass == MarketDataAssetClass.Options && element.TryGetProperty("c", out _)
-                ? RequiredText(element, "c") : null,
+                ? OptionCondition(element) : null,
             RawConditions = AssetClass == MarketDataAssetClass.Equities ? ReadConditions(element) : null,
             TapeCode = AssetClass == MarketDataAssetClass.Equities && element.TryGetProperty("z", out _)
                 ? RequiredText(element, "z") : null,
-            NanosecondRemainder = QuoteNanosecondRemainder(element),
+            NanosecondRemainder = remainder,
             ExactBidSize = bid,
             ExactAskSize = ask
         };

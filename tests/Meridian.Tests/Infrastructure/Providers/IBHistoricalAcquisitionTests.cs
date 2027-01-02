@@ -1,6 +1,7 @@
 #if IBAPI_SMOKE
 using System.Globalization;
 using IBApi;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Collectors;
 using Meridian.Infrastructure.Adapters.InteractiveBrokers;
@@ -141,6 +142,19 @@ public sealed class IBHistoricalAcquisitionTests : IDisposable
         Assert.Equal(HistoricalPriceBasis.FullyAdjusted, bar.PriceBasis);
         Assert.Null(bar.ExactVolume);
         Assert.Equal(5000m, bar.Close * bar.Quantity);
+    }
+
+    [Fact]
+    public async Task CurrentSessionIsProvisionalOnTheAdjustedRoute()
+    {
+        await ConnectAsync(_ => [Daily(Today)]);
+        var acquisition = await HistoricalAcquisitionEvidence.AcquireAsync(_provider, "ABC", Today, Today, _timeout.Token);
+        Assert.True(Assert.Single(acquisition.Bars).AggregateWindow!.IsPartial);
+        Assert.Equal(HistoricalAcquisitionCompleteness.Partial, acquisition.Attestation.Completeness);
+        Assert.Equal(HistoricalAcquisitionGap.OpenDailyWindow, Assert.Single(acquisition.Attestation.Gaps).Code);
+        Assert.True(HistoricalAcquisitionEvidence.ServesDailySeries(_provider, "ibkr", null, HistoricalPriceBasis.FullyAdjusted));
+        Assert.False(HistoricalAcquisitionEvidence.ServesDailySeries(_provider, "ibkr", null, HistoricalPriceBasis.Raw));
+        Assert.Contains(((IHistoricalDataProvider)_provider).CoverageFeed, HistoricalAcquisitionEvidence.SupersededDailyCheckpointFeeds(_provider));
     }
 
     [Fact]

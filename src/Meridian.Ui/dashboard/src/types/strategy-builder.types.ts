@@ -180,6 +180,8 @@ export interface StrategyInstrumentCard {
   exchange: string | null;
   country: string | null;
   dividendType: string | null;
+  dividendCalculation?: string | null;
+  dividendAccumulation?: string | null;
   dividendFrequency: string | null;
   creditRating: string | null;
   identifiers: { kind: string; value: string }[];
@@ -505,6 +507,7 @@ export interface StrategyBuilderEconomicInputEvidence {
 }
 
 export interface StrategyBuilderBacktestResponse {
+  biasWarnings?: StrategyBuilderBacktestEvidence["biasWarnings"];
   economicInputs?: StrategyBuilderEconomicInputEvidence[] | null;
   validation: StrategyBuilderValidation;
   summary?: StrategyBuilderBacktestSummary | null;
@@ -1233,6 +1236,10 @@ export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSens
 export type StrategyBuilderEvidenceAssumptions = Omit<StrategyBuilderBacktestRequest, "definition"> & { definition?: null };
 
 export interface StrategyBuilderBacktestEvidence {
+  /** Engine bias disclosures are distinct from general or price-quality warnings. */
+  biasWarnings?: Array<{
+    code: string; severity: "Info" | "Caution" | "Warning"; title: string; detail: string;
+  }> | null;
   summary: StrategyBuilderBacktestSummary;
   baseline?: StrategyBuilderBacktestSummary | null;
   attribution?: StrategyBuilderAttribution | null;

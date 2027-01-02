@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CI_DIR = REPO_ROOT / "build" / "scripts" / "ci"
@@ -98,7 +100,7 @@ class MergeTests(unittest.TestCase):
     def shard_payload(self, index: int, names: list[str], *, total: int = 3, commit: str = "abc", failed: str | None = None):
         return {
             "shard": {"index": index, "total": total}, "commitSha": commit, "runId": "7", "runAttempt": "1",
-            "cacheHit": "true", "testSeconds": 10.0 * index, "build_results": [{"name": "build:default-roster"}],
+            "cacheHit": "true", "testSeconds": 10.0 * index, "build_results": [{"name": "build:default-roster", "exit_code": 0}],
             "results": [
                 {"name": name, "path": f"tests/{name}.csproj", "exit_code": 1 if name == failed else 0,
                  "evidence": {"counts": {"passed": 2, "failed": 0, "skipped": 0, "other": 0},
@@ -139,6 +141,61 @@ class MergeTests(unittest.TestCase):
         other, _ = self.merge(
             [self.shard_payload(1, ["c"]), self.shard_payload(2, ["a"]), self.shard_payload(3, ["b"])], roster)
         self.assertEqual(one["testIdentityDigest"], other["testIdentityDigest"])
+
+    def test_verdict_requires_real_passing_evidence_in_every_slice(self):
+        for change in (
+            {"evidence": None}, {"evidence": {}}, {"evidence_error": "invalid TRX"},
+            {"exit_code": False}, {"evidence": {"counts": {}, "testIdentities": []}},
+        ):
+            with self.subTest(change=change):
+                payload = self.shard_payload(1, ["a"], total=1)
+                payload["results"][0].update(change)
+                self.assert_rejected(payload)
+        for key, value in (("passed", 0), ("failed", 1), ("other", 1), ("skipped", -1),
+                           ("passed", True), ("passed", 3)):
+            with self.subTest(key=key, value=value):
+                payload = self.shard_payload(1, ["a"], total=1)
+                payload["results"][0]["evidence"]["counts"][key] = value
+                self.assert_rejected(payload)
+
+    def test_balanced_totals_do_not_excuse_errors_or_a_skipped_slice(self):
+        for counts in (dict(passed=1, failed=1), dict(passed=1, other=1), dict(passed=0, skipped=2)):
+            payload = self.shard_payload(1, ["a"], total=1)
+            payload["results"][0]["evidence"]["counts"].update(counts)
+            self.assert_rejected(payload)
+
+    def test_unusable_result_records_are_rejected(self):
+        for entries in (None, [None], [{}]):
+            self.assert_rejected(dict(self.shard_payload(1, ["a"], total=1), results=entries))
+        payload = self.shard_payload(1, ["a"], total=1)
+        payload["results"][0]["evidence"]["testIdentities"][0] = "|"
+        self.assert_rejected(payload)
+
+    def assert_rejected(self, payload):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            self.write(Path(tmp), [payload])
+            combined, errors = MERGE.merge(Path(tmp), expected_shards=1, roster=["a"])
+            self.assertFalse(combined["accepted"])
+            self.assertTrue(errors)
+
+    def test_build_must_have_run_successfully(self):
+        for builds in ([], [{}], [{"exit_code": 1}], [{"exit_code": False}]):
+            self.assert_rejected(dict(self.shard_payload(1, ["a"], total=1), build_results=builds))
+
+    def test_hosted_identity_and_skips(self):
+        identity = {"commitSha": "a" * 40, "runId": "7", "runAttempt": "1"}
+        for key in (None, *identity):
+            with self.subTest(key=key), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+                payload = self.shard_payload(1, ["a"], total=1, commit=identity["commitSha"])
+                payload["results"][0]["evidence"]["counts"].update(passed=1, skipped=1)
+                if key:
+                    payload[key] = "wrong"
+                self.write(Path(tmp), [payload])
+                combined, errors = MERGE.merge(Path(tmp), expected_shards=1, roster=["a"],
+                                               expected_identity=identity)
+                self.assertEqual(combined["accepted"], key is None, errors)
+                if key:
+                    self.assertIn(key, str(errors))
 
     def test_rejections(self) -> None:
         roster = ["a", "b", "c"]
@@ -191,7 +248,31 @@ class MergeTests(unittest.TestCase):
             self.assertFalse(payload["accepted"])
             self.assertIn("rejected", (root / "out" / "summary.md").read_text(encoding="utf-8"))
 
-    def test_cli_accepts_real_dry_run_shards_of_the_default_roster(self) -> None:
+    def test_hosted_cli_accepts_producer_summary_only_for_this_attempt(self):
+        env = dict(GITHUB_ACTIONS="true", GITHUB_SHA="a" * 40, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, env):
+            root = Path(tmp)
+            (root / "fixture.trx").write_text(
+                '<TestRun><Results><UnitTestResult testName="Example" outcome="Passed"/></Results></TestRun>')
+            evidence = RUNNER.collect_trx(root, "fixture")
+            results = [RUNNER.TestResult(name, path, 0, [], evidence=evidence)
+                       for name, path, _ in RUNNER.DEFAULT_TEST_PROJECTS]
+            RUNNER.write_summaries(results, summary_output=root / "raw.md", json_output=root / MERGE.SUMMARY_NAME,
+                                   build_results=[RUNNER.TestResult("build:default-roster", "tests", 0, [])],
+                                   shard=(1, 1))
+            for attempt, expected in (("2", 0), ("1", 1), ("", 1)):
+                completed = subprocess.run(
+                    [sys.executable, str(CI_DIR / "merge-dotnet-shard-summaries.py"),
+                     "--shards-dir", tmp, "--expected-shards", "1", "--json-output", str(root / "summary.json"),
+                     "--summary-output", str(root / "summary.md")],
+                    env=dict(os.environ, GITHUB_RUN_ATTEMPT=attempt), cwd=REPO_ROOT, capture_output=True, text=True,
+                )
+                self.assertEqual(completed.returncode, expected, completed.stderr)
+                combined = json.loads((root / "summary.json").read_text())
+                self.assertEqual(combined["accepted"], expected == 0)
+                self.assertEqual(combined["counts"]["passed"], len(ROSTER))
+
+    def test_cli_rejects_real_dry_run_shards_of_the_default_roster(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             for index in (1, 2, 3):
@@ -209,8 +290,10 @@ class MergeTests(unittest.TestCase):
                  "--json-output", str(root / "summary.json"), "--summary-output", str(root / "summary.md")],
                 cwd=REPO_ROOT, capture_output=True, text=True, check=False,
             )
-            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(completed.returncode, 1, completed.stderr)
             payload = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            self.assertFalse(payload["accepted"])
+            self.assertIn("test evidence", completed.stderr)
             self.assertEqual([result["name"] for result in payload["results"]], ROSTER)
 
 

@@ -51,7 +51,8 @@ public sealed record HistoricalSessionCoverage(int ExpectedSessions, int Observe
     /// <summary>Coverage of <paramref name="bars"/> against <paramref name="expected"/>.</summary>
     public static HistoricalSessionCoverage Of(IReadOnlyCollection<DateOnly> expected, IEnumerable<HistoricalBar> bars)
     {
-        var observed = bars.Select(static b => b.SessionDate).ToHashSet();
+        var observed = bars.Where(static b => b.AggregateWindow is not { IsPartial: true })
+            .Select(static b => b.SessionDate).ToHashSet();
         var missing = expected.Distinct().Where(d => !observed.Contains(d)).Order().ToArray();
         var expectedCount = expected.Distinct().Count();
         return new(expectedCount, expectedCount - missing.Length, missing);
@@ -109,14 +110,13 @@ public sealed class ResolvedHistoricalSourceReader
     private readonly Dictionary<string, IHistoricalDataProvider> _providers;
     private Dictionary<string, HistoricalSourceCandidate> _candidates;
     private readonly ILogger _log;
-    private readonly bool _observeHealth;
-    private Task? _healthSnapshot;
+    private readonly Lazy<Task>? _healthSnapshot;
 
     /// <param name="providers">Providers that can be asked. Duplicate names keep the first.</param>
     /// <param name="declared">
     /// Candidates with declared semantics and entitlements, for example from
-    /// <see cref="DeclarativeConnectorRuntime.DescribeCandidates"/>. They replace the description
-    /// inferred for a provider with the same name, and may name sources that cannot currently be
+    /// <see cref="DeclarativeConnectorRuntime.DescribeCandidates"/>. An active declarative instance supplies its own
+    /// semantics and revision. Declarations may also name sources that cannot currently be
     /// asked (disabled, rejected or inactive) so the decision explains their exclusion.
     /// </param>
     /// <param name="log">Logger.</param>
@@ -135,7 +135,7 @@ public sealed class ResolvedHistoricalSourceReader
     {
         ArgumentNullException.ThrowIfNull(providers);
         _log = log ?? Log.ForContext<ResolvedHistoricalSourceReader>();
-        _observeHealth = observeHealth;
+        _healthSnapshot = observeHealth ? new Lazy<Task>(() => Task.Run(ObserveHealthAsync)) : null;
         _providers = new(StringComparer.OrdinalIgnoreCase);
         _candidates = new(StringComparer.OrdinalIgnoreCase);
         foreach (var provider in providers)
@@ -155,8 +155,40 @@ public sealed class ResolvedHistoricalSourceReader
         {
             if (candidate is null)
                 continue;
+            // A discovery snapshot may precede a reload. It cannot attest a different live
+            // instance, grant it wider entitlements or supply a revision for a native adapter.
+            if (string.Equals(candidate.State, "active", StringComparison.OrdinalIgnoreCase) &&
+                _providers.TryGetValue(candidate.SourceId, out var live))
+            {
+                var revision = (live as DeclarativeHistoricalDataProvider)?.Provenance.InstanceRevision;
+                if (candidate.InstanceRevision is not null &&
+                    !string.Equals(candidate.InstanceRevision, revision, StringComparison.OrdinalIgnoreCase))
+                {
+                    _candidates[candidate.SourceId] = Describe(live) with
+                    {
+                        State = "inactive",
+                        StateDetail = "Discovery and the active provider disagree on the instance revision."
+                    };
+                    continue;
+                }
+
+                if (revision is not null)
+                {
+                    var active = Describe(live);
+                    if (candidate.PermittedUses is { } restriction)
+                    {
+                        var allowed = active.PermittedUses ?? HistoricalSourceResolver.InternalUses;
+                        active = active with { PermittedUses = allowed.Intersect(restriction).ToArray() };
+                    }
+
+                    _candidates[candidate.SourceId] = active;
+                    continue;
+                }
+            }
+
             // A declared source with no provider to ask can only be explained, never served.
-            _candidates[candidate.SourceId] = _providers.ContainsKey(candidate.SourceId) || candidate.State != "active"
+            _candidates[candidate.SourceId] = _providers.ContainsKey(candidate.SourceId) ||
+                !string.Equals(candidate.State, "active", StringComparison.OrdinalIgnoreCase)
                 ? candidate
                 : candidate with { State = "inactive", StateDetail = "The source is not activated in this host." };
         }
@@ -172,7 +204,8 @@ public sealed class ResolvedHistoricalSourceReader
         if (provider is DeclarativeHistoricalDataProvider declarative)
         {
             return new(declarative.Name, "declarative", "active", declarative.Priority, declarative.Provenance.PriceBasis,
-                declarative.Provenance.Currency, declarative.Capabilities.SupportedMarkets, declarative.PermittedUses, declarative.Instruments);
+                declarative.Provenance.Currency, declarative.Capabilities.SupportedMarkets, declarative.PermittedUses, declarative.Instruments)
+            { InstanceRevision = declarative.Provenance.InstanceRevision };
         }
 
         var basis = provider.DeclaredDailyPriceBasis;
@@ -218,18 +251,10 @@ public sealed class ResolvedHistoricalSourceReader
     public async Task<HistoricalSourceDecision> ResolveAsync(HistoricalSourceRequirement requirement, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(requirement);
-        if (_observeHealth)
-        {
-            var snapshot = Volatile.Read(ref _healthSnapshot);
-            if (snapshot is null)
-            {
-                // Evidence reads are local and bounded; one caller's cancellation must not cancel the shared snapshot.
-                var created = ObserveHealthAsync();
-                snapshot = Interlocked.CompareExchange(ref _healthSnapshot, created, null) ?? created;
-            }
-
-            await snapshot.WaitAsync(ct).ConfigureAwait(false);
-        }
+        ct.ThrowIfCancellationRequested();
+        // Publish before starting any evidence I/O. Cancellation only detaches this waiter.
+        if (_healthSnapshot is not null)
+            await _healthSnapshot.Value.WaitAsync(ct).ConfigureAwait(false);
 
         return Resolve(requirement);
     }
@@ -479,7 +504,11 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
             throw new ArgumentException(string.Join(" ", problems), nameof(policy));
 
         Name = name;
-        _policy = policy;
+        _policy = policy.PinnedSources is null ? policy : policy with
+        {
+            PinnedSources = Array.AsReadOnly(policy.PinnedSources.ToArray())
+        };
+        CoverageFeed = CoverageKey(_policy);
         _log = log ?? Log.ForContext<SourcePolicyHistoricalDataProvider>();
         Sources = sources.Where(static s => s is not null and not CompositeHistoricalDataProvider and not SourcePolicyHistoricalDataProvider)
             .DistinctBy(static s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -496,7 +525,31 @@ public sealed class SourcePolicyHistoricalDataProvider : IHistoricalAcquisitionE
     public string Description => $"Sources eligible for {_policy.Describe()}, tried in resolved order.";
 
     /// <inheritdoc />
-    public string CoverageFeed => "policy:" + _policy.Describe();
+    public string CoverageFeed { get; }
+
+    private static string CoverageKey(HistoricalSourcePolicy policy)
+    {
+        var revision = policy.HasRevisionPins();
+        var pins = policy.PinnedSources ?? [];
+        var complete = !string.IsNullOrWhiteSpace(policy.Completeness);
+        // Keep unambiguous labels stable. Both readings of an ambiguous label need
+        // fresh coverage, including the apparently ordinary list ["a", "b"] when a
+        // previous run could have named the single provider "a,b".
+        var ambiguousMarket = !string.IsNullOrWhiteSpace(policy.Market) &&
+            (policy.Market.Contains(';') || pins.Count > 0 || complete);
+        var ambiguousPins = pins.Count > 1 || (pins.Count == 1 &&
+            (pins[0].Contains(',') || pins[0].Contains(';') || complete));
+        if (!revision && !ambiguousMarket && !ambiguousPins)
+            return "policy:" + policy.Describe();
+
+        // Describe is for display. A market or source name can itself contain its delimiters.
+        // Frame the five fields and every ordered pin separately in a distinct namespace.
+        static string Field(string? value) => value is null ? "-:" : FormattableString.Invariant($"{value.Length}:{value}");
+        var prefix = revision ? "policy-revision-v1:" : "policy-v2:";
+        return prefix + Field(policy.PriceBasis) + Field(policy.Currency) +
+            Field(policy.Use) + Field(policy.Market) + Field(policy.Completeness) +
+            string.Concat(pins.Select(Field));
+    }
 
     /// <summary>The policy applied.</summary>
     public HistoricalSourcePolicy Policy => _policy;

@@ -82,14 +82,13 @@ internal sealed class PolygonStreamChannels(string feed)
 
     public string? EventSymbol(string prefix, JsonElement element)
     {
-        var key = feed switch
+        ReadOnlySpan<byte> key = feed switch
         {
-            PolygonFeeds.Crypto => "pair",
-            PolygonFeeds.Forex => prefix == Quote ? "p" : "pair",
-            _ => "sym"
+            PolygonFeeds.Crypto => "pair"u8,
+            PolygonFeeds.Forex => prefix == Quote ? "p"u8 : "pair"u8,
+            _ => "sym"u8
         };
-        return element.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
-            ? Normalize(value.GetString(), fromWire: true) : null;
+        return Normalize(StreamControlFields.ReadToken(element, key), fromWire: true);
     }
 
     private string? Normalize(string? raw, bool fromWire)

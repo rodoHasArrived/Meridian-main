@@ -2,7 +2,7 @@
 title: Statement activity through journal approval
 status: active
 owner: core-team
-reviewed: 2026-12-28
+reviewed: 2026-12-30
 ---
 
 # Statement activity through journal approval
@@ -20,8 +20,9 @@ the fund structure and the original reservation before continuing.
 Ledger viewers can inspect and simulate. Ledger managers can review transactions, save rules
 and prepare drafts. Rule approval, retirement and exclusion approval also require controller
 or certification authority. The signed-in user supplies the actor. Rule authors cannot approve
-their own revisions and exclusion requests require a different approver. Each change requires
-a reason and supporting evidence ID.
+their own revisions and exclusion requests require a different approver, unless the book is set to
+[approval by one person](./one-person-approval.md). Each change requires a reason and supporting
+evidence ID.
 
 ## Check source coverage
 
@@ -87,8 +88,9 @@ must verify that exact revision. Changed source economics invalidate earlier dec
 
 The accounting profile recognizes `interest`, `commission`, `withholding-tax`,
 `dividend-declaration`, `dividend-receipt`, `transfer`, `borrow-fee` and `payment-in-lieu`.
-Keep trades, linked settlement, bank cases, reversals, FX and adjustments in their originating
-workflows. A rule cannot override missing evidence, unsupported currency precision, a sign
+Post purchases and sales in [Purchases and sales](./statement-trades.md). They stay listed here, and
+block the close, until they are posted there, matched to a broker order or excluded. Keep linked
+settlement, bank cases, reversals, FX and adjustments in their originating workflows. A rule cannot override missing evidence, unsupported currency precision, a sign
 conflict, an ambiguous chart path or a prior posting.
 
 ## Reuse reviewed decisions
@@ -123,7 +125,7 @@ reviewers, command references, supporting evidence and journal links.
    the governed reversal or rebook in the workbench before requesting exclusion with the
    correction's evidence. A second journal cannot claim the same event.
 5. Return to close and refresh evidence. Every covered event needs a verified posted journal
-   or an independently approved exclusion. A pending, rejected or missing draft, source gap
+   or an approved exclusion. The close counts self-attested exclusions separately. A pending, rejected or missing draft, source gap
    or changed revision blocks completion. A host must establish that no required population
    exists to omit this check. Unavailable configured stores, invalid ownership and unknown
    coverage prevent readiness.

@@ -939,9 +939,9 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Manual journal entry lifecycle action is blocked while critical validation issues remain.");
         }
 
-        EnsureLifecycleActorIndependentFromPreparer(draft, request);
+        var selfAttested = await RequireIndependentActorOrSelfAttestAsync(draft, request, ct).ConfigureAwait(false);
 
-        var transition = BuildTransition(draft.Status, toStatus, request, recordedAtUtc);
+        var transition = BuildTransition(draft.Status, toStatus, request, recordedAtUtc, selfAttested);
         var next = draft with
         {
             Status = toStatus,
@@ -974,7 +974,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Manual journal entry lifecycle action is blocked while critical validation issues remain.");
         }
 
-        EnsureLifecycleActorIndependentFromPreparer(draft, request);
+        var selfAttested = await RequireIndependentActorOrSelfAttestAsync(draft, request, ct).ConfigureAwait(false);
         var ledgerBookId = draft.LedgerBookId
             ?? throw new InvalidOperationException("Manual journal entry posting requires a ledger book id.");
         if (string.IsNullOrWhiteSpace(draft.PeriodId) ||
@@ -1025,7 +1025,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 ct)
             .ConfigureAwait(false);
 
-        var transition = BuildTransition(draft.Status, ManualJournalEntryStatusDto.Posted, request, recordedAtUtc);
+        var transition = BuildTransition(draft.Status, ManualJournalEntryStatusDto.Posted, request, recordedAtUtc, selfAttested);
         var next = draft with
         {
             Status = ManualJournalEntryStatusDto.Posted,
@@ -1292,6 +1292,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         AddMetadataTag(tags, "consolidation.evidence", draft.ConsolidationEvidenceJson);
         AddMetadataTag(tags, "consolidation.digest", draft.ConsolidationEvidenceDigest);
         AddMetadataTag(tags, "manualJournalEntryId", draft.JournalEntryId.ToString("D"));
+        AddMetadataTag(tags, SelfAttestedStep.JournalTag, SelfAttestationTag(draft, postingCommand));
         AddMetadataTag(tags, "manualJournalEntryStatus", draft.Status.ToString());
         AddMetadataTag(tags, "manualJournalEntryType", draft.EntryType.ToString());
         AddMetadataTag(tags, "intercompany.proposalId", draft.IntercompanyProposalId?.ToString("D"));
@@ -1588,7 +1589,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
                 approvedBy, approvedAt, "reviewed-adjusting-entry",
                 GovernanceCaseId: draft.ThreeWayFeeCorrection is { } correction
                     ? "three-way-fee:" + correction.EconomicKey : "manual-adjustment:" + draft.JournalEntryId.ToString("D"),
-                EvidenceLink: evidenceLinks.FirstOrDefault(), Notes: "Independent journal approval retained before adjusting entry posting.");
+                EvidenceLink: evidenceLinks.FirstOrDefault(), Notes: "Journal approval retained before adjusting entry posting.");
         var sourceJournalEntryId = postingCommand.SourceJournalEntryId
             ?? throw new InvalidOperationException("Correction posting requires source journal-entry lineage.");
         var evidenceLink = evidenceLinks.FirstOrDefault();
@@ -1752,7 +1753,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             throw new InvalidOperationException("Manual journal reversal and rebook evidence must reference correction intent, the posted journal entry or accounting period, the scoped ledger book, and any retained tenant/company scope on the same evidence artifact.");
         }
 
-        EnsureLifecycleActorIndependentFromPreparer(posted, request);
+        var selfAttested = await RequireIndependentActorOrSelfAttestAsync(posted, request, ct).ConfigureAwait(false);
 
         var accrualCorrection = IntercompanyAccrualEvidenceGuard.IsAccrualDraft(posted);
         if (accrualCorrection && !reverseSides && request.RebookLines.Count > 0)
@@ -1791,7 +1792,7 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
         var toStatus = reverseSides
             ? ManualJournalEntryStatusDto.Reversed
             : ManualJournalEntryStatusDto.Rebooked;
-        var transition = BuildTransition(posted.Status, toStatus, request, recordedAtUtc);
+        var transition = BuildTransition(posted.Status, toStatus, request, recordedAtUtc, selfAttested);
         var actor = RequireText(request.Actor, nameof(request.Actor));
         var reason = request.Notes.Trim();
         var reversal = reverseSides

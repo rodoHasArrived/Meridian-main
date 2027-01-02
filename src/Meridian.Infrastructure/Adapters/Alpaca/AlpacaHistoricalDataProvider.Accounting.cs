@@ -23,6 +23,7 @@ public sealed partial class AlpacaHistoricalDataProvider
         var normalizedSymbol = NormalizeSymbol(symbol);
         var observations = new Dictionary<DateOnly, AccountingClosePrice>();
         var pagination = new PaginationCursorGuard("Alpaca accounting close");
+        var window = new DailyRequestWindow();
         string? nextPageToken = null;
         var pages = 0;
         do
@@ -36,7 +37,13 @@ public sealed partial class AlpacaHistoricalDataProvider
             }
 
             var url = BuildUrl(normalizedSymbol, from, to, nextPageToken, adjustment: "raw");
-            using var response = await ExecuteGetAsync(url, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
+            var page = await ExecuteObservedGetAsync(url, normalizedSymbol, "accounting-close", ct,
+                classify: (sent, received) =>
+                {
+                    window.ObservePage(sent);
+                    return AccessRequest(AccountingCloseDataset, DailyEnd(to), sent, received);
+                }).ConfigureAwait(false);
+            using var response = page.Response;
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "accounting-close", ct).ConfigureAwait(false);
             // Unlike research bars, a mark needs positive evidence: a 404 is not "no close".
             using var document = await ReadAdmittedPageAsync(response, AccountingCloseDataset, normalizedSymbol, firstPage: pages == 1, ct)
@@ -65,6 +72,6 @@ public sealed partial class AlpacaHistoricalDataProvider
         } while (!string.IsNullOrEmpty(nextPageToken));
 
         ct.ThrowIfCancellationRequested();
-        return observations.Values.OrderByDescending(static quote => quote.SessionDate).FirstOrDefault();
+        return observations.Values.Where(quote => !window.IsOpen(quote.SessionDate)).MaxBy(static quote => quote.SessionDate);
     }
 }

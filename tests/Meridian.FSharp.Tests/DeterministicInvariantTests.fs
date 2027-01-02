@@ -197,3 +197,40 @@ let ``Cash-flow settled invariant under exact matches`` () =
             | _ -> false
 
     Check.One(config, property)
+
+[<Fact>]
+let ``Replay preserves reconciliation identities timestamps and canonical reasons`` () =
+    let run = Guid.NewGuid()
+    let candidate = mkCandidate 100m 150m
+    let id = Guid.NewGuid()
+    let ids = Map.ofList [candidate.CandidateId,id]
+    let replay () = ReconciliationRules.classifyBreaksAt asOf ids run MatchingRule.strict [candidate]
+    let first = replay()
+    Assert.True((first = replay()))
+    Assert.Equal(id, first.Head.BreakId)
+    Assert.Equal(asOf, first.Head.CreatedAt)
+    let material = ReconciliationRules.materialityAdjustedClassifyBreaksAt asOf ids MatchingThresholdProfile.conservative run MatchingRule.strict [candidate]
+    Assert.Equal(id, (fst material.Head).BreakId)
+
+[<Fact>]
+let ``Retained calendar and close identities replay exactly and reject duplicate or unrelated closes`` () =
+    let ids = [| for i in 1..12 -> Guid(i,0s,0s,Array.zeroCreate 8) |]
+    let calendar year = PeriodManagement.generateCalendarMonthPeriodsWithIds ids year asOf
+    Assert.Equal<AccountingPeriod list>(calendar 2024,calendar 2024)
+    let periods = calendar 2024
+    Assert.Equal(DateOnly(2024,2,29),periods.[1].EndDate)
+    Assert.Equal(DateOnly.MaxValue,(calendar 9999).[11].EndDate)
+    Assert.Empty(PeriodCalendarValidation.validate (calendar 9999))
+    let eventId = Guid.Parse "88c7afc5-de15-4b8a-a09f-011c5461f35a"
+    let replay () = PeriodManagement.closeWithId eventId periods.Head SoftClosed "operator" "" asOf
+    Assert.Equal(replay (),replay ())
+    match replay () with
+    | CloseAccepted event ->
+        Assert.Equal(eventId,event.EventId)
+        let updated = PeriodManagement.applyClose periods.Head event
+        Assert.Equal(SoftClosed,updated.Status)
+        for invalid in [updated;periods.[1]] do
+            Assert.Throws<ArgumentException>(fun () -> PeriodManagement.applyClose invalid event |> ignore) |> ignore
+    | _ -> failwith "Valid replay failed"
+    Assert.Throws<ArgumentException>(fun () ->
+        PeriodManagement.generateCalendarMonthPeriodsWithIds (Array.create 12 ids.[0]) 2024 asOf |> ignore) |> ignore

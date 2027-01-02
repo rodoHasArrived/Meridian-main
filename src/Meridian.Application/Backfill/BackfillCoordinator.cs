@@ -343,7 +343,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             var requestedProvider = FindProvider(request.Provider, service.Providers);
             ValidateAlternative(request, alternativeFor, cfg.Backfill, service.Providers);
             var estimate = submissionEstimate ?? BackfillQuotaPlanner.Estimate(request, requestedProvider,
-                cfg.Backfill, statusStore, DateTimeOffset.UtcNow);
+                cfg.Backfill, statusStore, DateTimeOffset.UtcNow, service.ResolveRunProvider(request));
             var concurrency = BackfillQuotaPlanner.ResolveConcurrency(request, cfg.Backfill, requestedProvider);
             request = request with { MaxConcurrentSymbols = concurrency };
 
@@ -505,7 +505,8 @@ public sealed partial class BackfillCoordinator : IDisposable
         var plan = PlanSubmission(request, null, config, service, status, now);
         var id = plan.Provider.Name;
         var proposed = draft.Apply(config, id);
-        var estimate = BackfillQuotaPlanner.Estimate(plan.Request, plan.Provider, proposed, status, now);
+        var estimate = BackfillQuotaPlanner.Estimate(plan.Request, plan.Provider, proposed, status, now,
+            service.ResolveRunProvider(plan.Request));
         BackfillQuotaEstimate Evaluate(BackfillQuotaEstimate quota, BackfillConfig? settings) =>
             BackfillQuotaCommitments.Apply(quota, id, tenantId, outstanding, null, now, BackfillQuotaPlanner.GetPolicy(settings, id));
         return (Evaluate(plan.Quota, config), Evaluate(estimate, proposed));
@@ -535,7 +536,9 @@ public sealed partial class BackfillCoordinator : IDisposable
         ValidateAlternative(request, alternativeFor, config, service.Providers);
         service.ValidateRequest(request);
         var provider = FindProvider(request.Provider, service.Providers);
-        return (request with { Provider = provider.Name }, BackfillQuotaPlanner.Estimate(request, provider, config, statusStore, now), provider);
+        var estimate = BackfillQuotaPlanner.Estimate(request, provider, config, statusStore, now,
+            service.ResolveRunProvider(request));
+        return (request with { Provider = provider.Name }, estimate, provider);
     }
 
     private static void ValidateAlternative(BackfillRequest request, string? alternativeFor, BackfillConfig? config,

@@ -69,7 +69,7 @@ internal static class BackfillQuotaPlanner
 
     public static BackfillQuotaEstimate Estimate(
         BackfillRequest request, IHistoricalDataProvider provider, BackfillConfig? config,
-        BackfillStatusStore statusStore, DateTimeOffset now)
+        BackfillStatusStore statusStore, DateTimeOffset now, IHistoricalDataProvider route)
     {
         var policy = GetPolicy(config, provider.Name);
         var limit = ReadLimit(provider);
@@ -79,10 +79,10 @@ internal static class BackfillQuotaPlanner
                 policy.ReserveHeadroomPercent, policy.MaxConcurrentRequests, null, false,
                 "The historical adapter has no usable provider quota for this selection.");
             return WithModeledCost(unmetered, config, provider.Name, now,
-                () => CountRequests(ResolveDates(request, now), provider, statusStore), observedDailyUnits: null, observedUnit: null);
+                () => CountRequests(ResolveDates(request, now), provider, statusStore, route), observedDailyUnits: null, observedUnit: null);
         }
 
-        var calls = CountRequests(ResolveDates(request, now), provider, statusStore);
+        var calls = CountRequests(ResolveDates(request, now), provider, statusStore, route);
         var (maximum, window, sample) = limit.Value;
         var budget = ApplyHeadroom(maximum, policy.ReserveHeadroomPercent);
         var dailyLimit = sample.DailyMaximum is > 0 and < int.MaxValue ? sample.DailyMaximum : null;
@@ -156,15 +156,15 @@ internal static class BackfillQuotaPlanner
         }
     }
 
-    private static long CountRequests(BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore statusStore)
+    private static long CountRequests(
+        BackfillRequest request, IHistoricalDataProvider provider, BackfillStatusStore statusStore, IHistoricalDataProvider route)
     {
         var from = request.From!.Value;
         var to = request.To!.Value;
         var coverage = request.ResumeFromCheckpoint
-            ? statusStore.TryReadSymbolCoverage(request.Granularity, provider.Name,
-                IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider.CoverageFeed))
+            ? new BackfillResumeCoverage(request, route, statusStore)
             : null;
-        if (coverage is not { Count: > 0 })
+        if (coverage?.Current is not { Count: > 0 })
         {
             return BackfillPartitionPlanner.Build(provider, request.Granularity, from, to.AddDays(1), request.Symbols.Count)
                 .Sum(partition => partition.EstimatedApiCalls);
@@ -173,7 +173,7 @@ internal static class BackfillQuotaPlanner
         long calls = 0;
         foreach (var symbol in request.Symbols)
         {
-            var missing = BackfillCoverageMath.Missing(from, to, coverage.GetValueOrDefault(symbol) ?? []);
+            var missing = coverage.ForSymbol(symbol).Ranges;
             foreach (var (missingFrom, missingTo) in missing)
             {
                 calls += BackfillPartitionPlanner.Build(provider, request.Granularity, missingFrom!.Value,

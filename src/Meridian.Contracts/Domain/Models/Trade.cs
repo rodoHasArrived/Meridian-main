@@ -38,6 +38,10 @@ public sealed record Trade : MarketEventPayload
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public TradeOrigin? Origin { get; init; }
 
+    /// <summary>Off-exchange reporting from the retained origin and participant, or null when unresolved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? IsOffExchange => Origin?.ResolveOffExchange(StreamId, Venue);
+
     /// <summary>
     /// Identifies this print's arrival when the provider gives it neither a trade ID nor a sequence.
     /// Such a feed can report several genuine prints with the same time, price and size, and nothing
@@ -51,8 +55,15 @@ public sealed record Trade : MarketEventPayload
     /// Native identity within the source and symbol. Reference refreshes and inferred
     /// aggressor changes cannot turn a replayed print into a new financial observation.
     /// </summary>
-    public string NativeIdentity() => Sha256Digest.ComputeUtf8(FormattableString.Invariant(
-        $"v3|{Origin?.Feed}|{Origin?.TradingDate:yyyyMMdd}|{Origin?.TradeId?.Length}:{Origin?.TradeId}|{Origin?.Tape}|{Origin?.Exchange?.Id}|{Origin?.ReportingFacilityId}|{(Origin?.Exchange == null ? Venue : null)}|{Timestamp.UtcTicks}|{SequenceNumber}|{Price:G29}|{Size}|{ExactSize:G29}{(ArrivalId is null ? null : "|arrival:")}{ArrivalId}"));
+    public string NativeIdentity()
+    {
+        // Existing keys include the UTC tick. Extend them only when the old fields
+        // cannot distinguish a reported UTP facility or a finer execution clock.
+        var scope = Origin is { ReportingFacilityCode: not null } or { NanosecondRemainder: > 0 }
+            ? Origin.UtpPrintScope(Venue, Timestamp) : null;
+        return Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+            $"v3|{Origin?.Feed}|{Origin?.TradingDate:yyyyMMdd}|{Origin?.TradeId?.Length}:{Origin?.TradeId}|{Origin?.Tape}|{Origin?.Exchange?.Id}|{Origin?.ReportingFacilityId}|{(Origin?.Exchange == null ? Venue : null)}|{Timestamp.UtcTicks}|{SequenceNumber}|{Price:G29}|{Size}|{ExactSize:G29}{(ArrivalId is null ? null : "|arrival:")}{ArrivalId}{(scope is null ? null : "|utp:")}{scope}"));
+    }
 
     /// <summary>
     /// Gets the side that initiated the trade (buyer or seller).

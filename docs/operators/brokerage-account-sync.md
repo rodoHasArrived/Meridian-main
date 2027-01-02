@@ -670,6 +670,27 @@ external account numbers before attaching anything to an issue or pull request. 
 is not provider certification. Record live provider evidence in the
 [Provider Validation Matrix](../reference/provider-validation-matrix.md) through its own process.
 
+## Inspect account evidence
+
+In Settings, open the connection's **What this connection is set up to do** table.
+Expand **By account** to compare the last observed facts, report time and partial reads.
+The same detail is in `accounts[].capabilities` on
+`GET /api/provider-routing/connection-entitlements`. The report requires credential
+management and brokerage read access and includes only accounts within your scope.
+
+| Evidence | Interpretation |
+| --- | --- |
+| Declared | The adapter supports the capability. No dated fact for it is available in this account report. A balance read alone cannot prove a position or activity read. |
+| Reported | The dated read contains the named facts. An explicit zero margin requirement counts. A zero loan inferred from cash cannot establish a margin report. |
+| Stale | The last facts are too old or future-dated. Refresh the account before relying on them. |
+| Unavailable | The connection does not offer the read or the template excludes it. This says nothing about the institution's other products. |
+| Unverified | The connection type supplies a legacy assumption without an adapter declaration. |
+
+Check configuration separately. Clear trading flags on a read-only connection never
+enable orders. A partial read can show a block, but cannot establish that trading is
+clear. A refused refresh cannot prove an account is empty or that a restriction ended.
+Check credentials and account permissions before retrying. Discovery contacts no broker.
+
 ## Verify another adapter
 
 Use the synthetic fixtures in
@@ -677,7 +698,11 @@ Use the synthetic fixtures in
 Supply expected balances from the source fixture, including a zero and an omitted
 amount. Check exact account IDs, missing currencies, repeated row IDs and half-open
 coverage using a multi-page activity response. The Alpaca, Interactive Brokers and
-Robinhood tests show how to call the checks.
+Robinhood tests show how to call the checks. For comparison readers, use
+`PartialComparison` to check field gaps. Use `RefusedPortfolioAsync` with synthetic
+401 and 403 responses after account discovery to verify the read stops, keeps the
+status, redacts sensitive text and issues only the expected GET requests. See
+`BrokerageSnapshotReaderTests` for SnapTrade and Schwab examples.
 
 Live recovery additionally requires a gateway that declares its evidence through
 `IBrokerageReadinessSource`. Alpaca supplies this contract. Other shipped adapters

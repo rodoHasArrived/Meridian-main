@@ -108,6 +108,14 @@ public sealed class PostgresFundAccountServiceContractTests : FundAccountService
     public Task DeactivateAccountAsync_ActiveAccount_SetsInactiveWithEffectiveTo() => DeactivateAccountAsync_ActiveAccount_SetsInactiveWithEffectiveTo_Core();
 
     [FundAccountDatabaseFact]
+    public Task PhysicalProfile_DeactivatedAccountPreservesDatedCashAndOpenBreaks() =>
+        PhysicalProfile_DeactivatedAccountPreservesDatedCashAndOpenBreaks_Core();
+
+    [FundAccountDatabaseFact]
+    public Task PhysicalProfile_ScheduledMarginCannotCreateOrClearACurrentCall() =>
+        PhysicalProfile_ScheduledMarginCannotCreateOrClearACurrentCall_Core();
+
+    [FundAccountDatabaseFact]
     public Task GetFundAccountsAsync_MixedAccountTypes_GroupsByTypeAndExcludesInactive() => GetFundAccountsAsync_MixedAccountTypes_GroupsByTypeAndExcludesInactive_Core();
 
     [FundAccountDatabaseFact]

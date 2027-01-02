@@ -360,6 +360,13 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
     /// <param name="maxResponseBytes">Optional per-attempt body limit, enforced inside the network timeout.</param>
     /// <returns>The HTTP response message.</returns>
     protected async Task<HttpResponseMessage> ExecuteGetAsync(string url, string symbol, string dataType, CancellationToken ct, int? maxResponseBytes = null)
+        => (await ExecuteObservedGetAsync(url, symbol, dataType, ct, maxResponseBytes).ConfigureAwait(false)).Response;
+
+    // A quota wait or retry can change the requested range's age. Use the
+    // timestamps of the final HTTP attempt, before deserialization or retention.
+    private protected async Task<(HttpResponseMessage Response, string Request, DateTimeOffset ReceivedAt)> ExecuteObservedGetAsync(
+        string url, string symbol, string dataType, CancellationToken ct, int? maxResponseBytes = null,
+        Func<DateTimeOffset, DateTimeOffset, string>? classify = null)
     {
         ThrowIfDisposed();
         var observation = HistoricalBackfillRequestScope.Current;
@@ -368,6 +375,8 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
 
         // This pipeline is the sole retry owner. Reserve quota inside its callback so
         // every send, including retries, consumes a slot. Factory retry handlers opt out.
+        var sentAt = default(DateTimeOffset);
+        var receivedAt = default(DateTimeOffset);
         var final = await ResiliencePipeline.ExecuteAsync(async token =>
         {
             await WaitForRateLimitSlotAsync(token).ConfigureAwait(false);
@@ -380,6 +389,8 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
                 async sendToken =>
                 {
                     observation?.RequestStarted(Name);
+                    if (classify is not null)
+                        sentAt = _timeProvider.GetUtcNow();
                     if (maxResponseBytes is not { } limit)
                         return await Http.SendAsync(request, sendToken).ConfigureAwait(false);
 
@@ -389,6 +400,19 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
                         await bounded.Content.LoadIntoBufferAsync(limit, sendToken).ConfigureAwait(false);
                         return bounded;
                     }
+                    catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+                    {
+                        // Retrying cannot fix a local buffer limit. Keep the HTTP status and
+                        // Retry-After on a refusal without passing its oversized body on.
+                        if (!bounded.IsSuccessStatusCode)
+                        {
+                            bounded.Content.Dispose();
+                            bounded.Content = null;
+                            return bounded;
+                        }
+                        bounded.Dispose();
+                        throw new DataProviderException("Historical response exceeded the configured size limit.", Name, symbol);
+                    }
                     catch
                     {
                         bounded.Dispose();
@@ -396,6 +420,7 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
                     }
                 },
                 token).ConfigureAwait(false);
+            receivedAt = _timeProvider.GetUtcNow();
             var retryAfter = HttpResiliencePolicy.ExtractRetryAfter(response, _timeProvider);
             if (response.StatusCode == HttpStatusCode.TooManyRequests ||
                 (!response.IsSuccessStatusCode && retryAfter.HasValue))
@@ -407,11 +432,12 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
             }
             return response;
         }, cancellation.Token).ConfigureAwait(false);
+        var kind = classify?.Invoke(sentAt, receivedAt) ?? dataType;
         if (ProviderHistoricalAccessLog.RefusalOf(final.StatusCode) is { } refusal)
-            RecordHistoricalAccess(dataType, refusal);
+            RecordHistoricalAccess(kind, refusal, receivedAt);
         else if (final.IsSuccessStatusCode && !RefusesInResponseBody)
-            RecordHistoricalAccess(dataType, refusal: null);
-        return final;
+            RecordHistoricalAccess(kind, refusal: null, receivedAt);
+        return (final, kind, receivedAt);
     }
 
     /// <summary>
@@ -425,7 +451,11 @@ public abstract class BaseHistoricalDataProvider : IHistoricalDataProvider, IRat
     /// separate from failure tracking: errors are still raised, counted and retried as before.
     /// </summary>
     protected void RecordHistoricalAccess(string dataType, HistoricalAccessRefusal? refusal)
-        => ProviderHistoricalAccessLog.Shared.Record(this, dataType, refusal, _timeProvider.GetUtcNow());
+        => RecordHistoricalAccess(dataType, refusal, _timeProvider.GetUtcNow());
+
+    /// <summary>For body-validated responses, keep the receipt time even if local processing finishes later.</summary>
+    protected void RecordHistoricalAccess(string dataType, HistoricalAccessRefusal? refusal, DateTimeOffset receivedAt,
+        bool delayed = false) => ProviderHistoricalAccessLog.Shared.Record(this, dataType, refusal, receivedAt, delayed);
 
     private void ObserveThrottleResponse(HttpResponseMessage response, TimeSpan? retryAfter)
     {

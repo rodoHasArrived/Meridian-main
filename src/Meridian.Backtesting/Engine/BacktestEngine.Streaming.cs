@@ -36,6 +36,11 @@ public sealed partial class BacktestEngine
 
         public StreamAction Apply(ref MarketEvent item)
         {
+            // A derived flow can outlive the legacy print that generated it.
+            // It is never an independent observation of trading activity.
+            if (item.Payload is EquityPriceReport or OrderFlowStatistics { CauseId: not null } ||
+                item.Payload is HistoricalTrade historical && HistoricalTradeIndex.IsPriceReport(item.Source, historical))
+                return StreamAction.EvidenceOnly;
             MarksPrice = !_bookHoldsMark;
             BookMidpoint = null;
             switch (item.Payload)
@@ -107,6 +112,9 @@ public sealed partial class BacktestEngine
                     }
                     _windows.Add(publication.WindowId, new(StringComparer.Ordinal) { publication.RevisionId });
                     break;
+
+                case HistoricalBar { AggregateWindow.IsPartial: true }:
+                    return StreamAction.EvidenceOnly;
 
                 case HistoricalBar:
                     _hasDailyBar = true;

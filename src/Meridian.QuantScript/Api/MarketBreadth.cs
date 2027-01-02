@@ -60,8 +60,8 @@ public sealed record BreadthConstituent(PriceSeries Series, DateOnly? From = nul
 /// <param name="Declining">Constituents whose close fell.</param>
 /// <param name="Unchanged">Constituents whose close did not change.</param>
 /// <param name="NotCompared">Constituents with a bar on this date but none on the previous universe date.</param>
-/// <param name="AdvancingVolume">Total volume of advancing constituents on this date.</param>
-/// <param name="DecliningVolume">Total volume of declining constituents on this date.</param>
+/// <param name="AdvancingVolume">Measured advancing volume on this date.</param>
+/// <param name="DecliningVolume">Measured declining volume on this date.</param>
 /// <param name="MissingSymbols">Expected constituents with no bar on this date; non-empty means not computed.</param>
 public sealed record BreadthObservation(
     DateOnly Date,
@@ -73,6 +73,12 @@ public sealed record BreadthObservation(
     decimal? DecliningVolume,
     IReadOnlyList<string> MissingSymbols)
 {
+    /// <summary>Advancing volume with any fractional shares, summed before conversion.</summary>
+    public decimal? AdvancingQuantity => AdvancingVolume;
+
+    /// <summary>Declining volume with any fractional shares, summed before conversion.</summary>
+    public decimal? DecliningQuantity => DecliningVolume;
+
     /// <summary>True when every expected constituent had a bar and at least one could be compared.</summary>
     public bool IsComplete => MissingSymbols.Count == 0 && Advancing + Declining + Unchanged > 0;
 }
@@ -187,7 +193,7 @@ public static class MarketBreadth
     /// <summary>Advancing over declining volume; null on an incomplete date or with no declining volume.</summary>
     public static IReadOnlyList<(DateOnly Date, double? Ratio)> AdvanceDeclineVolumeRatio(
         IReadOnlyList<BreadthObservation> observations) =>
-        Map(observations, static o => Ratio(o.AdvancingVolume, o.DecliningVolume));
+        Map(observations, static o => Ratio(o.AdvancingQuantity, o.DecliningQuantity));
 
     /// <summary>
     /// Arms Index (TRIN): the advance/decline ratio divided by the advance/decline volume ratio.
@@ -196,8 +202,8 @@ public static class MarketBreadth
     public static IReadOnlyList<(DateOnly Date, double? Trin)> ArmsIndex(
         IReadOnlyList<BreadthObservation> observations) =>
         Map(observations, static o =>
-            Ratio(o.Advancing, o.Declining) is { } ad && Ratio(o.AdvancingVolume, o.DecliningVolume) is { } volume && volume != 0m
-                ? ad / volume
+            Ratio(o.Advancing, o.Declining) is { } ad && Ratio(o.AdvancingQuantity, o.DecliningQuantity) is { } volume && volume != 0m
+                ? Ratio(ad, volume)
                 : null);
 
     /// <summary>
@@ -278,8 +284,18 @@ public static class MarketBreadth
         return result;
     }
 
-    private static decimal? Ratio(decimal? numerator, decimal? denominator) =>
-        denominator == 0m ? null : numerator / denominator;
+    private static decimal? Ratio(decimal? numerator, decimal? denominator)
+    {
+        try
+        {
+            return denominator == 0m ? null : numerator / denominator;
+        }
+        catch (OverflowException)
+        {
+            // A measured fractional denominator can produce an unrepresentable ratio.
+            return null;
+        }
+    }
 
     private static IReadOnlyList<(DateOnly Date, double? Value)> Map(
         IReadOnlyList<BreadthObservation> observations,

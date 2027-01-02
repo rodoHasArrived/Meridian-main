@@ -265,8 +265,8 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
             Source: Name,
             SequenceNumber: sessionDate.DayNumber,
             // Economic observations are not evidence of raw exchange prices.
-            PriceBasis: HistoricalPriceBasis.Unknown
-        );
+            PriceBasis: HistoricalPriceBasis.Unknown)
+        { VolumeStatus = VolumeAvailability.NotApplicable };
     }
 
     private sealed class FredObservationsResponse

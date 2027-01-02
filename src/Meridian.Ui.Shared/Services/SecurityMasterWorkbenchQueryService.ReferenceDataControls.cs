@@ -81,14 +81,18 @@ public sealed partial class SecurityMasterWorkbenchQueryService
                 BlockingIssueCount: 1);
         }
 
+        // Advisory corroboration must not change the count of governed close blockers.
+        var quality = evidence.GoldenCopyPrice.QualityEvidence;
+        var qualitySummary = quality is null ? string.Empty : FormattableString.Invariant(
+            $" {quality.Confidence} confidence from {quality.ComparableCount} comparable source(s). {quality.Sources.Count(row => row.IsOutlier)} outlier(s) at {quality.TolerancePercent:0.####}% tolerance.");
         var staleLabel = evidence.GoldenCopyPrice.IsStaleFallback
             ? $"stale fallback, {evidence.GoldenCopyPrice.DaysStale?.ToString(CultureInfo.InvariantCulture) ?? "unknown"} day(s) old"
             : "fresh hierarchy selection";
         return new InstrumentPassportReferenceDataWorkbenchSectionDto(
             SectionId: "pricing-hierarchy",
             Title: "Pricing hierarchy and stale fallback",
-            Status: evidence.GoldenCopyPrice.IsStaleFallback ? "Review" : "Ready",
-            Summary: $"Golden-copy price {evidence.GoldenCopyPrice.GoldenCopyPrice.ToString("0.####", CultureInfo.InvariantCulture)} {PriceUnitLabel(evidence.GoldenCopyPrice.Unit)}{(evidence.GoldenCopyPrice.QuoteCurrency is { } currency ? $" · {currency}" : "")} from {evidence.GoldenCopyPrice.SelectedSource}; {staleLabel}. {hierarchyCount} pricing source(s) configured.",
+            Status: evidence.GoldenCopyPrice.IsStaleFallback || quality?.Decision == "RequiresReview" ? "Review" : "Ready",
+            Summary: $"Golden-copy price {evidence.GoldenCopyPrice.GoldenCopyPrice.ToString("0.####", CultureInfo.InvariantCulture)} {PriceUnitLabel(evidence.GoldenCopyPrice.Unit)}{(evidence.GoldenCopyPrice.QuoteCurrency is { } currency ? $" · {currency}" : "")} from {evidence.GoldenCopyPrice.SelectedSource}; {staleLabel}. {hierarchyCount} pricing source(s) configured.{qualitySummary}",
             EvidenceCount: hierarchyCount + evidence.GoldenCopyPrice.ComparisonPrices.Count + 1,
             BlockingIssueCount: evidence.GoldenCopyPrice.IsStaleFallback ? 1 : 0);
     }

@@ -5,6 +5,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingClassification;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage;
 using Meridian.Ui.Shared.Services;
@@ -241,6 +242,83 @@ public sealed class StatementAccountingWorkflowTests
     }
 
     [Fact]
+    public async Task PurchasesBlockTheCloseUntilTheyArePostedAndAPostedOneCannotBeExcluded()
+    {
+        var fixture = new Fixture();
+        var purchase = Credit with
+        {
+            EconomicId = "purchase",
+            Record = Credit.Record with { ActivityType = "trade", Symbol = "ABC", Quantity = 5m, Price = 10m, CashAmount = -50m, ExternalTransactionId = "T-1", Description = "Bought 5 ABC" }
+        };
+        fixture.Accept(purchase);
+        async Task<StatementTrade> ReadAsync() => StatementTradeLedger.Read(await fixture.LoadAsync(Subject, Period, default),
+            await fixture.Ledger.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: Subject.LedgerBookId))).Single();
+        void Post(params LedgerJournalEntryRecord[] journals) => fixture.Ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(journals);
+        Task<StatementAccountingResult> ExcludeAsync(StatementAccountingAction action, int version, string actor)
+            => fixture.ExecuteAsync(fixture.Command(action, version, purchase), actor);
+
+        (await ReadAsync()).State.Should().Be(StatementTradeState.Open);
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+
+        var journal = TradeJournal(LedgerStatementTradeMetadata.ActivityType, new()
+        {
+            [LedgerStatementTradeMetadata.EventTag] = purchase.EconomicId,
+            [LedgerStatementTradeMetadata.RevisionTag] = purchase.RevisionId
+        }) with
+        { RuleId = LedgerStatementTradeMetadata.RuleId };
+        Post(journal);
+        (await ReadAsync()).Should().BeEquivalentTo(new { State = StatementTradeState.Posted, Journals = new[] { journal } });
+        (await fixture.CloseAsync()).Status.Should().Be("Ready");
+        var exclude = () => ExcludeAsync(StatementAccountingAction.RequestExclusion, 0, "preparer");
+        await exclude.Should().ThrowAsync<InvalidOperationException>().WithMessage("*correction of the posted journal*");
+
+        // Once a correction reverses the journal, a second person can clear the row.
+        Post(journal, TradeJournal("reversal", []) with { PostingKind = LedgerPostingKindDto.Adjustment, SourceJournalEntryId = journal.Entry.JournalEntryId });
+        (await ReadAsync()).State.Should().Be(StatementTradeState.Held);
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+        await ExcludeAsync(StatementAccountingAction.RequestExclusion, 0, "preparer");
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+        await ExcludeAsync(StatementAccountingAction.ApproveExclusion, 1, "controller");
+        (await ReadAsync()).State.Should().Be(StatementTradeState.Excluded);
+        (await fixture.CloseAsync()).Status.Should().Be("Ready");
+    }
+
+    [Fact]
+    public async Task APurchaseAlreadyPostedFromAnOrderDoesNotBlockTheClose()
+    {
+        var fixture = new Fixture();
+        var purchase = Credit with
+        {
+            EconomicId = "purchase",
+            Record = Credit.Record with { ActivityType = "trade", Symbol = "ABC", Quantity = 5m, Price = 10m, CashAmount = -50m, ExternalTransactionId = "T-1" }
+        };
+        fixture.Accept(purchase, purchase with { EconomicId = "second", Record = purchase.Record with { ExternalTransactionId = "T-2" } });
+        fixture.Ledger.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns([TradeJournal("trade-fill", new()
+        {
+            [LedgerStatementTradeMetadata.SideTag] = LedgerStatementTradeMetadata.Buy,
+            [LedgerStatementTradeMetadata.QuantityTag] = "5",
+            [LedgerStatementTradeMetadata.PriceTag] = "10"
+        })]);
+
+        // One fill explains one of two equal purchases, never both.
+        (await fixture.CloseAsync()).Status.Should().Be("Blocked");
+        fixture.Accept(purchase);
+        (await fixture.CloseAsync()).Status.Should().Be("Ready");
+    }
+
+    private static LedgerJournalEntryRecord TradeJournal(string activityType, Dictionary<string, string> tags)
+    {
+        var id = Guid.NewGuid();
+        var at = new DateTimeOffset(2026, 1, 15, 15, 0, 0, TimeSpan.Zero);
+        return new(new JournalEntry(id, at, "Trade",
+        [
+            new LedgerEntry(Guid.NewGuid(), id, at, LedgerAccounts.CashFor("account"), 0m, 50m, "Trade"),
+            new LedgerEntry(Guid.NewGuid(), id, at, LedgerAccounts.CapitalAccountFor("account"), 50m, 0m, "Trade")
+        ], new JournalEntryMetadata(ActivityType: activityType, Symbol: "ABC", EffectiveDate: new(2026, 1, 15), Tags: tags)),
+            Subject.LedgerBookId, Period, null, null, 1, at);
+    }
+
+    [Fact]
     public async Task ScopedRulesReplayAdjudicationsButNeverClearAnUnpostedPopulation()
     {
         var fixture = new Fixture();
@@ -372,7 +450,8 @@ public sealed class StatementAccountingWorkflowTests
             var guard = new ClassificationDraftGuard(this, Projector, TimeProvider.System);
             Workbench = new(_drafts, Configuration, new InMemoryAccountingActionAuditStore(), securities, journalStore: Ledger,
                 classificationGuard: () => guard);
-            Service = new(this, Store, Projector, guard, new StatementDraftIntake(new(Workbench, _drafts, Configuration)), TimeProvider.System);
+            Service = new(this, Store, Projector, guard, new StatementDraftIntake(new(Workbench, _drafts, Configuration)), TimeProvider.System,
+                bookOperations: Ledger as ILedgerBookOperationReader);
             _close = new(this, Ledger, _drafts, null, null, true, TimeProvider.System);
         }
 

@@ -5,7 +5,7 @@ import { CloseReturnLink } from "@/components/meridian/close-return-link";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import type { CloseReadinessProjection } from "@/types";
-import { PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
+import { ClosePreparationLinks, PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
 
 const scope = { fundProfileId: "fund A", ledgerBookId: "primary", fundAccountId: "account A", entityId: "entity", periodId: "June" };
 const workflow = {
@@ -99,4 +99,43 @@ describe("Period close workspace", () => {
     render(<MemoryRouter initialEntries={["/elsewhere?" + query + "&closeReturn=1&entityId=other"]}><CloseReturnLink /></MemoryRouter>);
     expect(screen.queryByRole("link")).toBeNull();
   });
+});
+
+it("opens the locked ledger month and returns to the original account and workflow label", () => {
+  const locked = { ...workflow, closeSubject: { ...workflow.closeSubject, ledgerStatus: "HardClosed" as const } };
+  const view = render(<MemoryRouter initialEntries={[routes.accountingClose + "?" + query]}>
+    <PeriodCloseWorkspace workflow={locked} readiness={readiness} refresh={vi.fn()} />
+  </MemoryRouter>);
+  const evidence = link("Inspect whole-book lock evidence");
+  expect(evidence.pathname).toBe("/accounting/workflow");
+  expect(evidence.hash).toBe("#month-lock");
+  expect(evidence.searchParams.get("periodId")).toBe(workflow.closeSubject.canonicalPeriodId);
+  expect(evidence.searchParams.get("ledgerBookId")).toBe(scope.ledgerBookId);
+  view.unmount();
+  render(<MemoryRouter initialEntries={[evidence.pathname + evidence.search + evidence.hash]}><CloseReturnLink /></MemoryRouter>);
+  expect(Object.fromEntries(link("Return to period close and refresh evidence").searchParams)).toEqual(Object.fromEntries(query));
+});
+
+
+it("offers month selection before a close workflow exists", () => {
+  render(<MemoryRouter><ClosePreparationLinks search="?ledgerBookId=book" /></MemoryRouter>);
+  expect(link("Check the month").href).toBe("https://example.test/accounting/workflow?ledgerBookId=book#month-close");
+});
+
+it("uses the verified canonical period for the month selector and preserves a legacy return label", () => {
+  render(<MemoryRouter><ClosePreparationLinks search={query.toString()} workflow={workflow} /></MemoryRouter>);
+  const month = link("Check the month");
+  expect(month.searchParams.get("periodId")).toBe(workflow.closeSubject.canonicalPeriodId);
+  expect(month.searchParams.get("workflowPeriodId")).toBe(scope.periodId);
+  expect(month.searchParams.get("closeReturn")).toBe("1");
+  expect(month.hash).toBe("#month-close");
+});
+
+it("never constructs a verified lock link from duplicate account or period parameters", () => {
+  const locked = { ...workflow, closeSubject: { ...workflow.closeSubject, ledgerStatus: "HardClosed" as const } };
+  render(<MemoryRouter initialEntries={[routes.accountingClose + "?" + query + "&periodId=other"]}>
+    <PeriodCloseWorkspace workflow={locked} readiness={readiness} refresh={vi.fn()} />
+  </MemoryRouter>);
+  expect(screen.queryByRole("link", { name: "Inspect whole-book lock evidence" })).toBeNull();
+  expect(link("Use verified account and period").searchParams.getAll("periodId")).toEqual([scope.periodId]);
 });

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
@@ -267,6 +268,27 @@ public sealed class TwelveDataHistoricalDataProviderTests
         using var provider = new TwelveDataHistoricalDataProvider(ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
 
         await provider.Invoking(p => p.GetDailyBarsAsync("MSFT", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3)))
+            .Should().ThrowAsync<DataProviderException>();
+    }
+
+    [Theory]
+    [InlineData("open")]
+    [InlineData("high")]
+    [InlineData("low")]
+    [InlineData("close")]
+    [InlineData("volume")]
+    public async Task GetDailyBarsAsync_TerminalNullInNumber_RejectsEntirePage(string field)
+    {
+        var from = new DateOnly(2024, 1, 2);
+        var to = from.AddDays(1);
+        var page = JsonNode.Parse(DailyBody(from, to))!;
+        var second = page["values"]![1]!;
+        second[field] = second[field]!.GetValue<string>() + "\0";
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(page.ToJsonString()));
+        using var provider = new TwelveDataHistoricalDataProvider(
+            ApiKey, new HttpClient(handler), rateLimiterRegistry: TwelveDataTestBudget.Create());
+
+        await provider.Invoking(p => p.GetDailyBarsAsync("MSFT", from, to))
             .Should().ThrowAsync<DataProviderException>();
     }
 

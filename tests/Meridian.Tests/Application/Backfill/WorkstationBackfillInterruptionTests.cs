@@ -4,8 +4,10 @@ using Meridian.Application.Scheduling;
 using Meridian.Application.UI;
 using Meridian.Contracts.Backfill;
 using Meridian.Core.Config;
+using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage.Backfill;
+using Meridian.Tests.TestHelpers;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using BackfillCoordinator = Meridian.Application.Backfill.BackfillCoordinator;
@@ -67,6 +69,37 @@ public sealed class WorkstationBackfillInterruptionTests : IDisposable
 
         (await queue.ResubmitInterruptedAsync(id, Tenant, recovery.ConfirmationCode!))!.ResubmissionId.Should().Be(submitted.ResubmissionId);
         history.GetWorkstationQueue().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SupersededAdjustedCoverage_OffersTheRequestedWindowOnInterruption()
+    {
+        var ranges = await InterruptedSipRangesAsync("all");
+        ranges.Should().Equal(new BackfillUncoveredRange("SPY", From, To));
+    }
+
+    [Fact]
+    public async Task SupersededRawCoverage_OffersOnlyTheGapsOnInterruption()
+    {
+        var ranges = await InterruptedSipRangesAsync("raw");
+        ranges.Should().Equal(new BackfillUncoveredRange("SPY", From, From),
+            new BackfillUncoveredRange("SPY", To, To));
+    }
+
+    private async Task<IReadOnlyList<BackfillUncoveredRange>> InterruptedSipRangesAsync(string adjustment)
+    {
+        using var handler = new StubHttpMessageHandler(_ => throw new InvalidOperationException("Recovery cannot contact Alpaca."));
+        using var http = new HttpClient(handler);
+        using var provider = new AlpacaHistoricalDataProvider("sample", "sample", "sip", adjustment, 5, 200, http);
+        _registry.Register(provider);
+        using var coordinator = await CreateCoordinatorAsync();
+        var store = new BackfillStatusStore(DataRoot);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, provider.Name, $"closed-daily-v1:sip:{adjustment}",
+            [new BackfillCoverageUpdate("SPY", [new(From, From, 1)], [provider.Name])]);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, provider.Name, $"closed-daily-v2:sip:{adjustment}",
+            [new BackfillCoverageUpdate("SPY", [new(From.AddDays(1), To.AddDays(-1), 2)], [provider.Name])]);
+        return await coordinator.ReadUncoveredRangesAsync(
+            new BackfillRequest(provider.Name, ["SPY"], From, To), Tenant, CancellationToken.None);
     }
 
     [Fact]

@@ -30,7 +30,7 @@ public sealed class AlpacaHistoricalDataProviderTests
             requestedUri = request.RequestUri;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("""{"symbol":"AAPL","bars":[{"t":"2024-01-03T00:00:00Z","o":50,"h":55,"l":45,"c":50,"v":2000}],"next_page_token":null}""")
+                Content = new StringContent("""{"symbol":"AAPL","bars":[{"t":"2024-01-03T05:00:00Z","o":50,"h":55,"l":45,"c":50,"v":2000}],"next_page_token":null}""")
             };
         });
         using var http = new HttpClient(handler);
@@ -65,7 +65,7 @@ public sealed class AlpacaHistoricalDataProviderTests
     public async Task HistoricalPagination_RepeatedTokenFailsWithoutMakingAThirdRequest(string kind)
     {
         var body = kind == "bars"
-            ? """{"symbol":"AAPL","bars":[{"t":"2024-01-03T00:00:00Z","o":10,"h":11,"l":9,"c":10,"v":100}],"next_page_token":"repeat"}"""
+            ? """{"symbol":"AAPL","bars":[{"t":"2024-01-03T05:00:00Z","o":10,"h":11,"l":9,"c":10,"v":100}],"next_page_token":"repeat"}"""
             : $$"""{"{{kind}}":{"AAPL":[]},"next_page_token":"repeat"}""";
         using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         using var client = new HttpClient(handler);
@@ -193,7 +193,7 @@ public sealed class AlpacaHistoricalDataProviderTests
     {
         using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("{\"symbol\":\"AAPL\",\"bars\":[{\"t\":\"2024-01-03T00:00:00Z\",\"o\":10,\"h\":11,\"l\":9,\"c\":10.5,\"v\":1000}],\"next_page_token\":null}")
+            Content = new StringContent("{\"symbol\":\"AAPL\",\"bars\":[{\"t\":\"2024-01-03T05:00:00Z\",\"o\":10,\"h\":11,\"l\":9,\"c\":10.5,\"v\":1000}],\"next_page_token\":null}")
         });
         using var httpClient = new HttpClient(handler);
         var sut = new AlpacaHistoricalDataProvider(

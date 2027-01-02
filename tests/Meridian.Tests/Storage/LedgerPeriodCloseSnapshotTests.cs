@@ -7,7 +7,7 @@ using Npgsql;
 
 namespace Meridian.Tests.Storage;
 
-public sealed class LedgerPeriodCloseSnapshotTests
+public sealed partial class LedgerPeriodCloseSnapshotTests
 {
     private static readonly DateTimeOffset At = DateTimeOffset.Parse("2026-05-31T23:59:59Z");
 
@@ -124,17 +124,18 @@ public sealed class LedgerPeriodCloseSnapshotTests
     private static PeriodCloseEventRecord Close(LedgerAccountingPeriod period) => new(Guid.NewGuid(), period.PeriodId,
         "Open", "HardClosed", "synthetic-controller", "Reviewed synthetic close", At);
 
-    private static LedgerJournalEntryRecord Entry(LedgerAccountingPeriod period, decimal amount)
+    private static LedgerJournalEntryRecord Entry(LedgerAccountingPeriod period, decimal amount, Guid? securityId = null, Guid? instrumentId = null)
     {
         var id = Guid.NewGuid();
         const string description = "Synthetic capital";
         var entry = new JournalEntry(id, At, description,
         [
             new LedgerEntry(Guid.NewGuid(), id, At, LedgerAccounts.Cash, amount, 0m, description,
+                dimensions: instrumentId.HasValue ? new LedgerLineDimensionSet(InstrumentId: instrumentId) : null,
                 currency: new LedgerEntryCurrency("USD", "USD", amount, 0m, 1m)),
             new LedgerEntry(Guid.NewGuid(), id, At, LedgerAccounts.CapitalAccount, 0m, amount, description,
                 currency: new LedgerEntryCurrency("USD", "USD", 0m, amount, 1m))
-        ], new JournalEntryMetadata(EffectiveDate: new(2026, 5, 31),
+        ], new JournalEntryMetadata(SecurityId: securityId, EffectiveDate: new(2026, 5, 31),
             Tags: new Dictionary<string, string> { ["a"] = "first", ["z"] = "last" }));
         return new(entry, Guid.NewGuid(), period.PeriodId, null, null, 1, At, SourceEventId: Guid.NewGuid());
     }

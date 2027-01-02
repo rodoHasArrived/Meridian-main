@@ -37,16 +37,14 @@ internal sealed class CanonicalizationFeatureRegistration : IServiceFeatureRegis
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            var path = config.Canonicalization?.ConditionCodesPath ?? "config/condition-codes.json";
-            return ConditionCodeMapper.LoadFromFile(path);
+            return CanonicalMappingTables.Conditions(config.Canonicalization?.ConditionCodesPath);
         });
 
         services.AddSingleton<VenueMicMapper>(sp =>
         {
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
-            var path = config.Canonicalization?.VenueMappingPath ?? "config/venue-mapping.json";
-            return VenueMicMapper.LoadFromFile(path);
+            return CanonicalMappingTables.Venues(config.Canonicalization?.VenueMappingPath);
         });
 
         // EventCanonicalizer - the core canonicalization logic
@@ -57,9 +55,12 @@ internal sealed class CanonicalizationFeatureRegistration : IServiceFeatureRegis
             var symbols = sp.GetRequiredService<Contracts.Catalog.ICanonicalSymbolRegistry>();
             var conditions = sp.GetRequiredService<ConditionCodeMapper>();
             var venues = sp.GetRequiredService<VenueMicMapper>();
-            var version = (byte)(config.Canonicalization?.Version ?? 1);
+            var version = checked((byte)(config.Canonicalization?.Version ?? 1));
             var securityIdLookup = sp.GetService<ICanonicalSecurityIdLookup>();
-            return new EventCanonicalizer(symbols, conditions, venues, version, securityIdLookup);
+            var canonicalizer = new EventCanonicalizer(symbols, conditions, venues, version, securityIdLookup);
+            if (config.Canonicalization?.Enabled == true)
+                sp.GetRequiredService<ICanonicalizationMetrics>().SetActiveVersion(canonicalizer.Version);
+            return canonicalizer;
         });
 
         // CanonicalizingPublisher - wraps the inner IMarketEventPublisher (PipelinePublisher).

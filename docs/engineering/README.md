@@ -21,6 +21,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
 - **Repository maintainability reviews:** [2026-12-07 cancellation reported as a result, SHA-256 and helper consolidation, and documentation corrections](repository-quality-review-2026-12-07.md), [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md), and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
+- [Financial workflow audit, 2027-01-01](financial-workflow-audit-2027-01-01.md) covers month close, retained journals, opening balances, lot exports and ranked follow-ups across the application.
 - **Data layer review (2026-12-24):** [Database, type, storage and data-access findings, proposed type standard and PR roadmap](data-layer-review.md) *(dated; includes the state of each fix)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
@@ -38,6 +39,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Runtime performance review.** [Native backtest finalization and the opportunity portfolio](runtime-performance-review-2026-12-10.md).
 - [Competing workstation workloads and regression budgets](workflow-performance.md)
 - **Runtime performance review (2026-12-25):** [Curve valuation measurements and financial regressions](runtime-curve-performance-2026-12-25.md), with [23 current optimization opportunities and A–U coverage](runtime-performance-opportunities-2026-12-25.md).
+- **Runtime performance review (2026-12-29):** [Reconciliation security preparation, measurements and financial regressions](runtime-reconciliation-performance-2026-12-29.md), with [21 source-supported opportunities and A–U coverage](runtime-performance-opportunities-2026-12-29.md).
 - **Open-source financial technology acquisition (2026-12-07):** [Candidate register, ranked opportunities, and the governed HiGHS optimization batch](open-source-fintech-acquisition-assessment-2026-12-07.md) *(dated assessment; roadmap registries remain authoritative)*
 - **Open-source acquisition and numerical integrity (2026-12-10):** [77 scoped candidates, 53 ranked opportunities, independent passes and the Math.NET admission batch](open-source-acquisition-2026-12-10/README.md) *(dated source assessment; validation evidence and limitations are recorded separately)*
 - **Open-source acquisition and exact financial interchange (2026-12-11):** [75 components, 56 ranked opportunities, passes A–T and the Apache Arrow decimal batch](open-source-acquisition-2026-12-11/README.md) *(refreshed source evidence; implementation, measured costs and outstanding acceptance are distinguished)*
@@ -67,6 +69,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
 - [Strategy builder research evidence](strategy-builder-research-evidence.md) *(thesis, revision-bound retained research, re-runs and the readiness review)*
+- [Research and execution modernization](plans/research-execution-modernization.md) *(Strategy Builder projects, reproducibility, recovery and the research-only boundary)*
 - [Strategy composition](strategy-composition.md) *(groups, ranking and selection, reusable components, staged trades, parameter rules and unit checks in Strategy Builder definitions)*
 - [Strategy builder discovery](strategy-builder-discovery.md) *(point-in-time screens, explained rankings, saved screens and frozen research populations)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*

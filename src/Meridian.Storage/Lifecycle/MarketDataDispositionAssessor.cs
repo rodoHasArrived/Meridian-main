@@ -354,7 +354,7 @@ public sealed class MarketDataDispositionAssessor
         if (dependents.Length > 0)
         {
             return Item(MarketDataDispositionDecision.BlockedByRetainedDependency, dependents,
-                $"Read by {dependents.Length} retained record(s); disposing of it would break their reproducibility.");
+                $"Covered by {dependents.Length} retained reference(s). Disposal could remove research inputs.");
         }
 
         return Item(MarketDataDispositionDecision.Eligible, [],

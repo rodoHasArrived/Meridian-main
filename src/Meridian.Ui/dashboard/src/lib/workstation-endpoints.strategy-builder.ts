@@ -16,6 +16,16 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   studyRunById: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunById,
   studyRunResult: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunResult,
   studyRunCancel: UI_API_ROUTES.WorkstationStrategyBuilderStudyRunCancel,
+  researchProjects: UI_API_ROUTES.WorkstationResearchProjects,
+  researchProjectById: UI_API_ROUTES.WorkstationResearchProjectById,
+  researchProjectArchive: UI_API_ROUTES.WorkstationResearchProjectArchive,
+  researchExperiments: UI_API_ROUTES.WorkstationResearchExperiments,
+  researchExperimentById: UI_API_ROUTES.WorkstationResearchExperimentById,
+  researchLineage: UI_API_ROUTES.WorkstationResearchLineage,
+  researchAttempts: UI_API_ROUTES.WorkstationResearchAttempts,
+  researchAttemptById: UI_API_ROUTES.WorkstationResearchAttemptById,
+  researchAttemptCancel: UI_API_ROUTES.WorkstationResearchAttemptCancel,
+  researchAttemptResult: UI_API_ROUTES.WorkstationResearchAttemptResult,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
   decisiveDays: UI_API_ROUTES.WorkstationStrategyBuilderDecisiveDays,
   periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
@@ -99,6 +109,35 @@ export function strategyBuilderSweepExperimentsEndpoint(definitionId: string, ex
   const template = experimentId === undefined ? STRATEGY_BUILDER_API_ENDPOINTS.sweepExperiments : STRATEGY_BUILDER_API_ENDPOINTS.sweepExperimentById;
   const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return experimentId === undefined ? path : path.replace("{experimentId}", pathSegment(experimentId, "experimentId"));
+}
+
+/** A project, its archive operation or its configurations. */
+export function researchProjectEndpoint(projectId: string, part?: "archive" | "experiments"): string {
+  const routes = STRATEGY_BUILDER_API_ENDPOINTS;
+  const template = part === "archive" ? routes.researchProjectArchive
+    : part === "experiments" ? routes.researchExperiments : routes.researchProjectById;
+  return template.replace("{projectId}", researchId(projectId));
+}
+
+export function researchExperimentEndpoint(projectId: string, experimentId: string, part?: "lineage" | "attempts"): string {
+  const routes = STRATEGY_BUILDER_API_ENDPOINTS;
+  const template = part === "lineage" ? routes.researchLineage
+    : part === "attempts" ? routes.researchAttempts : routes.researchExperimentById;
+  return template.replace("{projectId}", researchId(projectId)).replace("{experimentId}", researchId(experimentId));
+}
+
+export function researchAttemptEndpoint(projectId: string, experimentId: string, attemptId: string, part?: "cancel" | "result"): string {
+  const routes = STRATEGY_BUILDER_API_ENDPOINTS;
+  const template = part === "cancel" ? routes.researchAttemptCancel
+    : part === "result" ? routes.researchAttemptResult : routes.researchAttemptById;
+  return template.replace("{projectId}", researchId(projectId)).replace("{experimentId}", researchId(experimentId))
+    .replace("{attemptId}", researchId(attemptId));
+}
+
+/** These three identifiers are server-assigned lowercase, unhyphenated values. */
+function researchId(id: string): string {
+  if (!/^[a-f0-9]{32}$/.test(id)) throw new Error("A valid research identifier is required.");
+  return id;
 }
 
 /** One background walk-forward study, its result, or its cancel action. */

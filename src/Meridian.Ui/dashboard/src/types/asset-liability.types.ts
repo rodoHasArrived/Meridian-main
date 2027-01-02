@@ -169,6 +169,7 @@ export interface AlmAlternativeCurrency {
 export interface AlmAlternativeResult {
   fundingStressComparisons?: Array<{
     methodologyVersion: string; definition: AlmFundingStress; currency: string; isComplete: boolean;
+    baseInitialFunding?: BondDecimal | null; alternativeInitialFunding?: BondDecimal | null;
     baseFullFundingDate?: string | null; alternativeFullFundingDate?: string | null;
     baseRequiredFunding?: BondDecimal | null; alternativeRequiredFunding?: BondDecimal | null; requiredFundingChange?: BondDecimal | null;
     baseClosing: BondDecimal | null; alternativeClosing: BondDecimal | null;

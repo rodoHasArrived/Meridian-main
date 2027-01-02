@@ -296,7 +296,7 @@ let private addTradeToOhlcvAccumulator (acc: OhlcvAccumulator) (trade: TradeEven
     if trade.Price > acc.High then acc.High <- trade.Price
     if trade.Price < acc.Low then acc.Low <- trade.Price
 
-    acc.Volume <- acc.Volume + trade.Quantity
+    acc.Volume <- Checked.(+) acc.Volume trade.Quantity
     acc.TradeCount <- acc.TradeCount + 1
     acc.VwapValue <- acc.VwapValue + trade.Price * decimal trade.Quantity
     acc.VwapVolume <- acc.VwapVolume + decimal trade.Quantity

@@ -45,10 +45,10 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [RequiresCredential("POLYGON_API_KEY",
-    EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY" },
+    EnvironmentVariables = new[] { "POLYGON_API_KEY", "POLYGON__APIKEY", "MDC_POLYGON_API_KEY" },
     DisplayName = "API Key",
     Description = "Polygon.io streaming API key")]
-public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISubscriptionReadiness
+public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISubscriptionReadiness, ISubscriptionRoute
 {
     private PolygonExchangeDirectory _directory = PolygonExchangeDirectory.Offline;
     private DateTimeOffset _refreshAfter;
@@ -134,6 +134,14 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
 
     /// <inheritdoc/>
     public override bool IsEnabled => HasValidCredentials && SupportedRoute && AnySubscription;
+
+    /// <inheritdoc/>
+    public bool CanServeSubscription(SymbolConfig symbol) =>
+        SupportedRoute && _channels.SubscriptionSymbol(symbol) is not null &&
+        // The collector attaches bars to trades, or to quotes for forex. A stock
+        // quote alone cannot acknowledge bars when the trade route is disabled.
+        (!_options.SubscribeAggregates || BarsOnQuotes || TradesEnabled) &&
+        ((symbol.SubscribeTrades && TradesEnabled) || (symbol.SubscribeDepth && _options.SubscribeQuotes));
 
     /// <summary>
     /// Gets the initialized connection state. Channel access requires a separate acknowledgment.
@@ -664,8 +672,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             {
                 foreach (var element in doc.RootElement.EnumerateArray())
                 {
-                    if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("ev", out var kind) &&
-                        kind.ValueKind == JsonValueKind.String && kind.ValueEquals("status") && !ProcessStatus(element))
+                    if (StreamControlFields.IsType(element, "ev"u8, "status"u8) && !ProcessStatus(element))
                     {
                         refusal = new ConnectionException("Polygon withdrew a required channel.", provider: "Polygon");
                         break;
@@ -677,16 +684,19 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             var admitted = refusal is null && !_acknowledgments.Invalidated && _canPublish?.Invoke() != false;
             foreach (var elem in doc.RootElement.EnumerateArray())
             {
-                if (admitted && inspectNames && StreamControlFields.HasDuplicateNames(elem))
+                if (admitted && inspectNames && StreamControlFields.HasAmbiguousNames(elem))
                 {
                     _tradeCollector.RejectObservation(MarketDataSources.Polygon, "ambiguous", null);
                     RecordParseFailure();
                     continue;
                 }
-                if (elem.ValueKind != JsonValueKind.Object || !elem.TryGetProperty("ev", out var evProp) || evProp.ValueKind != JsonValueKind.String)
+                if (StreamControlFields.ReadToken(elem, "ev"u8) is not { } eventType)
+                {
+                    _tradeCollector.RejectObservation(MarketDataSources.Polygon, "unknown", null);
+                    RecordParseFailure();
                     continue;
+                }
 
-                var eventType = evProp.GetString()!;
                 if (eventType != _channels.Trade && eventType != _channels.Quote &&
                     eventType != _channels.Second && eventType != _channels.Minute)
                     continue;
@@ -754,18 +764,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 _ => UsEquityTradeDate.CalendarDate(tradeTimestamp)
             };
 
-            if (price <= 0)
-            {
-                Log.Debug("Skipping Polygon trade for {Symbol} with invalid price {Price}", symbol, price);
-                return;
-            }
-
-            if (size < 0 || (exact ?? size) <= 0)
-            {
-                Log.Debug("Skipping Polygon trade for {Symbol} with invalid size {Size}", symbol, size);
-                return;
-            }
-
             var aggressor = AggressorSide.Unknown;
             var skipInference = false;
             string[]? rawConditions = null;
@@ -794,6 +792,27 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             var seq = elem.TryGetProperty("q", out var seqProp) && seqProp.TryGetInt64(out var providerSeq) && providerSeq > 0
                 ? providerSeq
                 : 0L;
+            var venue = trf.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange);
+            var origin = new TradeOrigin(FeedIdentity, session, tradeId,
+                stocks ? PolygonObservations.Code(elem, "z")?.ToString(CultureInfo.InvariantCulture) : null,
+                exchange, trf, PolygonObservations.Time(elem, "pt"), stocks ? PolygonObservations.Time(elem, "trft") : null)
+            {
+                ProviderReceivedTime = crypto ? PolygonObservations.Time(elem, "r") : null
+            };
+            if (stocks && PolygonObservations.PriceReport(symbol, tradeTimestamp, venue, origin, seq,
+                rawConditions, price, size, exact, historical: false) is { } report)
+            {
+                if (RejectForDataQuality("price report", ProviderDataQualityValidator.ValidateObservationClock(
+                    ProviderId, report.Symbol, report.Timestamp, _validationProfile, enforceLatency: true)))
+                {
+                    _tradeCollector.RejectObservation(MarketDataSources.Polygon, "price report", symbol);
+                    return;
+                }
+                _tradeCollector.PublishPriceReport(MarketDataSources.Polygon, report);
+                return;
+            }
+            if (price <= 0 || size < 0 || (exact ?? size) <= 0)
+                throw new JsonException("An execution requires a positive price and quantity.");
             var trade = new MarketTradeUpdate(
                 Timestamp: tradeTimestamp,
                 Symbol: symbol,
@@ -802,7 +821,7 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 Aggressor: aggressor,
                 SequenceNumber: seq,
                 StreamId: tradeId ?? "POLYGON",
-                Venue: trf.HasValue ? "FINRA_TRF" : PolygonExchangeDirectory.Label(exchange),
+                Venue: venue,
                 RawConditions: rawConditions,
                 Source: MarketDataSources.Polygon,
                 // Polygon's "q" is unique and increasing per ticker but not dense, so a
@@ -816,20 +835,12 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 ExactSize = exact,
                 SkipQuoteInference = skipInference,
                 ArrivalId = !stocks && tradeId is null && seq == 0 ? Guid.NewGuid().ToString("N") : null,
-                Origin = new(FeedIdentity, session, tradeId,
-                    stocks ? PolygonObservations.Code(elem, "z")?.ToString(CultureInfo.InvariantCulture) : null,
-                    exchange, trf, PolygonObservations.Time(elem, "pt"), stocks ? PolygonObservations.Time(elem, "trft") : null)
-                {
-                    ProviderReceivedTime = crypto ? PolygonObservations.Time(elem, "r") : null
-                }
+                Origin = origin
             };
 
             var issues = ProviderDataQualityValidator.ValidateTrade(ProviderId, trade, profile: _validationProfile);
-            if (HasBlockingIssues(issues))
-            {
-                LogDataQualityRejection("trade", symbol, issues);
+            if (RejectForDataQuality("trade", issues))
                 return;
-            }
 
             if (crypto)
                 _recentTrades.Publish(_tradeCollector, trade);
@@ -901,11 +912,8 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             };
 
             var issues = ProviderDataQualityValidator.ValidateQuote(ProviderId, quote, profile: _validationProfile);
-            if (HasBlockingIssues(issues))
-            {
-                LogDataQualityRejection("quote", symbol, issues);
+            if (RejectForDataQuality("quote", issues))
                 return;
-            }
 
             _quoteCollector.OnQuote(quote);
         }
@@ -956,10 +964,12 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             if (!WantsAggregates(symbol))
                 return;
 
-            var open = elem.TryGetProperty("o", out var oProp) ? oProp.GetDecimal() : 0m;
-            var high = elem.TryGetProperty("h", out var hProp) ? hProp.GetDecimal() : 0m;
-            var low = elem.TryGetProperty("l", out var lProp) ? lProp.GetDecimal() : 0m;
-            var close = elem.TryGetProperty("c", out var cProp) ? cProp.GetDecimal() : 0m;
+            // Missing prices and invalid OHLC ranges follow the same per-row
+            // rejection path as malformed quantities. AggregateBar validates the range.
+            var open = elem.GetProperty("o").GetDecimal();
+            var high = elem.GetProperty("h").GetDecimal();
+            var low = elem.GetProperty("l").GetDecimal();
+            var close = elem.GetProperty("c").GetDecimal();
             var crypto = Feed == PolygonFeeds.Crypto;
             var forex = Feed == PolygonFeeds.Forex;
             var stocks = Feed == PolygonFeeds.Stocks;
@@ -969,19 +979,6 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
             // FX bars summarize the BBO. Preserve v as raw activity, outside traded volume.
             long? quoteActivity = forex ? rawVolume.GetInt64() : null;
             var volume = forex ? 0L : crypto ? (long)exact!.Value : rawVolume.GetInt64();
-
-            if (open <= 0 || high <= 0 || low <= 0 || close <= 0)
-            {
-                Log.Debug("Skipping aggregate for {Symbol} with invalid OHLC data", symbol);
-                return;
-            }
-
-            if (low > high || low > open || low > close || high < open || high < close)
-            {
-                Log.Warning("Skipping aggregate for {Symbol} with inconsistent OHLC: O={Open} H={High} L={Low} C={Close}",
-                    symbol, open, high, low, close);
-                return;
-            }
 
             var hasVwap = elem.TryGetProperty("vw", out var vwProp) && !forex;
             var vwap = hasVwap ? vwProp.GetDecimal() : 0m;
@@ -1030,14 +1027,15 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
                 throw new JsonException("Invalid aggregate window or quantity.");
 
             var issues = ProviderDataQualityValidator.ValidateAggregate(ProviderId, aggregateBar, profile: _validationProfile);
-            if (HasBlockingIssues(issues))
+            if (RejectForDataQuality("aggregate", issues))
+                return;
+
+            if (!_publisher.TryPublish(MarketEvent.AggregateBar(endTime, symbol, aggregateBar, MarketDataSources.Polygon)
+                .StampReceiveTime(exchangeTs: endTime)))
             {
-                LogDataQualityRejection("aggregate", symbol, issues);
+                _tradeCollector.RecordUnpublishedBar(aggregateBar);
                 return;
             }
-
-            _publisher.TryPublish(MarketEvent.AggregateBar(endTime, symbol, aggregateBar, MarketDataSources.Polygon)
-                .StampReceiveTime(exchangeTs: endTime));
 
             Log.Debug(
                 "Processed {Timeframe} aggregate for {Symbol}: O={Open} H={High} L={Low} C={Close} V={Volume}",
@@ -1078,23 +1076,22 @@ public sealed partial class PolygonMarketDataClient : WebSocketProviderBase, ISu
         }
     }
 
-    private static bool HasBlockingIssues(IReadOnlyList<ProviderDataQualityIssue> issues)
-        => issues.Any(issue => issue.Severity == ProviderDataQualitySeverity.Error);
-
-    private void LogDataQualityRejection(string messageType, string symbol, IReadOnlyList<ProviderDataQualityIssue> issues)
-        => Log.Warning("Rejected Polygon {MessageType} for {Symbol} due to provider data quality issues: {Issues}",
-            messageType, symbol, string.Join("; ", issues.Select(issue => $"{issue.FieldPath}: {issue.Message}")));
-
-    private static bool IsNegativeStatus(JsonElement element) =>
-        element.ValueKind == JsonValueKind.Object &&
-        element.TryGetProperty("ev", out var type) && type.ValueKind == JsonValueKind.String && type.ValueEquals("status") &&
-        (!element.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.String ||
-         status.GetString() is "error" or "auth_failed" or "not_authorized" or "max_connections");
+    private static StreamControlRejection ReadRejection(JsonElement element)
+    {
+        if (!StreamControlFields.IsType(element, "ev"u8, "status"u8))
+            return StreamControlRejection.None;
+        return StreamControlFields.ReadToken(element, "status"u8) switch
+        {
+            "auth_failed" => StreamControlRejection.AuthenticationFailed,
+            "not_authorized" => StreamControlRejection.NotAuthorized,
+            "max_connections" => StreamControlRejection.ConnectionLimit,
+            "error" or null => StreamControlRejection.Other,
+            _ => StreamControlRejection.None
+        };
+    }
 
     internal static bool IsCredentialRejection(JsonElement element) =>
-        IsNegativeStatus(element) &&
-        element.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
-        status.GetString() is "auth_failed" or "not_authorized";
+        ReadRejection(element) is StreamControlRejection.AuthenticationFailed or StreamControlRejection.NotAuthorized;
 
     /// <summary>
     /// Injects a raw WebSocket message for unit testing without a live connection.

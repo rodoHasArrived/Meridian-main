@@ -134,13 +134,20 @@ public sealed class StrategyBuilderEvidenceService(
     /// nothing written, when the saved definition is not the revision named, when the request
     /// carries its own definition, or when the research produces no result.
     /// </summary>
-    public async Task<StrategyBuilderEvidenceResult> RecordAsync(
+    public Task<StrategyBuilderEvidenceResult> RecordAsync(
         string tenantId,
         string companyId,
         string actor,
         string definitionId,
         StrategyBuilderRecordEvidenceRequest? request,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RecordCoreAsync(tenantId, companyId, actor, definitionId, request, null, ct);
+
+    // Only the worker can reserve an evidence ID. Persisting it before replay lets recovery
+    // recognize an append that finished just before a process failure, without repeating it.
+    internal async Task<StrategyBuilderEvidenceResult> RecordCoreAsync(
+        string tenantId, string companyId, string actor, string definitionId,
+        StrategyBuilderRecordEvidenceRequest? request, ResearchCapture? capture, CancellationToken ct)
     {
         if (request is null)
             return Refused("A request is required.");
@@ -178,10 +185,10 @@ public sealed class StrategyBuilderEvidenceService(
         var (assumptions, benchmarkError) = StrategyBuilderBacktestService.ForStudy(request.Backtest);
         if (benchmarkError is not null)
             return Refused(benchmarkError);
-        var backtest = assumptions! with { Definition = saved.Definition };
+        var backtest = assumptions! with { Definition = saved.Definition, CaptureReplayBars = capture is not null };
         var recordedAt = _clock.GetUtcNow();
         var record = new StrategyBuilderEvidenceRecord(
-            StrategyBuilderEvidenceStore.NewId(recordedAt),
+            capture?.RecordId ?? StrategyBuilderEvidenceStore.NewId(recordedAt),
             saved.DefinitionId,
             saved.Revision,
             StrategyDefinitionStore.ComputeEconomicFingerprint(saved.Definition),
@@ -206,6 +213,7 @@ public sealed class StrategyBuilderEvidenceService(
                             ? null
                             : await trialCounts.BacktestAsync(tenantId, companyId, saved.DefinitionId, backtest, ct).ConfigureAwait(false))
                         ?? await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
+                    capture?.Observe(response);
                     error = response.Summary switch
                     {
                         null => response.Error ?? "The backtest produced no result.",
@@ -350,6 +358,7 @@ public sealed class StrategyBuilderEvidenceService(
             record = record with { StrategyArtifactId = await artifacts.RetainAsync(artifact, ct).ConfigureAwait(false) };
         }
 
+        capture?.Verify(record);
         return await store.AppendEvidenceAsync(tenantId, companyId, record, ct).ConfigureAwait(false)
             ? new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Evidence: record)
             : LimitReached();
@@ -366,7 +375,8 @@ public sealed class StrategyBuilderEvidenceService(
 
     /// <summary><see cref="ReproduceAsync"/> with what the re-run itself found; null unless it produced a result.</summary>
     internal async Task<(StrategyBuilderEvidenceResult Result, StrategyBuilderBacktestEvidence? Observed, IReadOnlyList<string> Warnings)> RepeatAsync(
-        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct)
+        string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct,
+        ResearchCapture? capture = null)
     {
         if (!StrategyBuilderEvidenceStore.IsValidRecordId(evidenceId))
             return (new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found."), null, []);
@@ -382,14 +392,20 @@ public sealed class StrategyBuilderEvidenceService(
         if (record is not { Kind: StrategyBuilderEvidenceKind.Backtest, Backtest: { } recorded, Definition: { } definition })
             return (Refused("Only a retained backtest can be run again for comparison."), null, []);
 
-        var response = await backtests.RunAsync(record.Assumptions with { Definition = definition }, ct).ConfigureAwait(false);
+        capture?.Verify(record);
+        var response = await backtests.RunAsync(record.Assumptions with
+        {
+            Definition = definition,
+            CaptureReplayBars = capture is not null
+        }, ct).ConfigureAwait(false);
+        capture?.Observe(response);
         StrategyBuilderBacktestEvidence? observed = null;
         var checkedAt = _clock.GetUtcNow();
         StrategyBuilderReproductionCheck check;
         if (response.Summary is null)
         {
             check = new StrategyBuilderReproductionCheck(
-                StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
+                capture?.RecordId ?? StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
                 StrategyBuilderReproductionOutcome.CouldNotRun,
                 $"The run could not be completed: {response.Error ?? "no result was produced"}",
                 recorded.Summary.NetPnl, null, recorded.Summary.FillCount, null);
@@ -404,7 +420,7 @@ public sealed class StrategyBuilderEvidenceService(
             var unchanged = await store.IsUnchangedAsync(tenantId, companyId, record, ct).ConfigureAwait(false) is not false;
             var same = sameOutcome && differences.Count == 0 && unchanged;
             check = new StrategyBuilderReproductionCheck(
-                StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
+                capture?.RecordId ?? StrategyBuilderEvidenceStore.NewId(checkedAt), evidenceId, checkedAt, Actor(actor),
                 same ? StrategyBuilderReproductionOutcome.Reproduced : StrategyBuilderReproductionOutcome.Diverged,
                 same
                     ? "The same definition and assumptions produced the same daily equity, fills and figures."
@@ -424,7 +440,7 @@ public sealed class StrategyBuilderEvidenceService(
     internal const string ChangedRecordReason =
         "This record no longer matches the fingerprint kept when it was recorded, so what it states cannot be relied on.";
 
-    private static StrategyBuilderBacktestEvidence BacktestEvidence(StrategyBuilderBacktestResponse response) => new(
+    internal static StrategyBuilderBacktestEvidence BacktestEvidence(StrategyBuilderBacktestResponse response) => new(
         response.Summary!, response.Baseline, response.Attribution, response.TradeStatistics,
         response.DataQuality?.Warnings ?? [], OutcomeFingerprint(response), response.EconomicInputs)
     {

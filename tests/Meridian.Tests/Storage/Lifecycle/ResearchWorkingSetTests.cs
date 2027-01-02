@@ -1,7 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Meridian.Contracts.Domain.Models;
+using Meridian.Domain.Events;
 using Meridian.Storage;
+using Meridian.Storage.Backfill;
 using Meridian.Storage.Lifecycle;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -67,6 +70,101 @@ public sealed class ResearchWorkingSetTests : IDisposable
         var again = await store.SealAsync(Request("Same data, other name", ["AAPL", "SPY"]), "researcher-2");
         again.WorkingSetId.Should().NotBe(manifest.WorkingSetId);
         again.DatasetIdentity.Should().Be(manifest.DatasetIdentity);
+    }
+
+    [Fact]
+    public async Task Seal_PinsAdjustedSeriesSelectionEvenIfADownloadArrivesWithAnOlderTimestamp()
+    {
+        WriteDays("SPY", "HistoricalBar", Jan2, Jan5);
+        var series = new SeriesDownloads(_root);
+        MarketEvent Item(DateOnly day, decimal price, int age)
+        {
+            var bar = new HistoricalBar("SPY", day, price, price, price, price, 100, "alpaca", PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                AggregateWindow = new(new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "sip", Vwap = price, TradeCount = 3 }
+            };
+            return MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "SPY", bar, "alpaca") with { ReceivedAtUtc = Now.AddHours(-age) };
+        }
+        var a = Item(Jan2, 100m, 4);
+        var b = Item(Jan2, 50m, 3);
+        var end = DateOnly.FromDateTime(Now.UtcDateTime);
+        var store = Store();
+        var before = await store.SealAsync(Request("Before", ["SPY"]), "researcher");
+        before.DailyDownloads.Should().BeEmpty();
+        await series.RecordAsync("b", Jan2, end, Now.AddHours(-2), [b, Item(end, 60m, 2)]);
+        var after = await store.SealAsync(Request("After", ["SPY"]), "researcher");
+        after.Entries.Should().Equal(before.Entries);
+        after.DatasetIdentity.Should().NotBe(before.DatasetIdentity);
+        after.DailyDownloads.Should().ContainSingle().Which.Rows.Keys.Should().Equal("2024-01-02");
+        await series.RecordAsync("a", Jan2, end, Now.AddHours(-1), [a]);
+
+        async Task<MarketEvent> Chosen(ResearchWorkingSetManifest set, DateTimeOffset cutoff)
+        {
+            var reloaded = (await Store().GetAsync(set.WorkingSetId))!;
+            var chosen = await HistoricalBarVersions.SelectAsync([a, b], reloaded.OpenSeriesDownloads(_root, cutoff));
+            return chosen.Single();
+        }
+        (await Chosen(before, Now)).Should().Be(a);
+        (await Chosen(after, Now)).Should().Be(b);
+        (await Chosen(after, Now.AddHours(-3))).Should().Be(a);
+        (await HistoricalBarVersions.SelectAsync([a, b], new SeriesDownloads(_root))).Single().Should().Be(a);
+        var legacy = before with { DailyDownloads = null };
+        // Even a single stored value could have been omitted by a whole-series refresh.
+        var single = () => HistoricalBarVersions.SelectAsync([a], legacy.OpenSeriesDownloads(_root, Now));
+        await single.Should().ThrowAsync<InvalidDataException>().WithMessage("*legacy working set*");
+        var raw = new HistoricalBar("SPY", Jan2, 100m, 100m, 100m, 100m, 100, "alpaca", PriceBasis: HistoricalPriceBasis.Raw);
+        var asTraded = MarketEvent.HistoricalBar(raw.ToTimestampUtc(), raw.Symbol, raw, raw.Source);
+        (await HistoricalBarVersions.SelectAsync([asTraded], legacy.OpenSeriesDownloads(_root, Now))).Single().Should().Be(asTraded);
+        var choose = () => HistoricalBarVersions.SelectAsync([a, b], legacy.OpenSeriesDownloads(_root, Now));
+        await choose.Should().ThrowAsync<InvalidDataException>().WithMessage("*legacy working set*");
+    }
+
+    [Fact]
+    public async Task Seal_SlicingARepricing_DoesNotLoseTheProofOfALaterSession()
+    {
+        var path = WriteDays("SPY", "HistoricalBar", Jan2, Jan2).Single();
+        var next = Jan2.AddDays(1);
+        var now = UsEquityTradeDate.CalendarStartUtc(next).AddHours(11);
+        var series = new SeriesDownloads(_root);
+        MarketEvent Row(DateOnly day, decimal price, DateTimeOffset received)
+        {
+            var bar = new HistoricalBar("SPY", day, price, price, price, price, 100, "alpaca",
+                IsAdjusted: true, PriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(day), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "iex" }
+            };
+            return MarketEvent.HistoricalBar(bar.ToTimestampUtc(), "SPY", bar, "alpaca") with { ReceivedAtUtc = received };
+        }
+        var old = Row(Jan2, 50, now.AddHours(-1));
+        var revised = Row(Jan2, 25, now);
+        await series.RecordAsync("first", Jan2, next, old.ReceivedAtUtc, [old, Row(next, 51, old.ReceivedAtUtc)]);
+        // The inventory placeholder lacks an event type. It must not prove that the
+        // stored price range is empty. Then exercise the actual stored wire format.
+        var unreadable = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            series.RecordClosedDailyAsync("invalid", Jan2, Jan2, now, now, [revised]));
+        unreadable.Message.Should().Contain("unreadable");
+        await File.WriteAllLinesAsync(path, [StoredMarketEventWriter.Serialize(old), StoredMarketEventWriter.Serialize(revised)]);
+        await series.RecordClosedDailyAsync("one-day", Jan2, Jan2, now, now, [revised]);
+        var request = Request("One day", ["SPY"]) with { To = Jan2 };
+        var before = await Store().SealAsync(request, "researcher");
+        var late = now.AddDays(1);
+        await series.RecordClosedDailyAsync("both-days", Jan2, next, late, late, [revised, Row(next, 25.5m, late)]);
+        (await HistoricalBarVersions.SelectAsync([old, revised], new SeriesDownloads(_root))).Should().Equal(old);
+        var final = UsEquityTradeDate.CalendarStartUtc(Jan5.AddDays(1)).AddMinutes(1);
+        await series.RecordClosedDailyAsync("through-friday", Jan2, Jan5, final, final,
+            [revised, Row(next, 25.5m, final), Row(next.AddDays(1), 26m, final), Row(Jan5, 26.5m, final)]);
+        var after = await Store().SealAsync(request, "researcher");
+        before.DatasetIdentity.Should().NotBe(after.DatasetIdentity);
+        foreach (var (id, expected) in new[] { (before.WorkingSetId, old), (after.WorkingSetId, revised) })
+        {
+            var set = (await Store().GetAsync(id))!;
+            set.DailyDownloads!.SelectMany(part => part.Rows.Keys).Should().OnlyContain(d => d == "2024-01-02");
+            set.DailyDownloads!.Single(part => part.DownloadId == "first").LastReportedDayOutsideSeal.Should().Be("2024-01-03");
+            var rows = await HistoricalBarVersions.SelectAsync([old, revised], set.OpenSeriesDownloads(_root, Now));
+            rows.Should().Equal(expected);
+        }
     }
 
     [Fact]

@@ -150,10 +150,9 @@ type CashFlowProjector private () =
         let events : ProjectedCashEvent list =
             inputs
             |> Seq.map (fun input ->
-                let flowId   = if input.FlowId = Guid.Empty then Guid.NewGuid() else input.FlowId
                 let notesOpt = if String.IsNullOrEmpty(input.Notes) then None else Some input.Notes
                 {
-                    FlowId           = flowId
+                    FlowId           = input.FlowId
                     SecurityId       = SecurityId input.SecurityGuid
                     EventKind        = EventKindMapping.ofLabel input.EventKindLabel
                     ExpectedAmount   = input.ExpectedAmount

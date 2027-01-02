@@ -398,6 +398,9 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
 
             execution.Statistics.TotalSymbols = symbols.Count;
 
+            var templateJob = schedule.CreateJob(execution.FromDate, execution.ToDate);
+            templateJob.Options.ValidateArchiveReuse();
+
             // Analyze gaps if needed
             if (schedule.BackfillType == ScheduledBackfillType.GapFill)
             {
@@ -429,9 +432,6 @@ public sealed class ScheduledBackfillService : IAsyncDisposable
                     return;
                 }
             }
-
-            // Create backfill job using the schedule template
-            var templateJob = schedule.CreateJob(execution.FromDate, execution.ToDate);
 
             // Create and start the job via the manager
             var job = await _jobManager.CreateJobAsync(

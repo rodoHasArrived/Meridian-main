@@ -1,4 +1,5 @@
 using Meridian.Contracts.Catalog;
+using Meridian.Contracts.Domain;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
@@ -17,8 +18,10 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
     private readonly ICanonicalSymbolRegistry _symbols;
     private readonly ConditionCodeMapper _conditions;
     private readonly VenueMicMapper _venues;
-    private readonly byte _version;
     private readonly ICanonicalSecurityIdLookup? _securityIdLookup;
+
+    /// <summary>The stamp shared by newly enriched observations and runtime metrics.</summary>
+    public byte Version { get; }
 
     public EventCanonicalizer(
         ICanonicalSymbolRegistry symbols,
@@ -30,7 +33,7 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
         _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
         _conditions = conditions ?? throw new ArgumentNullException(nameof(conditions));
         _venues = venues ?? throw new ArgumentNullException(nameof(venues));
-        _version = version;
+        Version = CanonicalMappingTables.ResolveVersion(conditions, venues, version);
         _securityIdLookup = securityIdLookup;
     }
 
@@ -56,14 +59,24 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
             : null;
 
         // Venue normalization
-        var rawVenue = ExtractVenue(raw.Payload);
+        // Matched pre-v4 tables can be replayed at their original stamp.
+        // Those builds used the provider alone, even when a row carried a feed or tape.
+        var feedAware = Version >= 4;
+        var useStockCodes = !feedAware || raw.Payload is not Trade print || HasStockCodes(raw.Source, print.Origin);
         var canonicalVenue = raw.Payload switch
         {
-            Trade { Origin.IsOffExchange: true } => null,
+            Trade { Origin: { } origin } execution when (feedAware
+                ? origin.ResolveOffExchange(raw.Source, execution.Venue)
+                : origin.IsOffExchange) is true => null,
             Trade { Origin.Exchange: { } reference } => reference.Type == "exchange" ? reference.Mic : null,
-            BboQuotePayload { Origin: { } origin } => origin.BidExchange?.Mic == origin.AskExchange?.Mic
-                ? origin.BidExchange?.Mic : null,
-            _ => _venues.TryMapVenue(rawVenue, raw.Source)
+            Trade execution when feedAware => useStockCodes
+                ? _venues.TryMapVenue(execution.Venue, raw.Source, execution.Origin?.Feed) : null,
+            BboQuotePayload { Origin: { } legacy } when !feedAware => legacy.BidExchange?.Mic == legacy.AskExchange?.Mic
+                ? legacy.BidExchange?.Mic : null,
+            BboQuotePayload { Origin: { } origin } quote => SharedQuoteVenue(raw.Source, quote, origin),
+            // A rolling window may span several venues. Its raw venue describes the triggering trade.
+            OrderFlowStatistics when feedAware && IsMultiMarketProvider(raw.Source) => null,
+            _ => _venues.TryMapVenue(ExtractVenue(raw.Payload), raw.Source)
         };
 
         var result = raw with
@@ -71,18 +84,54 @@ public sealed class EventCanonicalizer : IEventCanonicalizer
             CanonicalSymbol = canonicalSymbol,
             SecurityId = securityId,
             CanonicalVenue = canonicalVenue,
-            CanonicalizationVersion = _version,
+            CanonicalizationVersion = Version,
             Tier = raw.Tier < MarketEventTier.Enriched ? MarketEventTier.Enriched : raw.Tier
         };
 
         // Condition code mapping: apply for Trade payloads that carry raw conditions.
-        if (raw.Payload is Trade trade && trade.RawConditions is { Length: > 0 })
+        if (useStockCodes && raw.Payload is Trade trade && trade.RawConditions is { Length: > 0 })
         {
-            var (canonical, _) = _conditions.MapConditions(raw.Source, trade.RawConditions);
+            var (canonical, _) = _conditions.MapConditions(raw.Source, trade.RawConditions, feedAware ? trade.Origin?.Tape : null);
             result = result with { Payload = trade with { CanonicalConditions = canonical } };
         }
 
         return result;
+    }
+
+    private string? SharedQuoteVenue(string provider, BboQuotePayload quote, QuoteOrigin origin)
+    {
+        if (!quote.HasBid || !quote.HasAsk)
+            return null;
+
+        if (origin.BidExchange is not null || origin.AskExchange is not null)
+        {
+            // A provider reference wins over any fallback table, including an unresolved ID.
+            return origin.BidExchange is { Type: "exchange", Mic: { } mic }
+                && origin.AskExchange is { Type: "exchange" } ask && ask.Mic == mic ? mic : null;
+        }
+
+        if (!string.Equals(provider, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var bid = _venues.TryMapVenue(origin.BidExchangeCode, provider, origin.Feed);
+        return bid is not null && bid == _venues.TryMapVenue(origin.AskExchangeCode, provider, origin.Feed)
+            ? bid : null;
+    }
+
+    private static bool IsMultiMarketProvider(string provider) =>
+        string.Equals(provider, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(provider, MarketDataSources.Polygon, StringComparison.OrdinalIgnoreCase);
+
+    // Older trade rows predate feed provenance. Keep their provider-level lookup.
+    // Explicit option and crypto feeds use different alphabets for the same codes.
+    private static bool HasStockCodes(string provider, TradeOrigin? origin)
+    {
+        if (origin is null)
+            return true;
+        if (string.Equals(provider, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase))
+            return UsEquityTradeDate.IsAlpacaStockFeed(origin.Feed);
+        if (string.Equals(provider, MarketDataSources.Polygon, StringComparison.OrdinalIgnoreCase))
+            return origin.Feed is "stocks" or "stocks:live" or "stocks:delayed" or "stocks:rest";
+        return true;
     }
 
     /// <summary>

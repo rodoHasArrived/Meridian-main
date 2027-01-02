@@ -225,7 +225,10 @@ export function useStrategyBuilderDrafts(builder: StrategyBuilderState, { exchan
     mounted.current = true;
     if (owner && !editor.current.dirty) {
       const mine = findEditedDraft(readStrategyDrafts(owner, browserLocalStorage()), readActive(owner));
-      if (mine) open(mine, true);
+      const base = editor.current.identity;
+      if (mine && (!base || (mine.base?.definitionId === base.definitionId && mine.base.revision === base.revision))) {
+        open(mine, true);
+      }
     }
     void sync();
     return () => { mounted.current = false; };

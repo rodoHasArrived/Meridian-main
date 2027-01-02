@@ -97,7 +97,21 @@ public sealed class AssignmentServicePostgresTests
                     where filename = '001_user_access_assignment.sql';
                 """, ct);
             await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*checksum*");
-            (await runtime.InspectMigrationsAsync(ct)).IsCurrent.Should().BeFalse();
+            var changed = await runtime.InspectMigrationsAsync(ct);
+            changed.ChangedScripts.Should().Equal("001_user_access_assignment.sql");
+            changed.ChangedScriptsBlockStartup.Should().BeTrue();
+
+            AppContext.SetSwitch(Provisioned, false);
+            await privilegedStart.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("*001_user_access_assignment.sql*has changed*new migration*");
+            var after = await owner.InspectMigrationsAsync(ct);
+            after.IsCurrent.Should().BeFalse();
+            after.ChangedScripts.Should().Equal(changed.ChangedScripts);
+            await using var receipt = new NpgsqlCommand($"""
+                select checksum from "{schema}".identity_access_schema_migrations
+                where filename = '001_user_access_assignment.sql'
+                """, connection);
+            (await receipt.ExecuteScalarAsync(ct)).Should().Be(new string('0', 64));
         }
         finally
         {

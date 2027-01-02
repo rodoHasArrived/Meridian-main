@@ -26,6 +26,8 @@ import {
   removeOperatingScopeFromSearch,
   type AppShellOperatingScopeInput
 } from "@/app-shell.operating-scope";
+import { StrategyReturn } from "@/features/strategy-workspace/return-link";
+import { createResearchEdits } from "@/features/strategy-workspace/edits";
 import { CommandPalette } from "@/components/meridian/command-palette";
 import { KeyboardShortcutsSheet } from "@/components/meridian/keyboard-shortcuts-sheet";
 import { ConfirmationHost } from "@/components/meridian/confirmation-host";
@@ -164,12 +166,7 @@ import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { HostUnreachableGate, importStrategyBuilder } from "@/components/meridian/host-unreachable-gate";
 import { hasStoredStrategyDrafts, strategyDraftOwner, StrategyDraftOwnerContext } from "@/lib/strategy-draft-storage";
 import { getLocalStorage } from "@/lib/theme";
-
-// Lazy route modules and data-backed panels often mount hash targets after the
-// shell route change. Wait briefly before falling back to the workbench landmark,
-// then always disconnect the MutationObserver on a longer watchdog.
-const ROUTE_FOCUS_FALLBACK_DELAY_MS = 4_000;
-const ROUTE_FOCUS_WATCHDOG_DELAY_MS = 15_000;
+import { focusRouteTargetWhenReady } from "@/app-shell.route-target";
 
 type FirstRunLoadState =
   | { phase: "loading"; status: null }
@@ -221,6 +218,9 @@ const QuantLabScreen = lazy(() => import("@/screens/quant-lab-screen").then((mod
 const PanelWorkspaceScreen = lazy(() => import("@/screens/panel-workspace-screen").then((module) => ({ default: module.PanelWorkspaceScreen })));
 const StrategyRunLedgerScreen = lazy(() => import("@/screens/strategy-run-ledger-screen").then((module) => ({ default: module.StrategyRunLedgerScreen })));
 const ReportingScreen = lazy(() => import("@/screens/reporting-screen").then((module) => ({ default: memo(module.ReportingScreen) })));
+const DeploymentDrafts = lazy(() => import("@/screens/strategy-screen.deployment-draft").then(module => ({ default: module.StrategyRunDeploymentDraftPanel })));
+const RunMonitoring = lazy(() => import("@/screens/strategy-screen.run-monitoring").then(module => ({ default: module.StrategyRunMonitoringPanel })));
+const StrategyWorkspace = lazy(() => import("@/features/strategy-workspace/workspace"));
 const StrategyScreen = lazy(() => import("@/screens/strategy-screen").then((module) => ({ default: memo(module.StrategyScreen) })));
 const StrategyBuilderScreen = lazy(() => importStrategyBuilder().then((module) => ({ default: module.StrategyBuilderScreen })));
 const StrategyDesignerScreen = lazy(() => import("@/screens/strategy-designer-screen").then((module) => ({ default: module.StrategyDesignerScreen })));
@@ -959,6 +959,8 @@ function AppShell({
   );
   // Kept per operator and company, like the strategy drafts.
   const investigationOwner = strategyDraftOwner(operator.username, operator.companyId);
+  const researchScope = JSON.stringify([investigationOwner, operatingScopeInput.fundAccountId]);
+  const researchEdits = useMemo(() => createResearchEdits(researchScope), [researchScope]);
   const investigations = useInvestigationsSource(investigationOwner, { localOperator: operator.isLocalOperator });
   const activeInvestigation = investigations.active;
   const figurePin = useInvestigationFigurePin(investigations);
@@ -1241,6 +1243,7 @@ function AppShell({
 
           <div className="workbench-scroll">
             {shell.canRenderRoutes && <CloseReturnLink />}
+            {shell.canRenderRoutes && <StrategyReturn />}
             {shell.statusPanel ? <WorkspaceStatus panel={shell.statusPanel} onRetry={refresh} refreshing={refreshStatus.inFlight} /> : null}
             <WorkspaceSectionNav operatingContextScope={operatingScopeInput} />
             <PageReadinessNotice page={pathname} enabled={!usingDevelopmentFixtures} />
@@ -1326,6 +1329,11 @@ function AppShell({
                     ? <WorkspaceReadFailure workspace="Reporting" reason={workspaceErrors.reporting} onRetry={() => { void refreshWorkspace("reporting"); }} />
                     : <ReportingScreen data={reporting} accounting={accounting} onRefreshLivePortfolioViews={refreshPortfolio} />} />
                   <Route path="/strategy/covered-call" element={<CoveredCallScreen />} />
+                  <Route path="/strategy/library" element={<StrategyWorkspace key={researchEdits.scope} edits={researchEdits}
+                    account={operatingScopeInput.fundAccountId} readOnly={operator.strategyReadOnly} resume={() => setInvestigationsOpen(true)}
+                    tools={(run, section, reports) => section === "monitor" ? <RunMonitoring key={run.runId} runId={run.runId} onRead={reports.monitor} />
+                      : <DeploymentDrafts key={run.runId} runId={run.runId} headingLevel={4} readOnly={operator.strategyReadOnly} onReview={reports.deployment} mode={run.mode === "Backtest" ? "research" : run.mode === "Paper" ? "paper" : "live"} />}
+                    builder={workspace => <StrategyBuilderScreen onRunAdded={refreshWorkspace} workspace={workspace} />} />} />
                   <Route path="/strategy/builder" element={<StrategyBuilderScreen onRunAdded={refreshWorkspace} />} />
                   <Route path="/strategy/designer" element={<StrategyDesignerScreen fundAccountId={operatingScopeInput.fundAccountId} />} />
                   <Route path="/strategy/formula-workbench" element={<LegacyWorkspaceRedirect />} />
@@ -1474,66 +1482,6 @@ function buildHeaderWorkspaceSummary(presentation: WorkstationRoutePresentation,
   };
 }
 
-function focusRouteTargetWhenReady(
-  root: HTMLElement | null,
-  targetElementId: string | null,
-  fallbackElementId: string
-): () => void {
-  const requestedTargetId = targetElementId;
-  if (!requestedTargetId) {
-    focusElementById(fallbackElementId, root);
-    return () => undefined;
-  }
-
-  if (focusElementById(requestedTargetId, root, false)) {
-    return () => undefined;
-  }
-
-  let complete = false;
-  let fallbackTimeout: number | null = null;
-  let targetTimeout: number | null = null;
-  let observer: MutationObserver | null = null;
-
-  const cleanup = () => {
-    complete = true;
-    if (fallbackTimeout !== null) {
-      window.clearTimeout(fallbackTimeout);
-      fallbackTimeout = null;
-    }
-    if (targetTimeout !== null) {
-      window.clearTimeout(targetTimeout);
-      targetTimeout = null;
-    }
-
-    observer?.disconnect();
-    observer = null;
-  };
-
-  const focusRequestedTarget = () => {
-    if (complete || !focusElementById(requestedTargetId, root, false)) {
-      return;
-    }
-
-    cleanup();
-  };
-
-  observer = new MutationObserver(focusRequestedTarget);
-  observer.observe(root ?? document.body, { childList: true, subtree: true });
-
-  fallbackTimeout = window.setTimeout(() => {
-    if (complete) {
-      return;
-    }
-
-    focusElementById(fallbackElementId, root);
-    fallbackTimeout = null;
-  }, ROUTE_FOCUS_FALLBACK_DELAY_MS);
-
-  targetTimeout = window.setTimeout(cleanup, ROUTE_FOCUS_WATCHDOG_DELAY_MS);
-
-  return cleanup;
-}
-
 class RouteErrorBoundary extends Component<
   { children: ReactNode; routeKey: string; context: WorkstationRouteErrorContext },
   { hasError: boolean; routeKey: string }
@@ -1640,33 +1588,6 @@ function WorkspaceRouteFallback({ title }: { title: string }) {
       </div>
     </PanelSurface>
   );
-}
-
-function focusElementById(targetElementId: string, fallbackElement: HTMLElement | null, allowFallback = true): boolean {
-  const target = document.getElementById(targetElementId) ?? (allowFallback ? fallbackElement : null);
-  if (!target) {
-    return false;
-  }
-
-  const previousTabIndex = target.getAttribute("tabindex");
-  if (!target.hasAttribute("tabindex")) {
-    target.tabIndex = -1;
-  }
-
-  if (typeof target.scrollIntoView === "function") {
-    target.scrollIntoView({ block: "start", inline: "nearest" });
-  }
-  try {
-    target.focus({ preventScroll: true });
-  } catch {
-    target.focus();
-  }
-
-  if (previousTabIndex === null) {
-    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
-  }
-
-  return true;
 }
 
 function CloseWorkspaceRedirect() {

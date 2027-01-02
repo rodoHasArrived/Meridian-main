@@ -207,7 +207,7 @@
       ],
       "directory": "src/Meridian.Storage/DirectLending/Migrations",
       "display_name": "Direct Lending",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "direct-lending",
       "ledger": {
@@ -268,7 +268,7 @@
       ],
       "directory": "src/Meridian.Storage/FundStructure/Migrations",
       "display_name": "Fund Structure",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "fund-structure",
       "ledger": {
@@ -288,7 +288,7 @@
       ],
       "directory": "src/Meridian.Storage/FundAccounts/Migrations",
       "display_name": "Fund Accounts",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "fund-accounts",
       "ledger": {
@@ -370,7 +370,7 @@
       ],
       "directory": "src/Meridian.Identity/Migrations",
       "display_name": "Identity Scoped Access",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "identity-access",
       "ledger": {
@@ -431,7 +431,7 @@
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",
       "display_name": "Entity Master",
-      "drift_policy": "reapply",
+      "drift_policy": "throw",
       "glob": "*.sql",
       "id": "entity-master",
       "ledger": {

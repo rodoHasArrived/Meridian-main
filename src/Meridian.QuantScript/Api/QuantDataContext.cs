@@ -44,7 +44,14 @@ public sealed class QuantDataContext(
         var stored = new List<MarketEvent>();
         await foreach (var evt in store.QueryAsync(query, ct))
             stored.Add(evt);
-        foreach (var evt in await HistoricalBarVersions.SelectAsync(stored, downloads, ct))
+        var selected = await HistoricalBarVersions.SelectAsync(stored, downloads, ct);
+        foreach (var source in selected.GroupBy(static evt => evt.Source, StringComparer.OrdinalIgnoreCase))
+        {
+            if (HistoricalBarVersions.ProjectionProblem(source.Select(static evt => evt.Payload).OfType<HistoricalBar>()
+                .Where(bar => bar.SessionDate >= from && bar.SessionDate <= to)) is { } problem)
+                throw new InvalidDataException(problem);
+        }
+        foreach (var evt in selected)
         {
             if (evt.Payload is HistoricalBar bar &&
                 bar.SessionDate >= from && bar.SessionDate <= to)
@@ -100,15 +107,19 @@ public sealed class QuantDataContext(
             if (item.Payload is TradeAmendment change)
                 lifecycle.Add(item.Source, change, item.ReceivedAtUtc);
 
-        var trades = new List<ScriptTrade>();
-        var originals = new NativeTradeIndex();
-        await foreach (var evt in store.QueryAsync(query, ct))
-        {
-            if (evt.Payload is Trade original && originals.Add(evt.Source, original) &&
-                lifecycle.Resolve(evt.Source, original).Effective is { } t)
-                trades.Add(new ScriptTrade(t.Timestamp, t.Price, t.Quantity, t.Aggressor.ToString()) { ExactSize = t.ExactSize });
-        }
-        return trades.OrderBy(t => t.Timestamp).ToArray();
+        var trades = new RestatedTradeDay<ScriptTrade>(lifecycle, static t =>
+            new ScriptTrade(t.Timestamp, t.Price, t.Quantity, t.Aggressor.ToString())
+            {
+                ExactSize = t.ExactSize,
+                NanosecondRemainder = t.Origin?.NanosecondRemainder
+            });
+        // Legacy files can timestamp the envelope by receipt. Include both
+        // adjacent UTC partitions, then select exactly this execution day.
+        var originals = amendments with { EventType = MarketEventType.Trade };
+        await foreach (var evt in store.QueryAsync(originals, ct))
+            if (evt.Payload is Trade original && original.Timestamp >= fromUtc && original.Timestamp < toUtc)
+                trades.Add(evt);
+        return trades.InExecutionOrder(ct).ToArray();
     }
 
     public async Task<ScriptOrderBook?> OrderBookAsync(

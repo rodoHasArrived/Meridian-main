@@ -457,6 +457,48 @@ public sealed record HistoricalTradesResult(
 )
 {
     public bool HasMore => !string.IsNullOrEmpty(NextPageToken);
+
+    /// <summary>
+    /// Non-executing prices returned on the same route. The provider limit and
+    /// coverage count both kinds of row. Trades and TotalCount exclude reports.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<EquityPriceReport>? PriceReports { get; init; }
+}
+
+/// <summary>
+/// A trade endpoint can mix executions and official price reports. Apply page
+/// limits, ordering and coverage to the provider rows before separating them.
+/// </summary>
+internal readonly record struct HistoricalTradeRow
+{
+    private HistoricalTrade? Trade { get; }
+    private EquityPriceReport? Report { get; }
+    public HistoricalTradeRow(HistoricalTrade trade) => Trade = trade;
+    public HistoricalTradeRow(EquityPriceReport report) => Report = report;
+    public string Symbol => Trade?.Symbol ?? Report!.Symbol;
+    public DateTimeOffset Timestamp => Trade?.Timestamp ?? Report!.Timestamp;
+    public byte NanosecondRemainder => Trade?.SourceNanosecondRemainder ?? Report!.NanosecondRemainder;
+    public TradeOrigin? Origin => Trade?.Origin ?? Report?.Origin;
+    public long? SequenceNumber => Trade?.SequenceNumber ?? Report?.SequenceNumber;
+
+    public static HistoricalTradesResult Split(IReadOnlyList<HistoricalTradeRow> rows, string? nextPageToken,
+        IReadOnlyList<HistoricalInstrumentCoverage> coverage)
+    {
+        var executions = new List<HistoricalTrade>(rows.Count);
+        List<EquityPriceReport>? reports = null;
+        foreach (var row in rows)
+        {
+            if (row.Report is { } report)
+                (reports ??= []).Add(report);
+            else
+                executions.Add(row.Trade!);
+        }
+        return new HistoricalTradesResult(executions, nextPageToken, executions.Count, coverage)
+        {
+            PriceReports = reports
+        };
+    }
 }
 
 /// <summary>Whether a retrieval examined all of one requested instrument's observations.</summary>

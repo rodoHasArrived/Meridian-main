@@ -6,7 +6,7 @@ namespace Meridian.Core.Config;
 /// before entering the <c>EventPipeline</c>.
 /// </summary>
 /// <param name="Enabled">Master switch for the canonicalization pipeline. Default is false.</param>
-/// <param name="Version">Canonicalization mapping version stamped on enriched events. Bumped when mapping tables change.</param>
+/// <param name="Version">Minimum version stamp (1–255). The higher of this and the two loaded table versions applies to new events.</param>
 /// <param name="PilotSymbols">
 /// Optional list of symbols to canonicalize. When empty or null, all symbols are canonicalized.
 /// Use this for incremental rollout validation before enabling for the full universe.

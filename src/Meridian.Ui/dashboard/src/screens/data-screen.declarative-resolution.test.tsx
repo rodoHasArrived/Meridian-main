@@ -19,6 +19,7 @@ const catalog: DeclarativeConnectorCatalog = {
   evidenceRetained: true
 };
 
+const revision = `sha256:${"a".repeat(64)}`;
 const resolved: DeclarativeSourceResolutionResponse = {
   scope: "declarative-instances",
   decision: {
@@ -26,7 +27,7 @@ const resolved: DeclarativeSourceResolutionResponse = {
     status: "resolved",
     eligibleInOrder: ["eod-a"],
     evaluations: [
-      { sourceId: "eod-a", kind: "declarative", eligible: true, rank: 1,
+      { sourceId: "eod-a", kind: "declarative", instanceRevision: revision, eligible: true, rank: 1,
         instrument: { canonicalSymbol: "AAPL", status: "mapped", segments: [{ providerSymbol: "AAPL.US", from: null, to: null }], unresolved: [] },
         findings: [{ code: "entitlement-undeclared", detail: "Treated as internal research only.", blocking: false }] },
       { sourceId: "fx-feed", kind: "declarative", eligible: false, rank: null, instrument: null,
@@ -101,15 +102,27 @@ describe("DeclarativeSourceResolutionRegion", () => {
     }));
     await user.click(run);
     expect(JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
-      provider: "eod-a", sourcePolicy: { use: "research", pinnedSources: ["eod-a"], completeness: "attested" }
+      provider: "eod-a", sourcePolicy: { use: "research", pinnedSources: [`eod-a@${revision}`], completeness: "attested" }
     });
     await user.click(await screen.findByText(/Provider provenance · Partial/));
+    expect(screen.getByText(/run “Resolve sources” again/)).toBeVisible();
     expect(screen.getByText(/2 admitted · 1 refused/)).toBeVisible();
     expect(screen.getByText("2 of 5 observed")).toBeVisible();
     expect(screen.getByText(/missing-field · 2026-01-07/)).toBeVisible();
     expect(screen.getByText(/select another eligible source/)).toBeVisible();
     await user.type(screen.getByLabelText("Resolution symbol"), "X");
     expect(screen.queryByText(/2 admitted · 1 refused/)).toBeNull();
+  });
+
+  it("keeps the decision visible but refuses acquisition without a valid revision", async () => {
+    const legacy = structuredClone(resolved);
+    legacy.decision.evaluations[0]!.instanceRevision = null;
+    routeFetch(() => jsonResponse(legacy));
+    const { user } = await open();
+    await user.type(screen.getByLabelText("Resolution symbol"), "AAPL");
+    await user.click(screen.getByRole("button", { name: "Resolve sources" }));
+    expect(await screen.findByText(/no verifiable configuration revision/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Backfill from eod-a" })).toBeNull();
   });
 
   it("lazily loads the catalog and shows registered, rejected and retained-only instances without secret values", async () => {

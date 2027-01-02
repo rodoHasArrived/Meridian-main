@@ -38,7 +38,10 @@ namespace Meridian.Application.Pipeline;
 public sealed class FSharpEventValidator : IEventValidator
 {
     private readonly IReadOnlySet<string> _relaxedSymbols;
-    private readonly bool _useRealTimeMode;
+    private readonly TradeValidation.TradeValidationConfig _tradeConfig;
+    private readonly QuoteValidation.QuoteValidationConfig _quoteConfig;
+    private static readonly TradeValidation.TradeValidationConfig HistoricalTrade = TradeValidation.TradeValidationConfigModule.CreateHistorical();
+    private static readonly QuoteValidation.QuoteValidationConfig HistoricalQuote = QuoteValidation.QuoteValidationConfigModule.CreateHistorical();
     private readonly ILogger<FSharpEventValidator> _logger;
 
     /// <summary>
@@ -59,7 +62,12 @@ public sealed class FSharpEventValidator : IEventValidator
         bool useRealTimeMode = false,
         ILogger<FSharpEventValidator>? logger = null)
     {
-        _useRealTimeMode = useRealTimeMode;
+        _tradeConfig = useRealTimeMode
+            ? TradeValidation.TradeValidationConfigModule.CreateRealTimeUnsequenced()
+            : TradeValidation.TradeValidationConfigModule.CreateDefault();
+        _quoteConfig = useRealTimeMode
+            ? QuoteValidation.QuoteValidationConfigModule.CreateStrict()
+            : QuoteValidation.QuoteValidationConfigModule.CreateDefault();
         _logger = logger ?? NullLogger<FSharpEventValidator>.Instance;
         _relaxedSymbols = symbolConfigs?
             .Where(s => s.UseRelaxedValidation == true)
@@ -69,12 +77,15 @@ public sealed class FSharpEventValidator : IEventValidator
     }
 
     /// <inheritdoc />
-    public ValidationResult Validate(in MarketEvent evt)
+    public ValidationResult Validate(in MarketEvent evt) => ValidateAt(in evt, DateTimeOffset.UtcNow);
+
+    /// <summary>Validate an archived event at an explicit replay clock, with the configured live bounds.</summary>
+    public ValidationResult ValidateAt(in MarketEvent evt, DateTimeOffset asOf)
     {
         return evt.Type switch
         {
-            MarketEventType.Trade => ValidateTrade(in evt),
-            MarketEventType.BboQuote => ValidateQuote(in evt),
+            MarketEventType.Trade => ValidateTrade(in evt, asOf),
+            MarketEventType.BboQuote => ValidateQuote(in evt, asOf),
             // All other types (L2, OrderFlow, Integrity, Heartbeat, HistoricalBar, etc.)
             // pass through without validation.
             _ => ValidationResult.Valid,
@@ -84,34 +95,39 @@ public sealed class FSharpEventValidator : IEventValidator
     // Compact OSI permits a six-character root followed by 15 contract characters.
     // Only widen the normal validation limit for a verified symbol on that feed.
     private static bool IsLongOptionSymbol(string? symbol, string? feed, string? source) =>
-        symbol is { Length: 21 } &&
+        symbol is { Length: >= 16 and <= 21 } &&
         (feed == "opra" && source == MarketDataSources.Alpaca ||
          feed is "options:live" or "options:delayed" && source == MarketDataSources.Polygon) &&
         SecurityIdentifierNormalizer.TryValidateFormat(SecurityIdentifierKind.OccOptionSymbol, symbol, out _) &&
-        DateOnly.TryParseExact(symbol.AsSpan(6, 6), "yyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        DateOnly.TryParseExact(symbol.AsSpan(symbol.Length - 15, 6), "yyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
-    private static TradeValidation.TradeValidationConfig OptionTradeConfig(bool historical)
+    private static TradeValidation.TradeValidationConfig OptionTradeConfig(TradeValidation.TradeValidationConfig basis)
     {
-        var basis = historical ? TradeValidation.TradeValidationConfigModule.CreateHistorical()
-            : TradeValidation.TradeValidationConfigModule.CreateDefault();
         return new(basis.MaxPrice, basis.MaxQuantity, 21, basis.MaxTimestampAge, basis.LastSequenceNumber);
     }
 
-    private static QuoteValidation.QuoteValidationConfig OptionQuoteConfig(bool historical)
+    private static QuoteValidation.QuoteValidationConfig OptionQuoteConfig(QuoteValidation.QuoteValidationConfig basis)
     {
-        var basis = historical ? QuoteValidation.QuoteValidationConfigModule.CreateHistorical()
-            : QuoteValidation.QuoteValidationConfigModule.CreateDefault();
         return new(basis.MaxPrice, basis.MaxSize, 21, basis.MaxTimestampAge, basis.AllowZeroSize, basis.AllowCrossedQuotes);
     }
 
     // ── Trade validation ──────────────────────────────────────────────────────
 
-    private ValidationResult ValidateTrade(in MarketEvent evt)
+    private ValidationResult ValidateTrade(in MarketEvent evt, DateTimeOffset asOf)
     {
         if (evt.Payload is not ContractsTrade trade)
             return ValidationResult.Valid;
 
         var isRelaxed = _relaxedSymbols.Contains(evt.EffectiveSymbol);
+
+        var config = isRelaxed ? HistoricalTrade : _tradeConfig;
+        if (trade.ExactSize is { } quantity && (quantity < 0 || quantity > config.MaxQuantity))
+        {
+            ValidationMetrics.RecordValidated("trade");
+            string[] errors = ["Exact trade quantity is outside the configured range."];
+            ValidationMetrics.RecordRejection("trade", errors);
+            return ValidationResult.Failed(errors);
+        }
 
         // Build the F# TradeEvent via the interop wrapper (zero-allocation path uses struct fields).
         var fsharpTrade = FSharpTradeEventWrapper.Create(
@@ -125,11 +141,9 @@ public sealed class FSharpEventValidator : IEventValidator
             evt.Timestamp
         ).ToFSharpEvent();
 
-        var result = IsLongOptionSymbol(trade.Symbol, trade.Origin?.Feed, evt.Source)
-            ? FSharpTradeValidator.ValidateWithConfig(fsharpTrade, OptionTradeConfig(isRelaxed))
-            : isRelaxed
-            ? FSharpTradeValidator.ValidateHistorical(fsharpTrade)
-            : FSharpTradeValidator.Validate(fsharpTrade);
+        if (IsLongOptionSymbol(trade.Symbol, trade.Origin?.Feed, evt.Source))
+            config = OptionTradeConfig(config);
+        var result = FSharpTradeValidator.ValidateAt(asOf, fsharpTrade, config);
 
         ValidationMetrics.RecordValidated("trade");
 
@@ -147,18 +161,19 @@ public sealed class FSharpEventValidator : IEventValidator
 
     // ── Quote validation ──────────────────────────────────────────────────────
 
-    private ValidationResult ValidateQuote(in MarketEvent evt)
+    private ValidationResult ValidateQuote(in MarketEvent evt, DateTimeOffset asOf)
     {
         if (evt.Payload is not ContractsBboQuotePayload quote)
             return ValidationResult.Valid;
 
         var isRelaxed = _relaxedSymbols.Contains(evt.EffectiveSymbol);
 
+        var config = isRelaxed ? HistoricalQuote : _quoteConfig;
         if (quote.Origin is { ExactBidSize: not null } or { ExactAskSize: not null })
         {
             // The F# DTO exposes whole units. Validate exact dimensions before
             // handing it a legacy projection that can legitimately contain zero.
-            var limit = isRelaxed ? 1_000_000_000m : 100_000_000m;
+            var limit = config.MaxSize;
             if (quote.Origin.SizeUnit != Meridian.Contracts.Domain.Models.QuoteSizeUnit.BaseAsset ||
                 quote.HasBid && !quote.Origin.ExactBidSize.HasValue || quote.HasAsk && !quote.Origin.ExactAskSize.HasValue ||
                 quote.BidQuantity < 0 || quote.AskQuantity < 0 || quote.BidQuantity > limit || quote.AskQuantity > limit ||
@@ -171,38 +186,47 @@ public sealed class FSharpEventValidator : IEventValidator
             }
         }
 
-        var longOptionSymbol = IsLongOptionSymbol(quote.Symbol, quote.Origin?.Feed, evt.Source);
+        if (IsLongOptionSymbol(quote.Symbol, quote.Origin?.Feed, evt.Source))
+            config = OptionQuoteConfig(config);
         // The NBBO feed can explicitly withdraw either side. The original
         // validator requires two prices, so validate this separate contract directly.
         if (quote.Origin is not null && (!quote.HasBid || !quote.HasAsk))
         {
-            var maxPrice = isRelaxed ? 10_000_000m : 1_000_000m;
-            var maxSize = isRelaxed ? 1_000_000_000L : 100_000_000L;
+            var maxPrice = config.MaxPrice;
+            var maxSize = config.MaxSize;
             ValidationMetrics.RecordValidated("quote");
-            if (string.IsNullOrWhiteSpace(quote.Symbol) || (quote.Symbol.Length > 20 && !longOptionSymbol) ||
+            var timestamp = FSharpQuoteValidator.ValidateTimestampAt(asOf, config.MaxTimestampAge, evt.Timestamp);
+            if (!timestamp.IsSuccess)
+            {
+                ValidationMetrics.RecordRejection("quote", timestamp.Errors);
+                return ValidationResult.Failed(timestamp.Errors);
+            }
+            if (string.IsNullOrWhiteSpace(quote.Symbol) || quote.Symbol.Length > config.MaxSymbolLength ||
                 quote.BidPrice < 0 || quote.AskPrice < 0 || quote.BidPrice > maxPrice || quote.AskPrice > maxPrice ||
                 quote.BidSize < 0 || quote.AskSize < 0 || quote.BidSize > maxSize || quote.AskSize > maxSize ||
                 !quote.HasBid && quote.BidQuantity != 0 || !quote.HasAsk && quote.AskQuantity != 0 ||
+                !config.AllowZeroSize && (quote.HasBid && quote.BidQuantity == 0 || quote.HasAsk && quote.AskQuantity == 0) ||
                 quote.MidPrice != null || quote.Spread != null)
-                return ValidationResult.Failed(["Invalid one-sided quote or withdrawal."]);
+            {
+                string[] errors = ["Invalid one-sided quote or withdrawal."];
+                ValidationMetrics.RecordRejection("quote", errors);
+                return ValidationResult.Failed(errors);
+            }
             return ValidationResult.Valid;
         }
 
         var fsharpQuote = FSharpQuoteEventWrapper.Create(
             quote.Symbol,
             quote.BidPrice,
-            quote.BidSize,
+            // Preserve positive fractions in the whole-unit bounds check.
+            (long)decimal.Ceiling(quote.BidQuantity),
             quote.AskPrice,
-            quote.AskSize,
+            (long)decimal.Ceiling(quote.AskQuantity),
             quote.SequenceNumber,
             evt.Timestamp
         ).ToFSharpEvent();
 
-        var result = longOptionSymbol
-            ? FSharpQuoteValidator.ValidateWithConfig(fsharpQuote, OptionQuoteConfig(isRelaxed))
-            : isRelaxed
-            ? FSharpQuoteValidator.ValidateHistorical(fsharpQuote)
-            : FSharpQuoteValidator.Validate(fsharpQuote);
+        var result = FSharpQuoteValidator.ValidateAt(asOf, fsharpQuote, config);
 
         ValidationMetrics.RecordValidated("quote");
 

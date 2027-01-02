@@ -22,6 +22,7 @@ import type {
   StrategyBuilderCatalog,
   StrategyBuilderDefinitionSummary,
   StrategyBuilderExample,
+  StrategyBuilderSavedDefinition,
   StrategyBuilderValidation,
   StrategyDefinition
 } from "@/types";
@@ -77,6 +78,7 @@ interface SettledValidation {
 
 interface BacktestOutcome {
   fingerprint: string;
+  formKey: string;
   response: StrategyBuilderBacktestResponse;
   /** The definition the run was sent with: its parameters and rules explain the result's charts. */
   definition: StrategyDefinition;
@@ -97,11 +99,17 @@ function fromServer(definition: StrategyDefinition): StrategyDefinition {
 }
 
 /** @param offline Edits only: nothing is loaded from, checked by or sent to the host. */
-export function useStrategyBuilder({ offline = false }: { offline?: boolean } = {}) {
-  const [definition, setDefinition] = useState<StrategyDefinition>(createBlankDefinition);
-  const [baseline, setBaseline] = useState<string | null>(() => definitionFingerprint(createBlankDefinition()));
-  const [identity, setIdentity] = useState<SavedIdentity | null>(null);
-  const [origin, setOrigin] = useState("New blank definition");
+export function useStrategyBuilder({ offline = false, savedDefinition, windowFields, onWindowChange }: {
+  offline?: boolean;
+  savedDefinition?: StrategyBuilderSavedDefinition;
+  windowFields?: Pick<BacktestForm, "from" | "to" | "workingSetId" | "benchmarkSymbol">;
+  onWindowChange?: (value: BacktestForm) => void;
+} = {}) {
+  const [definition, setDefinition] = useState<StrategyDefinition>(() => savedDefinition ? fromServer(savedDefinition.definition) : createBlankDefinition());
+  const [baseline, setBaseline] = useState<string | null>(() => definitionFingerprint(definition));
+  const [identity, setIdentity] = useState<SavedIdentity | null>(() => savedDefinition
+    ? { definitionId: savedDefinition.definitionId, revision: savedDefinition.revision } : null);
+  const [origin, setOrigin] = useState(savedDefinition ? "Saved definition: " + savedDefinition.definitionId : "New blank definition");
 
   const [catalog, setCatalog] = useState<StrategyBuilderCatalog | null>(null);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -117,7 +125,10 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
   const [notice, setNotice] = useState<BuilderNotice | null>(null);
   const [conflict, setConflict] = useState<BuilderConflict | null>(null);
 
-  const [backtestForm, setBacktestForm] = useState<BacktestForm>(createBacktestForm);
+  const [localForm, setBacktestForm] = useState<BacktestForm>(createBacktestForm);
+  // The route owns the portable fields in a workspace. Never publish local state on mount,
+  // Back or Forward. Inputs outside this subset stay in the native editor.
+  const backtestForm = useMemo(() => windowFields ? { ...localForm, ...windowFields } : localForm, [localForm, windowFields]);
   const [backtestFormErrors, setBacktestFormErrors] = useState<Record<string, string>>({});
   const [backtest, setBacktest] = useState<BacktestOutcome | null>(null);
   const [backtestError, setBacktestError] = useState<string | null>(null);
@@ -466,8 +477,14 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
   }, [command, identity, refreshSaved]);
 
   const updateBacktestForm = useCallback((update: (form: BacktestForm) => BacktestForm) => {
-    setBacktestForm(update);
-  }, []);
+    if (!onWindowChange) return setBacktestForm(update);
+    const next = update(backtestForm);
+    setBacktestForm(next);
+    if (next.from !== backtestForm.from || next.to !== backtestForm.to ||
+        next.workingSetId !== backtestForm.workingSetId || next.benchmarkSymbol !== backtestForm.benchmarkSymbol) {
+      onWindowChange(next);
+    }
+  }, [backtestForm, onWindowChange]);
 
   const runBacktest = useCallback(() => {
     if (!summary.runnable) return;
@@ -486,7 +503,7 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
         const response = await runStrategyBuilderBacktest(
           { ...built.request, includeDailySeries: true },
           { signal: lifetime.current?.signal, countFor: identity?.definitionId });
-        if (mounted.current) setBacktest({ fingerprint: submitted, response, definition, regimeSeries: built.request.regimeSeries ?? null });
+        if (mounted.current) setBacktest({ fingerprint: submitted, formKey: JSON.stringify(backtestForm), response, definition, regimeSeries: built.request.regimeSeries ?? null });
       } catch (error) {
         if (!mounted.current || isAbortError(error)) return;
         setBacktest(null);
@@ -576,6 +593,7 @@ export function useStrategyBuilder({ offline = false }: { offline?: boolean } = 
     backtestDefinition: backtest?.definition ?? null,
     backtestRegimeSeries: backtest?.regimeSeries ?? null,
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
+    backtestInputsChanged: backtest !== null && backtest.formKey !== JSON.stringify(backtestForm),
     focusedExpression,
     setField, editStructure, noteExpressionFocus, insertVocabulary, insertExpressionText,
     newBlank, loadExample, resumeDraft, applyDefinition, importDefinition, confirmDiscard,

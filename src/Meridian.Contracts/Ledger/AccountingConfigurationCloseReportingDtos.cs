@@ -170,6 +170,10 @@ public sealed record CloseSignOffDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>One person prepared this step and approved it. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
 }
 
 public sealed record CloseSignOffRequirementDto(
@@ -310,6 +314,10 @@ public sealed record LateAdjustmentRequestDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>One person prepared this step and approved it. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
 }
 
 public sealed record CreateLateAdjustmentRequestDto(
@@ -700,6 +708,10 @@ public sealed record ReportCertificationDto(
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    /// <summary>One person prepared this step and approved it. It was not independently reviewed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SelfAttested { get; init; }
 }
 
 public sealed record RestatementWorkflowDto(

@@ -41,6 +41,8 @@ The script refuses an unactivated schema, wildcard binding, privileged role, inh
 
 From each reader connection, compare `select distinct tenant_id from reporting.reporting_artifact_catalog` with the reviewed tenant and check that selecting a payload is refused. Test a known nonempty package in each tenant. A zero-row result alone cannot establish isolation.
 
+Before routing any metadata traffic, [check the actual tenant login](tenant-reader-cutover.md) with a positive fixture in each tenant. Memberships in either direction, database creation rights and sequence privileges in the reporting schema block provisioning.
+
 ## Recover or revoke
 
 On a failed activation, investigate the conflicting policy or lock holder before retrying. After activation, restore a missing service binding through the owner account. Retain the original financial policies. For a reader rollback, stop traffic, disable its login, drain existing sessions including long-running transactions, and revoke its mapping and column grants as owner.

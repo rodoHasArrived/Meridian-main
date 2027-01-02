@@ -16,6 +16,12 @@ public sealed class PostgresMigrationRunnerOptions
     /// </summary>
     internal Func<string, NpgsqlConnection, NpgsqlTransaction, bool, CancellationToken, Task>? BeforeScriptAsync { get; init; }
 
+    /// <summary>
+    /// Feature-specific precedence rules for historical scripts that share an ordinal.
+    /// Inspection uses the same receipt snapshot as the startup check under the advisory lock.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<string, string?>, string?>? CheckScriptOrder { get; init; }
+
     /// <summary>PostgreSQL connection string for the target database.</summary>
     public required string ConnectionString { get; init; }
 
@@ -89,6 +95,12 @@ public sealed class PostgresMigrationRunnerOptions
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlySet<string>> EarlierScriptChecksums { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// When set, a historical receipt only authorizes a transition to the reviewed content for
+    /// that filename. A missing target fails closed. Existing external runners retain their policy.
+    /// </summary>
+    internal IReadOnlyDictionary<string, IReadOnlySet<string>>? UpgradeTargetChecksums { get; init; }
 
     /// <summary>
     /// Shortest time one script may run. A longer or unlimited (0) <c>Command Timeout</c> in

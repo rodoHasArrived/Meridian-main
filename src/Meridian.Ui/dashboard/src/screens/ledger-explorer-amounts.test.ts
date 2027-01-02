@@ -27,6 +27,48 @@ function journal(debit = "9", credit = debit, currency = "USD", id = "journal") 
 }
 
 describe("posted Ledger explorer", () => {
+  it("checks all journals even after a header disagrees and respects different exact scales", () => {
+    const entry = ledgerGroup({ ...journal("1.20", "1.2"), isBalanced: true }, scope);
+    const groups = Array.from({ length: 5000 }, () => entry);
+    const result = ledgerFooter(groups, "USD");
+    expect(result?.source).toBe("Balanced");
+    expect(result?.debit.value).toBe("6000.00");
+    expect(result?.credit.value).toBe("6000.0");
+
+    groups[0] = { ...entry, header: { ...entry.header, debit: "1.200000000000000001" } };
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Journal totals disagree");
+    groups.push(ledgerGroup(journal("2", "1"), scope), ledgerGroup(journal("1", "2"), scope));
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Offsetting journal differences");
+    groups.push(ledgerGroup(journal(), { ...scope, periodId: null }));
+    expect(ledgerFooter(groups, "USD")?.source).toBe("Balance unavailable");
+  });
+
+  it("retains exact split totals and single-side scale, and rejects a later invalid posting", () => {
+    const entry = { ...journal("1.200", "1.2020"), isBalanced: true };
+    const extra = journal("0.0020").postedLines[0]!;
+    extra.entryId = "split";
+    extra.amountPassport!.identity.subjectId = "journal:split:debit";
+    const split = { ...entry, totalDebits: 1.202, postedLines: [...entry.postedLines, extra] };
+    const group = ledgerGroup(split, scope);
+    expect(group.totals).toEqual({ debit: "1.2020", credit: "1.2020" });
+    expect(group.rows[3]?.posting).toBe(extra);
+    expect(ledgerFooter([group], "USD")?.source).toBe("Balanced");
+
+    extra.amountPassport!.identity.revision = "";
+    const invalid = ledgerGroup(split, scope);
+    expect(invalid.totals).toEqual({ debit: null, credit: null });
+    expect(invalid.header.debit).toBeNull();
+    expect(invalid.rows[1]?.debit).toBe("1.200");
+  });
+
+  it("distinguishes an empty journal from an opposing zero and retains sub-wire digits", () => {
+    const entry = journal("1.0000000000000000000000000001");
+    expect(ledgerGroup({ ...entry, postedLines: [] }, scope).totals).toEqual({ debit: null, credit: null });
+    const single = ledgerGroup({ ...entry, postedLines: entry.postedLines.slice(0, 1), totalCredits: 0 }, scope);
+    expect(single.totals).toEqual({ debit: "1.0000000000000000000000000001", credit: "0" });
+    expect(single.header.debit).toBe(single.totals.debit);
+  });
+
   it.each([
     ["KWD", "1.001", "1.001", "#,##0.000;(#,##0.000)"],
     ["JPY", "101", "101", "#,##0;(#,##0)"],

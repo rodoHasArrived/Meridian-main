@@ -95,7 +95,11 @@ public sealed class CorporateActionAdjustmentPlan
 
         // Every row belongs to the same declared adjustment regime, including rows whose
         // factor is one on/after the last action and histories whose split ratios net to one.
-        var adjustedBar = Actions.AdjustBar(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume, splitDivisor, dividendFactor);
+        // Adjust the measurement before projecting to whole shares. A reverse split
+        // can create a fraction even when the original quantity was an integer.
+        var quantity = bar.TradedQuantity * splitDivisor;
+        var whole = decimal.ToInt64(quantity ?? 0m);
+        var adjustedBar = Actions.AdjustBar(bar.Open, bar.High, bar.Low, bar.Close, 0L, splitDivisor, dividendFactor);
         return new HistoricalBar(
             Symbol: bar.Symbol,
             SessionDate: bar.SessionDate,
@@ -103,11 +107,19 @@ public sealed class CorporateActionAdjustmentPlan
             High: adjustedBar.High,
             Low: adjustedBar.Low,
             Close: adjustedBar.Close,
-            Volume: adjustedBar.Volume,
+            Volume: whole,
             Source: bar.Source,
             SequenceNumber: bar.SequenceNumber,
             PriceBasis: _outputPriceBasis)
-        { VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume * splitDivisor };
+        {
+            VolumeStatus = bar.VolumeStatus,
+            ExactVolume = quantity == whole ? null : quantity,
+            // An observed VWAP belongs to the unadjusted price scale. Keep
+            // counts and session provenance without manufacturing a model VWAP.
+            AggregateWindow = bar.AggregateWindow is { } window && (splitDivisor != 1m || dividendFactor != 1m)
+                ? window with { Vwap = null }
+                : bar.AggregateWindow
+        };
     }
 
     /// <summary>
@@ -180,7 +192,8 @@ public sealed class CorporateActionAdjustmentPlan
         bool? IsAdjusted,
         HistoricalPriceBasis PriceBasis,
         decimal? ExactVolume,
-        VolumeAvailability VolumeStatus)
+        VolumeAvailability VolumeStatus,
+        string Measurements)
     {
         public static BarKey From(HistoricalBar bar) => new(
             bar.Symbol,
@@ -195,7 +208,8 @@ public sealed class CorporateActionAdjustmentPlan
             bar.IsAdjusted,
             bar.PriceBasis,
             bar.ExactVolume,
-            bar.VolumeStatus);
+            bar.VolumeStatus,
+            bar.AggregateWindow?.MeasurementIdentitySuffix() ?? string.Empty);
     }
 }
 
@@ -242,6 +256,11 @@ internal static class CorporateActionContentHasher
         {
             AppendValue(hash, "exact-volume-v1");
             AppendValue(hash, exactVolume.ToString("G29", invariant));
+        }
+        if (bar.AggregateWindow?.MeasurementIdentitySuffix() is { Length: > 0 } measurements)
+        {
+            AppendValue(hash, "window-measurements-v1");
+            AppendValue(hash, measurements);
         }
     }
 

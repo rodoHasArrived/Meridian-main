@@ -98,12 +98,13 @@ def build_tree(
     dto: str = COMPLETE_DTO,
     containment: str = COMPLETE_CONTAINMENT,
     explorer: str = COMPLETE_EXPLORER,
+    canonicalization: str = COMPLETE_CANONICALIZATION,
 ) -> Path:
     files = {
         guard.CANONICAL_SOURCE: canonical,
         Path("src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs"): dto,
         Path("src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.Serialization.cs"): containment,
-        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"): COMPLETE_CANONICALIZATION,
+        Path("src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs"): canonicalization,
         Path("src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.LedgerAndPortfolio.cs"): explorer,
     }
     for relative, content in files.items():
@@ -137,6 +138,17 @@ class CheckLedgerDimensionCoverageTests(unittest.TestCase):
         self.assertEqual(path, "src/Meridian.Ui.Shared/Services/FinancialRecordExplorerReadService.LedgerAndPortfolio.cs")
         self.assertEqual(member, "AddDimensionFilters")
         self.assertEqual(missing, ["ProjectId"])
+
+    def test_missing_dimension_in_persistence_canonicalization_is_flagged(self) -> None:
+        incomplete = COMPLETE_CANONICALIZATION.replace("PositionId = dimensions.PositionId", "")
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            gaps = guard.find_gaps(build_tree(Path(temp_dir), canonicalization=incomplete))
+
+        self.assertEqual(len(gaps), 1)
+        path, member, missing, _ = gaps[0]
+        self.assertEqual(path, "src/Meridian.Storage/Ledger/LedgerPersistenceValues.cs")
+        self.assertEqual(member, "CanonicalizeLineDimensions")
+        self.assertEqual(missing, ["PositionId"])
 
     def test_containment_surface_is_checked_against_camel_case_wire_keys(self) -> None:
         """That surface names dimensions as JSON keys, not C# members, so a PascalCase-only match
@@ -206,6 +218,20 @@ class CheckLedgerDimensionCoverageTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1)
         self.assertIn("BuildDimensionFields", completed.stderr)
         self.assertIn("ProjectId", completed.stderr)
+
+    def test_text_and_version_members_must_reach_every_surface(self) -> None:
+        canonical = CANONICAL.replace(
+            "    public Guid? PositionId",
+            "    public string? IntercompanyTransactionId { get; init; }\n"
+            "    public int? IntercompanyAgreementVersion { get; init; }\n"
+            "    public Guid? PositionId",
+        )
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            gaps = guard.find_gaps(build_tree(Path(temp_dir), canonical=canonical))
+
+        self.assertEqual(len(gaps), len(guard.SURFACES))
+        for _, _, missing, _ in gaps:
+            self.assertEqual(missing, ["IntercompanyTransactionId", "IntercompanyAgreementVersion"])
 
     def test_guard_exits_zero_on_the_repository(self) -> None:
         completed = subprocess.run(

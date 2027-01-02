@@ -1,3 +1,4 @@
+import { GlOffsetDetails } from "./GlOffsetDetails";
 import { useRef, useState, type Ref } from "react";
 import { SeverityBadge } from "@/components/operations";
 import { cn } from "@/lib/utils";
@@ -184,6 +185,7 @@ export function ReconciliationComparisonPanel({ view }: { view: ReconciliationCo
         </div>
       </div>
 
+      {view.glOffsets ? <GlOffsetDetails key={view.glOffsets.kind === 'review' ? view.glOffsets.scope : 'unavailable'} review={view.glOffsets} /> : null}
       {view.summaryUnavailableReason ? <p className="px-3 py-2 text-sm" role="status">{view.summaryUnavailableReason}</p> : null}
       {view.tieOutUnavailableReason ? <p className="px-3 py-2 text-sm">Tie-out proof unavailable: {view.tieOutUnavailableReason}</p> : null}
       {view.legacyPrecisionNotice ? <p className="px-3 py-2 text-xs text-muted-foreground">{view.legacyPrecisionNotice}</p> : null}

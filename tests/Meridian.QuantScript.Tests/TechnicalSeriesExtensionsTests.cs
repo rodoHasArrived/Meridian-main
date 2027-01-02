@@ -15,6 +15,15 @@ namespace Meridian.QuantScript.Tests;
 public sealed class TechnicalSeriesExtensionsTests
 {
     [Fact]
+    public void UnrepresentableVolumeRatiosAreUnavailable()
+    {
+        var day = new BreadthObservation(new DateOnly(2026, 6, 29), 1, 1, 0, 0, 10m, 1e-28m, []);
+        Assert.Null(Assert.Single(MarketBreadth.AdvanceDeclineVolumeRatio([day])).Ratio);
+        Assert.Null(Assert.Single(MarketBreadth.ArmsIndex([day])).Trin);
+        Assert.Null(Assert.Single(MarketBreadth.ArmsIndex([day with { Advancing = 10, AdvancingVolume = 1e-28m, DecliningVolume = 1m }])).Trin);
+    }
+
+    [Fact]
     public void MissingVolumeStopsWeightedCalculationsWithoutShorteningPriceHistory()
     {
         var bars = Series(6).Bars.ToArray();

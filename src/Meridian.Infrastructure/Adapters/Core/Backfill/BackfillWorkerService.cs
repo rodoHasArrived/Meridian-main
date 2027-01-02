@@ -13,6 +13,7 @@ using Meridian.Contracts.Services;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
 using Meridian.ProviderSdk;
 using Serilog;
+using HistoricalSessionSchedule = Meridian.Contracts.Backfill.HistoricalSessionSchedule;
 
 namespace Meridian.Infrastructure.Adapters.Core;
 
@@ -80,6 +81,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
     public bool IsRunning => _isRunning;
     public bool UsesActiveRouting { get; init; }
+
+    internal Func<string, DateOnly, DateOnly, CancellationToken, Task<HistoricalSessionSchedule?>>? ResolveSessionsAsync { get; init; }
 
     /// <summary>
     /// Gets the progress tracker for monitoring backfill progress per symbol.
@@ -578,13 +581,14 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
 
                     // Fetch data from provider
                     IReadOnlyList<HistoricalBar> bars;
+                    HistoricalAcquisitionAttestation? accepted = null;
                     using (var fetchActivity = MarketDataTracing.StartBackfillFetchActivity(
                                providerName,
                                request.Symbol))
                     {
                         try
                         {
-                            bars = await FetchBarsAsync(request, ct).ConfigureAwait(false);
+                            bars = await FetchBarsAsync(request, evidence => accepted = evidence, ct).ConfigureAwait(false);
                             MarketDataTracing.RecordEventCount(fetchActivity, bars.Count);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -602,13 +606,30 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                             futureDropped, request.Symbol, providerName);
                     }
 
-                    if (BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate,
-                        staleToleranceDays: ProviderValidationProfile.Resolve(_appConfig.Backfill, bars.FirstOrDefault()?.Source ?? providerName).StaleToleranceDays) is { } staleVerdict)
+                    var staleVerdict = BackfillBarValidation.EvaluateDailyRecency(bars, request.ToDate,
+                        staleToleranceDays: ProviderValidationProfile.Resolve(_appConfig.Backfill, bars.FirstOrDefault()?.Source ?? providerName).StaleToleranceDays);
+                    if (staleVerdict is not null)
                     {
                         scopedLog.Warning(
                             "Stale backfill persisted for {Symbol} via {Provider}: {StaleReason}. The provider's dataset may be frozen or paywalled.",
                             request.Symbol, providerName, staleVerdict.Description);
                     }
+
+                    // Keep admitted rows for inspection, but never let another part
+                    // of this job turn a known refusal into an adjusted-series deletion.
+                    var currentJob = _jobManager.GetJob(request.JobId);
+                    var refresh = currentJob?.Options is { SkipExistingData: false, FillGapsOnly: false };
+                    var partial = accepted?.Completeness == HistoricalAcquisitionCompleteness.Partial;
+                    var onlyOpen = partial && accepted!.Gaps.Count > 0 && accepted.Gaps.All(gap =>
+                        gap.Code == HistoricalAcquisitionGap.OpenDailyWindow && gap.Dated && gap.From == gap.To &&
+                        bars.Any(bar => bar.SessionDate == gap.From && bar.AggregateWindow is { IsPartial: true }));
+                    var incomplete = (partial && !onlyOpen) || futureDropped != 0 || staleVerdict is not null ||
+                        request.RetainedSessions.Count != 0 || request.RoutingAttempts.Any(attempt =>
+                            attempt.Reason == "stale-data-accepted" || (attempt.Reason == "completed-partial" && !onlyOpen));
+                    var refreshStarted = refresh ? currentJob!.StartedAt ?? currentJob.CreatedAt : (DateTimeOffset?)null;
+                    if (refreshStarted is { } since && incomplete && bars.Count == 0)
+                        await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol,
+                            request.FromDate, request.ToDate, since, [], providerName, ct).ConfigureAwait(false);
 
                     if (bars.Count > 0)
                     {
@@ -616,7 +637,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                         using var storageActivity = MarketDataTracing.StartBackfillStorageActivity(request.Symbol, bars.Count);
                         try
                         {
-                            await WriteBarsToStorageAsync(request, bars, ct).ConfigureAwait(false);
+                            await WriteBarsToStorageAsync(request, bars, refresh ? currentJob : null, incomplete, ct).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                         {
@@ -1026,7 +1047,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     /// <summary>
     /// Fetch bars from the assigned provider.
     /// </summary>
-    private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request, CancellationToken ct)
+    private async Task<IReadOnlyList<HistoricalBar>> FetchBarsAsync(BackfillRequest request,
+        Action<HistoricalAcquisitionAttestation> observe, CancellationToken ct)
     {
         // This worker only has a daily-bar fetch and a session-date HistoricalBar store. Fetching
         // daily bars for any other granularity and persisting them under that granularity's file
@@ -1051,7 +1073,9 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 foreach (var attempt in result.Attempts.Where(static a => a.Contacted))
                     _rateLimitTracker.RecordRequest(attempt.SourceId);
             };
-            return await gated.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+            var result = await gated.AcquireDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false);
+            observe(result.Attestation);
+            return result.Bars;
         }
 
         if (request.RoutingSnapshot is { } routing)
@@ -1059,7 +1083,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             using var provider = routing.CreateComposite(request.PreferredProviders, _symbolResolver, _log,
                 _progressTracker, request.RoutingAttempts.Add, () => CrossProviderTolerancePolicy.FromConfig(_appConfig));
             return await provider.GetDailyBarsAsync(request.Symbol, request.FromDate, request.ToDate,
-                job is null ? null : GetJobProvenance(job, provider).Capture, ct).ConfigureAwait(false);
+                job is null ? null : GetJobProvenance(job, provider).Capture, ct, observeAcquisition: observe).ConfigureAwait(false);
         }
 
         return await _provider.GetDailyBarsAsync(
@@ -1073,7 +1097,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 request.RoutingAttempts.Add(attempt);
                 if (attempt.Attempted)
                     _rateLimitTracker.RecordRequest(attempt.ProviderId);
-            }).ConfigureAwait(false);
+            }, observe).ConfigureAwait(false);
     }
 
     private JobProvenance GetJobProvenance(BackfillJob job, IHistoricalDataProvider provider) =>
@@ -1118,7 +1142,8 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
     /// <summary>
     /// Write bars to storage.
     /// </summary>
-    private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars, CancellationToken ct)
+    private async Task WriteBarsToStorageAsync(BackfillRequest request, IReadOnlyList<HistoricalBar> bars,
+        BackfillJob? refresh, bool incomplete, CancellationToken ct)
     {
         var successful = request.RoutingAttempts.LastOrDefault(attempt =>
             attempt.Reason is "completed" or "completed-partial" or "stale-data-accepted")?.ProviderId ?? "unknown";
@@ -1133,9 +1158,9 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                     bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
                 { AggregateWindow = bar.AggregateWindow, VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume };
         }).ToArray();
-        // A retry can fetch other values than the sessions its first attempt already stored.
-        var oneFetch = request.RetainedSessions.Count == 0;
-        var partitions = normalized.GroupBy(bar => bar.SessionDate);
+        // Persist earlier corrections before new sessions from the same
+        // response, including providers returning newest first.
+        var partitions = normalized.GroupBy(bar => bar.SessionDate).OrderBy(static group => group.Key);
         foreach (var partition in partitions)
         {
             ct.ThrowIfCancellationRequested();
@@ -1145,7 +1170,17 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
             var dateBars = partition.ToList();
             var filePath = await _barWriter.WriteAsync(
                 request.Granularity, dateBars, successful, ct).ConfigureAwait(false);
-            request.RetainedSessions.Add(partition.Key);
+            // A durable write of an open observation is useful evidence, but
+            // cannot fill a gap or prevent the same attempt from retrying it.
+            if (dateBars.Any(static bar => bar.AggregateWindow is { IsPartial: true }))
+            {
+                request.OpenSessions.Add(partition.Key);
+            }
+            else
+            {
+                request.OpenSessions.Remove(partition.Key);
+                request.RetainedSessions.Add(partition.Key);
+            }
             request.BarsRetrieved += dateBars.Count;
             foreach (var group in dateBars.GroupBy(bar => ProviderIdentity.NormalizeId(bar.Source!)))
                 request.ServedBy[group.Key] = request.ServedBy.GetValueOrDefault(group.Key) + group.Count();
@@ -1157,10 +1192,45 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
         }
 
         // Only a job that fetches stored sessions again can replace a series.
-        if (oneFetch && _jobManager.GetJob(request.JobId)?.Options is { SkipExistingData: false, FillGapsOnly: false })
+        if (refresh is null)
+            return;
+        var since = refresh.StartedAt ?? refresh.CreatedAt;
+        var daily = request.Granularity == DataGranularity.Daily &&
+            (request.OpenSessions.Count > 0 || normalized.Any(static bar =>
+                bar.PriceBasis != HistoricalPriceBasis.Raw && bar.AggregateWindow is { Session: "daily" } &&
+                ProviderIdentity.NormalizeId(bar.Source!) is "alpaca" or "polygon"));
+        if (!incomplete && daily)
+        {
+            var open = request.OpenSessions.Count == 0 ? (DateOnly?)null : request.OpenSessions.Min();
+            var closed = normalized.Where(static bar => bar.AggregateWindow is not { IsPartial: true })
+                .Select(static bar => bar.SessionDate).ToArray();
+            var schedule = ResolveSessionsAsync is { } resolve
+                ? await resolve(request.Symbol, request.FromDate, request.ToDate, ct).ConfigureAwait(false)
+                : null;
+            // Even an entirely open final partition must prevent the other
+            // partitions of the same job from repricing a partial history.
+            if ((open is null || closed.All(day => day < open)) &&
+                (open == request.FromDate || HistoricalAcquisitionEvidence.CoversDailySessions(
+                    request.FromDate, open?.AddDays(-1) ?? request.ToDate, closed, schedule)))
+            {
+                var outcome = await _barWriter.RecordDailyWindowsAsync(request.JobId, request.FromDate, request.ToDate,
+                    refresh.FromDate, refresh.ToDate, since, normalized, successful, ct).ConfigureAwait(false);
+                request.RequiresFullDailyRefresh |= outcome == DailyRefreshOutcome.FullRefreshRequired;
+                return;
+            }
+            incomplete = true;
+        }
+        if (incomplete)
+        {
+            request.RequiresFullDailyRefresh |= daily && normalized.Any(static bar =>
+                bar.PriceBasis != HistoricalPriceBasis.Raw && bar.AggregateWindow is { Session: "daily" });
+            await _barWriter.RecordIncompleteDownloadAsync(request.JobId, request.Symbol, request.FromDate, request.ToDate,
+                since, normalized, successful, ct).ConfigureAwait(false);
+        }
+        else
         {
             await _barWriter.RecordDownloadAsync(
-                request.JobId, request.FromDate, request.ToDate, normalized, successful, ct).ConfigureAwait(false);
+                request.JobId, request.FromDate, request.ToDate, since, normalized, successful, ct).ConfigureAwait(false);
         }
     }
 
@@ -1310,6 +1380,9 @@ public sealed class BackfillServiceFactory
     private readonly Func<string, BackfillJob, CancellationToken, Task>? _retainReceiptAsync;
     private readonly Func<string, IBackfillBarWriter> _barWriterFactory;
 
+    /// <summary>Uses the coordinator's verified listing calendar for adjusted daily downloads.</summary>
+    public Func<string, DateOnly, DateOnly, CancellationToken, Task<HistoricalSessionSchedule?>>? ResolveSessionsAsync { get; init; }
+
     public BackfillServiceFactory(
         IAtomicFileWriter atomicFileWriter,
         Func<string, IBackfillBarWriter> barWriterFactory,
@@ -1377,9 +1450,34 @@ public sealed class BackfillServiceFactory
             MaxConcurrentPerProvider = jobsConfig.MaxConcurrentPerProvider
         };
 
+        var writer = _barWriterFactory(dataRoot);
+        void ValidateRepricing(BackfillJob job, BackfillRoutingSnapshot? routing, CancellationToken ct)
+        {
+            if (job.Granularity != DataGranularity.Daily)
+                return;
+            // A policy replaces priority routing at acquisition. Check pending adjustments
+            // against that same policy and its current declarations before planning gaps.
+            using var gate = job.Options.SourcePolicy is { } policy
+                ? BackfillWorkerService.CreateSourcePolicyGate(policy, routing, composite, appConfig.Backfill?.SourceDeclarations, _log)
+                : null;
+            IEnumerable<IHistoricalDataProvider> candidates = gate is not null ? [gate]
+                : routing?.SelectProviders(job.PreferredProviders).Select(static entry => entry.Provider) ?? composite.Providers;
+            foreach (var symbol in job.Symbols)
+            {
+                var series = candidates.SelectMany(candidate => HistoricalAcquisitionEvidence.DailySeries(
+                    candidate, symbol, job.FromDate, job.ToDate)).Where(candidate => candidate.TracksWindows).ToArray();
+                bool Serves(string source, string? feed, HistoricalPriceBasis basis) =>
+                    series.Any(candidate => candidate.CanClose(source, feed, basis));
+                if (series.Length > 0 && writer.HasPendingAdjustment(symbol, job.ToDate, Serves, ct))
+                    throw new InvalidOperationException(
+                        $"{symbol} needs a full daily refresh across the adjusted history. Disable SkipExistingData and FillGapsOnly.");
+            }
+        }
+
         // Create job manager
         var jobManager = new BackfillJobManager(gapAnalyzer, requestQueue, jobsDirectory, _atomicFileWriter, _log, _captureRouting)
         {
+            ValidateGapJob = ValidateRepricing,
             RetainReceiptAsync = _retainReceiptAsync is null ? null : (job, ct) => _retainReceiptAsync(dataRoot, job, ct)
         };
 
@@ -1391,11 +1489,12 @@ public sealed class BackfillServiceFactory
             rateLimitTracker,
             jobsConfig,
             appConfig,
-            _barWriterFactory(dataRoot),
+            writer,
             _log,
             _symbolResolver)
         {
-            UsesActiveRouting = capturedRouting is not null
+            UsesActiveRouting = capturedRouting is not null,
+            ResolveSessionsAsync = ResolveSessionsAsync
         };
 
         return new BackfillServices(

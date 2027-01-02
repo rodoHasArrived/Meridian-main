@@ -59,6 +59,7 @@ balance: an amount the statement does not establish is null, never zero, and ref
 `FundStructure/ObservedBalanceSource.cs` those accepted from a read-only connection.
 `FundStructure/StatementTieOut.cs` names the retained checks of a statement comparison, whose outcome always
 comes from the two values; `Reconciliation/StatementTieOutDtos.cs` is its exact-decimal view.
+`PrivateCapital/PrivateAssetValuationDtos.cs` holds private asset valuations and the declared age of 100 days.
 
 In `Workstation/FinancingCostDtos.cs`, optional account and currency evidence carries
 signed decimal strings for the three full-period totals and each retained event. Absent
@@ -103,6 +104,11 @@ Chain DTE uses acquisition date when observation metadata exists, so an old sour
 extend the contract's time to expiration. API rows expose the verified multiplier, currency and
 instrument classification; absent legacy fields remain omitted.
 
+
+`UiApiRoutes.WorkstationResearchProjects` and its child routes address
+[scoped Strategy Builder projects](../../docs/engineering/plans/research-execution-modernization.md#workstation-operations).
+`StrategyBuilderJsonContext` owns their records and error codes. Regenerate dashboard contracts
+after editing these literals. A research attempt uses a separate ID from its published run.
 
 `UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
 
@@ -495,6 +501,10 @@ nullable value, oldest first) with a `HistoryBasis`; a null value is a day the s
 `LedgerJournalEntryDto.Execution` (`LedgerJournalExecutionLineageDto`) carries the order, fill and
 strategy run a posting recorded; absent for entries not posted from an execution. The execution
 journal-entries route returns the same DTO for a book's postings from a given fill or order.
+`LedgerMonthClosePeriodDto.Version` binds the [month inspector](../../docs/reference/api-reference.md#locked-month-evidence)
+to a lock without numeric conversion. `LedgerMonthCloseEvidenceDto` separates journals assigned to the period
+from the other journals retained through cutoff. It carries exact decimal text, optional currency evidence
+and the identity of the complete snapshot on every page.
 `Ledger/FiscalYearClosePlanDtos.cs` carries the read-only fiscal-year close plan: named blockers,
 per-period snapshot evidence, pre/post-closing trial balances, posted and proposed closing transfers,
 next-year openings and the plan hash (see `docs/domain/fiscal-year-close.md`).
@@ -685,6 +695,19 @@ a method; omission is rejected. Its typed review subject is produced by
 the old request wire shape; historical spine snapshots and approval subjects are unchanged.
 Completion does not grant posting authority without the original draft, independent approval,
 current period/position checks and atomic journal/lot commit.
+
+`Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+While blocked, draft costs may cover only the resolved lots. The attestation describes a preview until
+`Status` is `Posted`. The posted receipt identifies the cash journal or the first lot journal for a cashless opening.
+The optional `JournalEntryId` on a posted lot identifies its acquisition in the same period.
+Posted positions carry `LotQuantity` from the journals. Their `StatementQuantity` is null and
+`Matches` denotes acceptance at posting time. A same-date repeat returns the original receipt
+with an explanatory entry in `Notes`.
+`LotFileListIncomplete` signals that the recent file list could omit a retained file.
+
+`Ledger/LedgerStatementTradesDtos.cs` defines the review and posting of purchases and sales from accepted statements.
+
+`Ledger/LedgerYearTaxRecordDtos.cs` defines one book's tax record for a calendar year. Amounts are plain decimal text.
 
 `Ledger/LedgerDisposalTaxDtos.cs` defines shared, server-derived disposal and parcel tax results for
 the journal tax-results read route. It separates economic/recognized gain and deferred loss, exposes
@@ -3060,3 +3083,10 @@ Added by PR #3757 for the ADR-034 and ADR-033 consumers:
 - `EdgarIngestResult.IssuersLinked`.
 
 `AssetPositionBondValuationDto` adds exact-string clean/accrued/dirty and posted carrying components to the existing position read, with completeness, calculation identity, quotation and raw input/accounting evidence. `IBondIncomePreparationEvidenceStore.ReadVerifiedAsync` reopens an exact scoped prepared artifact without manufacturing posting authority. See [bond position valuation](../../docs/operators/bond-position-valuation.md).
+
+`EquityContractFeatureSet` composes preferred and convertible terms only at one canonical security
+revision. `PreferredDistributionClaimProjector` splits gross declared ordinary preferred distributions
+between explicit direct ownership and individually identified loan allocations. The projection
+requires scoped conserved beneficial units and reviewed identity metadata; it does not read source
+bytes, choose an effective declaration from event history, prove completeness, determine tax treatment
+or post journals. It is a calculation contract for a future authorized evidence reader.

@@ -73,6 +73,9 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         registry.Project(request with { SourceKind = StructuredCashFlowSourceKind.ClientProvided })
             .Blocker!.Code.Should().Be("UnsupportedInstrumentTreatment");
         synthetic.CallCount.Should().Be(1);
+        var ignored = registry.Project(request with { FactorObservations = [new(new DateOnly(2026, 9, 1), 0.95m)] });
+        ignored.Blocker!.Code.Should().Be("InstrumentEvidenceMismatch");
+        ignored.Schedule.Should().BeEmpty();
         synthetic.ChangeIdentity = true;
         registry.Project(request).Blocker!.Code.Should().Be("InstrumentEvidenceMismatch");
     }

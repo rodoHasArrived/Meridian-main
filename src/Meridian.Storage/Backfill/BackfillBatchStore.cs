@@ -93,6 +93,18 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
 {
     private const int CurrentVersion = 1;
 
+    /// <summary>Keep all received dates while distinguishing unfinished days from durable coverage.</summary>
+    public BackfillBatchRevision WithPartialSessions(IEnumerable<DateOnly> sessions)
+    {
+        var dates = sessions.Distinct().Order().ToArray();
+        if (dates.Length == 0)
+            return this;
+        if (dates.Except(Receipt.ReceivedSessions).Any())
+            throw new ArgumentException("An unfinished session must have a retained observation.", nameof(sessions));
+        var receipt = Receipt with { Status = "Partial", PartialSessions = dates };
+        return this with { Receipt = receipt with { RevisionId = Address(receipt) } };
+    }
+
     /// <summary>Binds optional source quality facts before rows are stamped with this content address.</summary>
     public BackfillBatchRevision WithInputEvidence(Meridian.Contracts.Operations.MarketDataInputEvidence input)
     {
@@ -105,7 +117,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         string provider, string? servingProvider, string feed, string instrument, string granularity,
         DateOnly? from, DateOnly? to, string? calendar, IReadOnlyList<DateOnly>? expected,
         IEnumerable<DateOnly> received, IEnumerable<string> rowHashes,
-        BackfillIntradayCoverage? intradayCoverage = null)
+        BackfillIntradayCoverage? intradayCoverage = null, BackfillTickerWindow? tickerWindow = null)
     {
         var receivedDates = received.Distinct().Order().ToArray();
         var expectedDates = expected?.Distinct().Order().ToArray();
@@ -117,6 +129,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
             feed.Trim().ToLowerInvariant(), instrument.Trim().ToUpperInvariant(), granularity,
             from, to, status, hashes.Length, HashRows(hashes), calendar, expectedDates, receivedDates)
         {
+            TickerWindow = tickerWindow,
             IntradayCoverage = intradayCoverage is null ? null : intradayCoverage with
             {
                 CompleteSessions = intradayCoverage.CompleteSessions.Distinct().Order().ToArray()
@@ -132,7 +145,7 @@ public sealed record BackfillBatchRevision(int SchemaVersion, BackfillBatchRecei
         _ => throw new ArgumentException("Backfill batch evidence requires a historical or aggregate bar.", nameof(item))
     };
 
-    private static string HashHistoricalRow(HistoricalBar bar)
+    internal static string HashHistoricalRow(HistoricalBar bar)
     {
         var retained = FormattableString.Invariant(
             $"daily|{bar.SessionDate:yyyy-MM-dd}|{bar.Open:G29}|{bar.High:G29}|{bar.Low:G29}|{bar.Close:G29}|{bar.Volume}|{bar.IsAdjusted}");

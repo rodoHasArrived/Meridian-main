@@ -81,7 +81,7 @@ public sealed partial class BacktestEngine(
         IProgress<BacktestProgressEvent>? progress,
         StudyReplayInputs? studyInputs,
         CancellationToken ct) =>
-        RunAsync(request, strategy, progress, studyInputs, null, ct);
+        RunAsync(request, strategy, progress, studyInputs, null, null, ct);
 
     internal async Task<BacktestResult> RunAsync(
         BacktestRequest request,
@@ -89,6 +89,7 @@ public sealed partial class BacktestEngine(
         IProgress<BacktestProgressEvent>? progress,
         StudyReplayInputs? studyInputs,
         IReadOnlyList<AssetEvent>? benchmarkOnly,
+        ReplayBarFingerprint? replayBars,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -152,6 +153,7 @@ public sealed partial class BacktestEngine(
 
         // A run bound to a sealed research working set reads only data the set sealed, unchanged.
         ResearchWorkingSetEvidence? workingSetEvidence = null;
+        ResearchWorkingSetManifest? workingSet = null;
         IReadOnlyList<ResearchWorkingSetEntry>? verifiedPartitions = null;
         // The warm-up reads from this date, so everything the strategy sees is verified, not only the window.
         var warmupStart = request.WarmupFrom;
@@ -174,6 +176,7 @@ public sealed partial class BacktestEngine(
                 throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
 
             verifiedPartitions = decision.VerifiedPartitions;
+            workingSet = decision.Manifest;
             workingSetEvidence = new ResearchWorkingSetEvidence(
                 decision.Manifest.WorkingSetId,
                 decision.Manifest.Name,
@@ -196,7 +199,7 @@ public sealed partial class BacktestEngine(
         var resolvedIdentities = new Dictionary<string, SecurityDetailDto?>(StringComparer.OrdinalIgnoreCase);
         var scheduleResolver = new HistoricalSessionScheduleResolver(
             _securityIdentity, identityAsOfUtc: replayIdentityAsOf, resolvedIdentities: resolvedIdentities);
-        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc);
+        var inputEvidence = new BacktestInputEvidence(request.DataRoot, scheduleResolver, request.DataReceivedThroughUtc, workingSet, replayBars);
 
         if (rawCanonical && universe.Count == 0)
             throw new InvalidOperationException("Canonical raw-price replay requires a nonempty historical-bar universe.");
@@ -430,7 +433,7 @@ public sealed partial class BacktestEngine(
         var totalDays = (request.To.ToDateTime(TimeOnly.MinValue) - request.From.ToDateTime(TimeOnly.MinValue)).Days + 1;
         var rollingState = new RollingMetricsState(portfolio.ComputeCurrentEquity());
         var dayAttempts = new HashSet<Guid>();
-        var historicalPriceBases = new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
+        var historicalPriceBases = replayBars?.PriceBases ?? new Dictionary<string, HistoricalPriceBasis>(StringComparer.OrdinalIgnoreCase);
 
         // An unmastered symbol is screened too: it is where a split is most likely to be missing.
         var splitDetector = new UnexplainedSplitDetector(
@@ -582,7 +585,10 @@ public sealed partial class BacktestEngine(
             benchmarkOnly ?? resolvedAssetEvents,
             canonicalActions, universe, storedActionSource, canonicalQueries,
             replayIdentityAsOf, new KnownOn(startedUtc));
-        if (await ComputeBenchmarkRelativeAsync(request, allSnapshots, benchmarkBasis, ct).ConfigureAwait(false) is { } benchmarkRelative)
+        // A refresh can finish during the strategy. The benchmark must use the
+        // same receipt cutoff that this run reports for a repeatable replay.
+        if (await ComputeBenchmarkRelativeAsync(request with { DataReceivedThroughUtc = inputEvidence.ReceivedThrough() },
+            allSnapshots, benchmarkBasis, inputEvidence.ReplayFrom, replayBars, ct).ConfigureAwait(false) is { } benchmarkRelative)
             metrics = metrics with { BenchmarkRelative = benchmarkRelative };
         sw.Stop();
 
@@ -718,8 +724,9 @@ public sealed partial class BacktestEngine(
         // The replayer validates every source record but spools only the request window, so a short
         // backtest over a long history no longer sorts and merges events it would discard. The
         // date filter below stays, with the same UTC-date rule, for injected sources.
+        var allowedSources = NormalizeBarSources(request.BarSources);
         sourceFactory ??= (root, symbols, token) =>
-            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, token);
+            ReadStoredEventsAsync(root, symbols, request.From, request.To, verifiedPartitions, inputEvidence, studyInputs, allowedSources, token);
         var sourceSymbols = new Dictionary<string, Dictionary<string, int>>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         for (var rank = 0; rank < replaySymbols.Count; rank++)
@@ -735,7 +742,6 @@ public sealed partial class BacktestEngine(
             symbols.TryAdd(symbol, rank);
         }
 
-        var allowedSources = NormalizeBarSources(request.BarSources);
         var streams = new List<IAsyncEnumerable<MarketEvent>>();
         foreach (var (sourceRoot, symbols) in sourceSymbols)
         {

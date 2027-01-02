@@ -1653,6 +1653,7 @@ export interface ReconciliationLineItemViewModel {
 }
 
 export interface ReconciliationComparisonViewState {
+  glOffsets?: import("@/components/accounting/GlOffsetDetails").GlOffsetReview;
   title: string;
   subtitle: string;
   statementHeading: string;

@@ -7,7 +7,10 @@ import {
   buildBboPanels, buildQuoteMetrics, formatMarketPrice, formatMarketSize,
   LIVE_QUOTES_EMPTY_VALUE, quoteVenue
 } from "./live-quotes-screen.bbo";
-import { liveQuoteTradeId, liveTradeChartEvidence, tradeQuantityUnit, tradeVenueLabel } from "./live-quotes-screen.trade-evidence";
+import {
+  isOffExchangeReport, liveQuoteTradeId, liveTradeChartEvidence, tradePrintLabel,
+  tradeQuantityUnit, tradeSequence, tradeSourceTime, tradeVenueLabel
+} from "./live-quotes-screen.trade-evidence";
 import type {
   IntradayMetrics,
   LiveQuotesDepthLevelDetailViewModel,
@@ -482,6 +485,11 @@ function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuo
   const sizeLabel = formatMarketSize(trade.exactSize ?? trade.size);
   const aggressorLabel = trade.aggressor || "Unreported";
   const venueLabel = tradeVenueLabel(trade);
+  const sourceTime = tradeSourceTime(trade);
+  const print = tradePrintLabel(trade);
+  const reported = isOffExchangeReport(trade);
+  const evidence = [reported ? venueLabel : null,
+    sourceTime !== trade.timestamp ? sourceTime : null].filter(Boolean);
   return {
     id,
     timeLabel: formatMarketTime(trade.timestamp),
@@ -492,12 +500,14 @@ function buildTradeRow(trade: TradeDataResponse, detailPanelId: string): LiveQuo
     venueLabel,
     detailPanelId,
     expanded: false,
-    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber}: ${sizeLabel} ${tradeQuantityUnit(trade)} at ${priceLabel}, ${aggressorLabel} aggressor, venue ${venueLabel}`,
-    selectAriaLabel: `Inspect ${trade.symbol} trade ${trade.sequenceNumber} at ${priceLabel}`
+    ariaLabel: `${trade.symbol} trade ${print}: ${sizeLabel} ${tradeQuantityUnit(trade)} at ${priceLabel}, ${aggressorLabel} aggressor, ${reported ? "reported by" : "venue"} ${venueLabel}`,
+    selectAriaLabel: [`Inspect ${trade.symbol} trade ${print} at ${priceLabel}`, ...evidence].join(" · ")
   };
 }
 
 function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewModel {
+  const sourceTime = tradeSourceTime(trade);
+  const print = tradePrintLabel(trade);
   const aggressor = trade.aggressor?.toLowerCase();
   const aggressorLabel = trade.aggressor || "Unreported";
   const venueLabel = tradeVenueLabel(trade);
@@ -514,19 +524,21 @@ function buildTradeDetail(trade: TradeDataResponse): LiveQuotesTradeDetailViewMo
   return {
     id: liveQuoteTradeId(trade),
     eyebrow: "Selected trade",
-    title: `${trade.symbol} print ${trade.sequenceNumber}`,
+    title: `${trade.symbol} print ${print}`,
     subtitle: `${formatMarketTime(trade.timestamp)} · ${venueLabel}`,
     description: `${sizeLabel} ${tradeQuantityUnit(trade)} printed at ${priceLabel}. Aggressor: ${aggressorLabel}.`,
     statusLabel: aggressorLabel,
     statusBadgeVariant,
-    ariaLabel: `${trade.symbol} trade ${trade.sequenceNumber} detail`,
+    ariaLabel: `${trade.symbol} trade ${print} detail`,
     fields: [
       { label: "Price", value: priceLabel },
       { label: "Size", value: sizeLabel },
-      { label: "Sequence", value: String(trade.sequenceNumber) },
+      { label: "Sequence", value: tradeSequence(trade) ?? LIVE_QUOTES_EMPTY_VALUE },
       { label: "Stream", value: streamLabel },
-      { label: "Venue", value: venueLabel },
-      { label: "Timestamp", value: formatMarketTime(trade.timestamp) }
+      { label: isOffExchangeReport(trade) ? "Reported by" : "Venue", value: venueLabel },
+      { label: "Timestamp", value: formatMarketTime(trade.timestamp) },
+      ...(trade.origin?.tradeId ? [{ label: "Trade ID", value: trade.origin.tradeId }] : []),
+      ...(sourceTime !== trade.timestamp ? [{ label: "Source time", value: sourceTime }] : [])
     ]
   };
 }

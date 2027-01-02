@@ -11,6 +11,37 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed class YahooFinanceHistoricalDataProviderTests
 {
     [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public async Task DailyCloseUsesTheExchangeDateAtDispatch(int day, bool provisional)
+    {
+        using var http = CreateHttpClient(_ => CreateJsonResponse(
+            BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [1], [10])));
+        using var provider = new YahooFinanceHistoricalDataProvider(http)
+        {
+            Clock = new DailyClock(new DateTimeOffset(2024, 1, day, 15, 0, 0, TimeSpan.Zero))
+        };
+        var result = await Meridian.Infrastructure.Adapters.Core.HistoricalAcquisitionEvidence.AcquireAsync(provider, "ABC", null, null);
+        Assert.Equal(provisional, Assert.Single(result.Bars).AggregateWindow!.IsPartial);
+        Assert.Equal(provisional, result.Attestation.Completeness == Meridian.ProviderSdk.HistoricalAcquisitionCompleteness.Partial);
+    }
+
+    private sealed class DailyClock(DateTimeOffset instant) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => instant;
+    }
+
+    [Fact]
+    public async Task DailyChartCannotRelabelAnotherInstrument()
+    {
+        using var http = CreateHttpClient(_ => CreateJsonResponse(
+            BuildDailyResponse("XYZ", [1704205800], [10], [11], [9], [10], [1], [10])));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        await Assert.ThrowsAsync<Meridian.Core.Exceptions.DataProviderException>(
+            () => provider.GetDailyBarsAsync("ABC", null, null));
+    }
+
+    [Theory]
     [InlineData("null")]
     [InlineData("0")]
     [InlineData("-1")]

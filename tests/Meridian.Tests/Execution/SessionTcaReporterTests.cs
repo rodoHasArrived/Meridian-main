@@ -163,6 +163,124 @@ public sealed class SessionTcaReporterTests
     }
 
     [Fact]
+    public void Generate_MixedTape_PreservesQuotedPricesAndBothCommissionDenominators()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 14, 30, 0, TimeSpan.Zero);
+        // The two buy reports arrive out of order. Cumulative 1 then 3 means 1 at $2
+        // and 2 at $4. The 100x multiplier affects principal but not the quoted VWAP.
+        var fills = new[]
+        {
+            MakeFill("OPT", OrderSide.Buy, 3m, 4m, null, "buy", start.AddSeconds(5))
+                with { LotMultiplier = 100m, HasOrderTerms = true, OrderLimitPrice = 4m },
+            MakeFill("BOND", OrderSide.Sell, 1_000m, 99m, 0m, "bond", start.AddSeconds(2))
+                with { UsesFaceValuePercentageOfPar = true },
+            MakeFill("OPT", OrderSide.Buy, 1m, 2m, 0.20m, "buy", start.AddSeconds(1), ExecutionReportType.PartialFill, 3m)
+                with { LotMultiplier = 100m, HasOrderTerms = true, OrderLimitPrice = 2.5m },
+            MakeFill("OPT", OrderSide.Sell, 0.5m, 6m, -0.03m, "sell", start.AddSeconds(3))
+                with { LotMultiplier = 100m },
+            MakeFill("bond", OrderSide.Sell, 10m, 100m, null, "other", start.AddSeconds(4))
+                with { UsesFaceValuePercentageOfPar = true }
+        };
+        var orders = new[] { MakeOrder("buy", "OPT", OrderSide.Buy, 3m, createdAt: start) };
+
+        var report = SessionTcaReporter.Generate("s", "strategy", fills, orders);
+
+        // $0.17 over $2,300 total versus $200 + $300 + $990 with reported fees.
+        report.CostSummary.Should().Be(new SessionTcaCostSummary(0.17m, 1_000m, 1_300m, 2_300m, 0.74, 5, 2, 3)
+        {
+            CommissionCoverage = new(3, 1_490m, 0.17m)
+        });
+        report.CostSummary.CommissionCoverage.ReportedRateBps.Should().Be(1.14m);
+        report.SymbolSummaries.Should().HaveCount(3);
+        report.SymbolSummaries[0].Should().Be(new SessionSymbolTcaSummary("OPT", 1_000m, 300m, 3.3333m, 6m, 0.17m, 1.31, 3)
+        {
+            CommissionCoverage = new(2, 500m, 0.17m)
+        });
+        report.SymbolSummaries.Single(s => s.Symbol == "BOND").CommissionCoverage.Should().Be(new SessionCommissionCoverage(1, 990m, 0m));
+        report.SymbolSummaries.Single(s => s.Symbol == "bond").CommissionCoverage.ReportedRateBps.Should().BeNull();
+        report.Outliers.Should().Equal(new SessionTcaFillOutlier("buy", "OPT", 200m, 0.20m, 10, start.AddSeconds(1)));
+        // 2,000 bps improvement on $200 and none on $800. Median of 1 and 5 seconds.
+        report.ExecutionQuality.Should().Be(new SessionTcaExecutionQuality(1, 400, 3, 2) { BenchmarkedFillCount = 2 });
+    }
+
+    [Fact]
+    public void Generate_AccumulatesSignedCommissionsInTapeOrderAtEachLevel()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 14, 30, 0, TimeSpan.Zero);
+        var report = SessionTcaReporter.Generate("s", "strategy",
+        [
+            MakeFill("A", OrderSide.Buy, 1m, 100m, 10m, "first", start),
+            MakeFill("B", OrderSide.Buy, 1m, 100m, 1e-28m, "second", start.AddSeconds(1)),
+            MakeFill("A", OrderSide.Sell, 1m, 100m, -10m, "third", start.AddSeconds(2))
+        ]);
+
+        // Decimal rounds 10 + 1e-28 to 10 before the rebate. Summing symbol totals
+        // instead would cancel A first and incorrectly carry B's residue into the session.
+        report.CostSummary.TotalCommissions.Should().Be(0m);
+        report.CostSummary.CommissionCoverage.Should().Be(new SessionCommissionCoverage(3, 300m, 0m));
+        report.SymbolSummaries[0].Symbol.Should().Be("B");
+        report.SymbolSummaries[0].TotalCommission.Should().Be(1e-28m);
+    }
+
+    [Theory]
+    [InlineData(6000, false)]
+    [InlineData(6001, true)]
+    public void Generate_ComparesUnroundedRateStrictlyAboveThreeTimesEvenSampleMedian(int milliBps, bool flagged)
+    {
+        // On $10,000 the fee in dollars equals the rate in bps. The median is (1 + 3) / 2.
+        var start = new DateTimeOffset(2026, 12, 1, 14, 30, 0, TimeSpan.Zero);
+        var fills = new[] { 0m, 1m, 3m, milliBps / 1_000m }
+            .Select((fee, index) => MakeFill("A", OrderSide.Buy, 100m, 100m, fee, $"order-{index}", start.AddSeconds(index))).ToArray();
+
+        var outliers = SessionTcaReporter.Generate("s", "strategy", fills).Outliers;
+
+        if (flagged)
+            outliers.Should().ContainSingle().Which.CommissionRateBps.Should().Be(6);
+        else
+            outliers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Generate_ParQuoteBelowDecimalPrecision_RetainsFeeWithoutInventingARate()
+    {
+        // The quote converts to a fraction of par before multiplication by face.
+        // In decimal, 1e-28 / 100 rounds to zero whereas (100 * 1e-28) / 100 does not.
+        var fill = MakeFill("BOND", OrderSide.Buy, 100m, 1e-28m, 1m, "bond",
+            new DateTimeOffset(2026, 6, 1, 14, 30, 0, TimeSpan.Zero)) with
+        {
+            UsesFaceValuePercentageOfPar = true,
+            LotMultiplier = 100m
+        };
+
+        var report = SessionTcaReporter.Generate("s", "strategy", [fill]);
+
+        report.CostSummary.CommissionCoverage.Should().Be(new SessionCommissionCoverage(1, 0m, 1m));
+        report.CostSummary.CommissionCoverage.ReportedRateBps.Should().BeNull();
+        report.CostSummary.CommissionRateBps.Should().Be(0);
+        report.SymbolSummaries.Should().ContainSingle().Which.CommissionCoverage.Should().Be(report.CostSummary.CommissionCoverage);
+        report.Outliers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Generate_MalformedTape_ReportsSessionErrorsThenInvalidSymbolsBeforeQuotedWeights()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 14, 30, 0, TimeSpan.Zero);
+        var missingSymbol = MakeFill(null!, OrderSide.Buy, 1m, 0.1m, decimal.MaxValue, "missing", start.AddSeconds(1));
+
+        // The session commission rate overflows before the missing symbol is inspected.
+        Assert.Throws<OverflowException>(() => SessionTcaReporter.Generate("s", "strategy", [missingSymbol]));
+
+        // At 2% of par the principal fits, but the unscaled quoted price times face overflows.
+        // A missing key anywhere in the tape is reported before symbol-specific arithmetic.
+        var bond = MakeFill("BOND", OrderSide.Buy, decimal.MaxValue, 2m, 1m, "bond", start) with
+        {
+            UsesFaceValuePercentageOfPar = true
+        };
+        Assert.Throws<ArgumentNullException>(() =>
+            SessionTcaReporter.Generate("s", "strategy", [bond, missingSymbol with { Commission = null }]));
+    }
+
+    [Fact]
     public void Generate_FlagsCommissionOutliersAboveMedianMultiple()
     {
         var fills = new[]

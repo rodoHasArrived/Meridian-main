@@ -69,9 +69,18 @@ public static partial class WorkstationEndpoints
             }
             var after = await passive.CaptureAsync(book.LedgerBookId, book.FundStructureNodeId,
                 run.StrategyId, run.RunId, ids, ct).ConfigureAwait(false);
-            if (!before.SameEvidence(after) || results.Count > 0
-                && await ledger.GetPeriodAsync(periodId, ct).ConfigureAwait(false) != period)
+            if (!before.SameEvidence(after))
                 return null;
+            if (results.Count > 0)
+            {
+                // A fee commit or correction can change the effective components without changing
+                // the handoff WAL or period. Never return a mixed observation in that interval.
+                var current = await ledger.ReadUncorrectedFillReceiptsAsync(scope.TenantId, book.LedgerBookId,
+                    periodId, batches, ct).ConfigureAwait(false);
+                if (!FillJournalReceipt.SameEvidence(receipts.Values, current)
+                    || await ledger.GetPeriodAsync(periodId, ct).ConfigureAwait(false) != period)
+                    return null;
+            }
             return results;
         }
         catch (Exception) when (!ct.IsCancellationRequested)

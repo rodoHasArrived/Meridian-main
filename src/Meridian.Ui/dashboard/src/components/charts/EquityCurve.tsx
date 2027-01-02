@@ -39,6 +39,8 @@ export interface EquityCurveProps extends ChartA11yProps {
   onCrosshairChange?: (index: number | null) => void;
   /** Emit the activated point index (click, Enter, or Space). */
   onPointActivate?: (index: number) => void;
+  /** Space in pixels for formatted value labels. Match adjacent chart panes. */
+  leftGutter?: number;
   /** Approx. number of value gridlines. @default 6 */
   valueTicks?: number;
   /** Keep the domain wider than the displayed precision on nearly flat paths. */
@@ -69,6 +71,7 @@ export function EquityCurve({
   crosshairIndex = null,
   onCrosshairChange,
   onPointActivate,
+  leftGutter = 64,
   valueTicks = 6,
   minValuePadding = 0,
   crosshairLabel = "Move crosshair across equity points; activate to drill into the selected point",
@@ -83,7 +86,7 @@ export function EquityCurve({
   const [plotRef, size] = useChartSize({ width: 960, height: 460 });
   const W = size.width;
   const H = size.height;
-  const axisL = 64;
+  const axisL = Math.min(leftGutter, Math.max(64, W / 3));
   const padT = 14;
   const padR = 12;
   const axisB = 28;

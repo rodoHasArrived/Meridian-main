@@ -21,8 +21,20 @@ public sealed class TradeFillInvestigation
         if (Volatile.Read(ref _store) is not { } store)
             return null;
         var snapshot = await store.CaptureAsync(book, account, strategy, run, fills, ct).ConfigureAwait(false);
-        if (snapshot != null && Volatile.Read(ref _failures) is { } failures && failures.ScopeIdentity == snapshot.Scope)
-            snapshot.PublisherHolds = await failures.ReadHoldIdsAsync(snapshot.Rows, ct).ConfigureAwait(false);
+        if (snapshot is not null)
+        {
+            // A legacy WAL "posted" marker is not positive journal-component acknowledgement.
+            var acknowledgedIds = snapshot.Rows.Where(pair => pair.Value.Stage == "Acknowledged"
+                    && pair.Value.Fill.Origin is not null).Select(pair => pair.Key).ToArray();
+            if (acknowledgedIds.Length > 0)
+            {
+                var evidence = await store.ReadEvidenceAsync(account, book, acknowledgedIds, ct, nonBlocking: true).ConfigureAwait(false);
+                if (evidence?.Scope == snapshot.Scope)
+                    snapshot.Acknowledgements = evidence.Acknowledged.ToDictionary(receipt => receipt.FillId);
+            }
+            if (Volatile.Read(ref _failures) is { } failures && failures.ScopeIdentity == snapshot.Scope)
+                snapshot.PublisherHolds = await failures.ReadHoldIdsAsync(snapshot.Rows, ct).ConfigureAwait(false);
+        }
         return snapshot;
     }
 }
@@ -37,6 +49,8 @@ public sealed class TradeFillSnapshot
         => (_directory, Scope, Rows, Conflicts) = (directory, scope, rows, conflicts);
 
     internal IReadOnlySet<Guid>? PublisherHolds { get; set; }
+    internal IReadOnlyDictionary<Guid, TradeFillAcknowledgement> Acknowledgements { get; set; }
+        = new Dictionary<Guid, TradeFillAcknowledgement>();
     public TradeFillPostingScopeIdentity Scope { get; }
     internal IReadOnlyDictionary<Guid, RetainedHandoff> Rows { get; }
     internal IReadOnlySet<Guid> Conflicts { get; }
@@ -44,6 +58,9 @@ public sealed class TradeFillSnapshot
     public bool SameEvidence(TradeFillSnapshot? other) => other != null && Scope == other.Scope
         && (PublisherHolds is null ? other.PublisherHolds is null :
             other.PublisherHolds != null && PublisherHolds.SetEquals(other.PublisherHolds))
+        && Acknowledgements.Count == other.Acknowledgements.Count
+        && Acknowledgements.All(p => other.Acknowledgements.TryGetValue(p.Key, out var receipt)
+            && p.Value.ReceiptHash == receipt.ReceiptHash)
         && Conflicts.SetEquals(other.Conflicts) && Rows.Count == other.Rows.Count
         && Rows.All(p => other.Rows.TryGetValue(p.Key, out var row) && p.Value == row);
 

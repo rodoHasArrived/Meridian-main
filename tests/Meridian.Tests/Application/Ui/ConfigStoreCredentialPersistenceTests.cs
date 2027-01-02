@@ -28,6 +28,7 @@ public sealed class ConfigStoreCredentialPersistenceTests : IDisposable
     [InlineData("feature-overrides")]
     [InlineData("configuration-service")]
     [InlineData("wizard-static")]
+    [InlineData("wizard-generated-over-legacy")]
     [InlineData("wizard-step")]
     public async Task ProductionWrites_RefuseLegacySecretsAndLeaveOriginalDocumentUnchanged(string operation)
     {
@@ -44,6 +45,8 @@ public sealed class ConfigStoreCredentialPersistenceTests : IDisposable
             "required-update" => () => store.UpdateRequiredAsync(current => (current with { Compress = true }, true)),
             "feature-overrides" => () => store.SaveFeatureCapabilityOverridesAsync(new Dictionary<string, bool> { ["Synthetic"] = true }),
             "wizard-static" => () => Task.Run(() => ConfigurationWizard.WriteConfiguration(legacy, ConfigPath, ownershipPolicy: Required)),
+            "wizard-generated-over-legacy" => () => Task.Run(() => ConfigurationWizard.WriteConfiguration(
+                new AppConfig(), ConfigPath, ownershipPolicy: Required, generated: true)),
             "wizard-step" => () => new SaveConfigurationStep(new StringWriter(), new StringReader("y\n"),
                 path => new ConfigStore(path ?? ConfigPath, Required)).ExecuteAsync(new WizardContext { FinalConfig = legacy }, CancellationToken.None),
             _ => () => new ConfigurationService(ownershipPolicy: Required).SaveConfigAsync(legacy, ConfigPath)
@@ -304,18 +307,18 @@ public sealed class ConfigStoreCredentialPersistenceTests : IDisposable
     }
 
     [Fact]
-    public async Task DevelopmentInteractiveSetup_PreservesValidationAndReviewCompatibility()
+    public async Task DevelopmentInteractiveSetup_ChecksReferenceAccessAndRedactsOnlyThePreview()
     {
         var output = new StringWriter();
         var calls = 0;
         var context = new WizardContext
         {
-            DataSource = new DataSourceSelection { DataSource = DataSourceKind.Alpaca, Alpaca = new(KeyId: "synthetic-key", SecretKey: "synthetic-secret") }
+            DataSource = new DataSourceSelection { DataSource = DataSourceKind.Polygon, Polygon = new(ApiKey: "synthetic-secret") }
         };
         var validator = new ValidateCredentialsStep(output, new StringReader(""), new(false), (_, _) =>
         {
             calls++;
-            return Task.FromResult<CredentialValidationService.ValidationResult?>(new("Alpaca", true, "Synthetic validation", null, TimeSpan.Zero));
+            return Task.FromResult<CredentialValidationService.ValidationResult?>(new("Polygon", true, "Synthetic validation", null, TimeSpan.Zero));
         });
         var reviewer = new ReviewConfigurationStep(output, new StringReader("\n"), new(false));
 
@@ -324,7 +327,30 @@ public sealed class ConfigStoreCredentialPersistenceTests : IDisposable
 
         calls.Should().Be(1);
         context.FinalConfig.Should().NotBeNull();
-        output.ToString().Should().Contain("synthetic-secret");
+        context.FinalConfig!.Polygon.Should().Be(context.DataSource!.Polygon);
+        context.FinalConfig.Polygon!.ApiKey.Should().Be("synthetic-secret");
+        output.ToString().Should().Contain("[redacted]").And.NotContain("synthetic-secret")
+            .And.Contain("unverified");
+    }
+
+    [Fact]
+    public async Task DevelopmentReview_KeepsNestedKeysOutOfTheDisplayCopy()
+    {
+        var output = new StringWriter();
+        var context = new WizardContext
+        {
+            DataSource = new DataSourceSelection
+            {
+                DataSource = DataSourceKind.Polygon,
+                Polygon = new(ApiKey: "qa-polygon-private", SubscribeQuotes: true)
+            },
+            Backfill = new(Providers: new(Tiingo: new(ApiToken: "qa-backfill-private")))
+        };
+        var reviewer = new ReviewConfigurationStep(output, new StringReader("n\n"), new(false));
+        (await reviewer.ExecuteAsync(context, CancellationToken.None)).Status.Should().Be(WizardStepStatus.Cancelled);
+        context.FinalConfig!.Polygon!.ApiKey.Should().Be("qa-polygon-private");
+        context.FinalConfig.Backfill!.Providers!.Tiingo!.ApiToken.Should().Be("qa-backfill-private");
+        output.ToString().Should().NotContain("qa-polygon").And.NotContain("qa-backfill").And.Contain("[redacted]");
     }
 
     public void Dispose()

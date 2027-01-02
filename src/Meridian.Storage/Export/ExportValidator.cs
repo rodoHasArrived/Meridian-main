@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Core.Logging;
 using Meridian.Storage.Policies;
@@ -124,7 +125,7 @@ public sealed class ExportValidator
         };
 
         var sourceBytes = FindMatchingSourceFiles(request)
-            .Sum(f => new FileInfo(f).Length);
+            .Sum(f => new FileInfo(f.Path).Length);
 
         return (long)(sourceBytes * ratio);
     }
@@ -172,38 +173,50 @@ public sealed class ExportValidator
         foreach (var file in FindMatchingSourceFiles(request))
         {
             ct.ThrowIfCancellationRequested();
-            count += await CountLinesAsync(file, ct);
+            count += await CountLinesAsync(file.Path, file.ExecutionTime ? request : null, ct);
         }
 
         return count;
     }
 
-    private static async Task<long> CountLinesAsync(string path, CancellationToken ct)
+    private static async Task<long> CountLinesAsync(string path, ExportRequest? executionWindow, CancellationToken ct)
     {
         try
         {
             await using var source = File.OpenRead(path);
             using var reader = new StreamReader(CompressedJsonlStream.Decompress(source, path));
             long lines = 0;
-            while (await reader.ReadLineAsync(ct) is not null)
+            while (await reader.ReadLineAsync(ct) is { } line)
+            {
+                if (executionWindow is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(line))
+                        continue;
+                    using var doc = JsonDocument.Parse(line);
+                    if (!AnalysisExportService.InObservationWindow(doc.RootElement, executionWindow, true, out _))
+                        continue;
+                }
                 lines++;
+            }
             return lines;
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
             return 0;
         }
     }
 
-    private IEnumerable<string> FindMatchingSourceFiles(ExportRequest request)
+    private IEnumerable<(string Path, bool ExecutionTime)> FindMatchingSourceFiles(ExportRequest request)
     {
         if (!Directory.Exists(_dataRoot))
-            return Array.Empty<string>();
+            return [];
 
+        var lean = request.CustomProfile is { } custom ? custom.Format == ExportFormat.Lean :
+            string.Equals(request.ProfileId, "quantconnect-lean", StringComparison.OrdinalIgnoreCase);
         return JsonlSourcePatterns
             .SelectMany(pattern => Directory.GetFiles(_dataRoot, pattern, SearchOption.AllDirectories))
             .Distinct(GetPathComparer())
@@ -217,8 +230,10 @@ public sealed class ExportValidator
                                 request.EventTypes.Contains(
                                     candidate.Metadata!.EventType,
                                     StringComparer.OrdinalIgnoreCase))
-            .Where(candidate => OverlapsPartition(request, candidate.Metadata!.Date))
-            .Select(static candidate => candidate.Path);
+            .Select(candidate => (candidate.Path, candidate.Metadata!.Date, ExecutionTime: lean &&
+                string.Equals(candidate.Metadata.EventType, "Trade", StringComparison.OrdinalIgnoreCase)))
+            .Where(candidate => OverlapsPartition(request, candidate.Date, candidate.ExecutionTime ? 1 : 0))
+            .Select(static candidate => (candidate.Path, candidate.ExecutionTime));
     }
 
     // A monthly path denotes an interval, not a single day. Only widen the scan

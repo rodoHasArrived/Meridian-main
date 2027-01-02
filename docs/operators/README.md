@@ -56,6 +56,7 @@ and check the same release commit against [Implementation and Readiness](../prod
 | First local setup | [Start](../start/README.md) | fastest contributor/operator orientation |
 | What works on this installation, and what to configure next | [Setup Assistant](setup-assistant.md) | goal-based capability readiness, ordered setup steps, deferrals, and drift after upgrades |
 | Product operating scope | [Meridian Design Document](../product/meridian-design-document.md) | stakeholder design context for operator posture |
+| Database maintenance windows | [Plan the lock window](data-layer-windows.md) | identify conflicting locks, budget downtime and rehearse recovery |
 | Daily operator controls | [Operator Preflight](preflight-checklist.md) | startup, authenticated checks, expected results, and failure recovery |
 | Adapter implementation readiness | [Generated Adapter Readiness Matrix](../source/generated/adapter-readiness-matrix.md) | credentials, SDK dependencies, capability claims, risks, degradation behavior, evidence, and next actions; source readiness does not confer operator certification |
 | Xero and NetSuite GL evidence | [External GL Providers](./external-gl-providers.md) | credential setup, import boundaries, and controlled export certification |
@@ -94,7 +95,13 @@ and check the same release commit against [Implementation and Readiness](../prod
 | A run disagrees with Accounting | [Investigate a strategy run](strategy-run-evidence.md) | check run identity, first loss, retained fills, projected cash, journal source and date |
 | Historical journal legs missing their currency | [Ledger Currency Backfill](./ledger-currency-backfill.md) | why legs are currency-blind, what the repair may assert, and the survey/affirm workflow |
 | Retained data blocks tenant enforcement | [Fund Structure Tenant Backfill](fund-structure-tenant-backfill.md) | inventory, attribution, quarantine, and strict-startup checks |
+| Open a tenant reader pool | [Verify the reader login](tenant-reader-cutover.md) | authenticated journal and reporting identities, least privilege, visibility and rotation |
 | Classify statement activity and prepare journals | [Statement accounting](./statement-accounting.md) | source coverage, reviewed treatments, rule promotion, interrupted preparation and period close |
+| Start an account's books | [Opening balances](./account-opening.md) | closing statement, lot file, differences, posting |
+| Let one person prepare and approve a book | [Approval by one person](./one-person-approval.md) | setting for each book, self-attested labels, reopening a month |
+| Post purchases and sales from statements | [Purchases and sales](./statement-trades.md) | lots sold, sale method, matched orders, trades that need attention |
+| See what a month still needs before it can be locked | [What a month still needs](./monthly-close.md) | expected statements, open items, books against the statement, closing to posting |
+| Review gains, income and lots for a tax year | [Tax record](./tax-record.md) | open items, ledger check, limits |
 | Scheduled bank and custody files, REST deliveries | [Review the statement inbox](./reconciliation-operations.md#review-a-scheduled-file-or-a-rest-delivery) | configure pickup, verify a complete delivery and recover an interrupted review |
 | Statement intake through reconciliation report | [Statement Reconciliation Report Operations](./statement-reconciliation-report-operations.md) | exact accounting scope, Operations Continuity and canonical-queue handoff, JSON/CSV verification, and recovery; the [bank statement lifecycle](./statement-reconciliation-report-operations.md#bank-statement-lifecycle-at-a-glance) covers preview, publication, retry, ledger comparison and preview-only fee and interest journals |
 | Coupon, interest and principal collections | [Book Receipt Queue](book-receipt-queue.md) | accepted holding-sized expectations, provider cash, posted allocations, daily observations and reversal casework |

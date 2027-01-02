@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Text.Json;
+using Meridian.Contracts.Domain;
 using Meridian.Core.Logging;
 using Meridian.FSharp.Canonicalization;
 using Serilog;
@@ -32,6 +33,10 @@ public sealed class VenueMicMapper
         _map = map;
         Version = version;
     }
+
+    internal bool Matches(VenueMicMapper other) => ReferenceEquals(this, other) ||
+        (Version == other.Version && _map.Count == other._map.Count &&
+            _map.All(pair => other._map.TryGetValue(pair.Key, out var mic) && mic == pair.Value));
 
     /// <summary>
     /// Loads the venue mapping from a JSON file.
@@ -92,6 +97,28 @@ public sealed class VenueMicMapper
             return null;
         }
         return VenueMappingRules.TryMapVenue(_map, rawVenue, provider);
+    }
+
+    /// <summary>
+    /// Alpaca stock participants are feed-specific. SIP B is Nasdaq BX and BOATS B
+    /// is Blue Ocean ATS. Never use a SIP fallback for a derived overnight venue.
+    /// </summary>
+    public string? TryMapVenue(string? rawVenue, string provider, string? feed)
+    {
+        if (rawVenue is null)
+            return null;
+        if (feed is null || !string.Equals(provider, MarketDataSources.Alpaca, StringComparison.OrdinalIgnoreCase))
+            return TryMapVenue(rawVenue, provider);
+
+        return feed switch
+        {
+            "sip" or "delayed_sip" => _map.TryGetValue(("ALPACA:SIP", rawVenue.ToUpperInvariant()), out var mic)
+                ? mic : TryMapVenue(rawVenue, provider),
+            "iex" when rawVenue == "V" => TryMapVenue(rawVenue, provider),
+            "boats" => TryMapVenue(rawVenue, "ALPACA:BOATS"),
+            "overnight" => TryMapVenue(rawVenue, "ALPACA:OVERNIGHT"),
+            _ => null
+        };
     }
 
     /// <summary>

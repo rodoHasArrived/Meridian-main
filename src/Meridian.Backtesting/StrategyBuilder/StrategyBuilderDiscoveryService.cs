@@ -694,6 +694,8 @@ public sealed partial class StrategyBuilderDiscoveryService(
                 sources);
         }
 
+        if (HistoricalBarVersions.ProjectionProblem(stored) is { } problem)
+            return Empty(problem, sources);
         var sessions = stored.GroupBy(bar => bar.SessionDate).OrderBy(group => group.Key).ToArray();
         var revised = sessions.Count(group => group.Count() > 1);
         var chosen = sessions.Select(group => group.OrderBy(bar => bar.SequenceNumber).Last()).ToArray();

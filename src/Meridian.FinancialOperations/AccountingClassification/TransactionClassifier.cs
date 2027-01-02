@@ -119,6 +119,8 @@ public sealed class TransactionClassifier
             return new(source, ClassificationStatus.Unsupported, "Review foreign-currency activity under the book's FX policy.");
         if (LedgerCurrencyRounding.RoundCurrency(row.CashAmount, _currency) != row.CashAmount)
             return new(source, ClassificationStatus.Unsupported, "The amount exceeds the book currency precision.");
+        if (StatementTradeLedger.IsTrade(source))
+            return new(source, ClassificationStatus.Unsupported, "Post this purchase or sale in Accounting → Close → Purchases and sales.");
         if (row.RelatedTransactionId is not null || row.ReceiptAllocations is not null || row.ObligationKey is not null ||
             row.ProjectedCashFlowId.HasValue || row.BankSource is not null || row.Quantity != 0 || row.Price != 0 ||
             row.FeesCommission is not (null or 0) || row.OrderId is not null)
@@ -144,7 +146,7 @@ public sealed class TransactionClassifier
             return new(source, ClassificationStatus.Ambiguous, result.Reason);
         var selected = matched[0];
         return Check(source, selected.Definition.Treatment,
-            $"Rule {selected.RuleId:D} v{selected.Revision}, approved by {selected.Approval!.PromotedBy}, matched {selected.Definition.Institution}, " +
+            $"Rule {selected.RuleId:D} v{selected.Revision}, approved by {selected.Approval!.PromotedBy}{(selected.Approval.SelfAttested ? $" ({SelfAttestedStep.Label.ToLowerInvariant()})" : "")}, matched {selected.Definition.Institution}, " +
             $"{movement.TransactionType}, {movement.Currency}, {(selected.Definition.Inflow ? "inflow" : "outflow")} and " +
             $"description {(selected.Definition.Prefix ? "prefix" : "exact")} “{selected.Definition.Description}” at priority {selected.Definition.Priority}.",
             selected, null);

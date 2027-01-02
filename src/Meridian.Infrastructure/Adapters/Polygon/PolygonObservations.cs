@@ -7,6 +7,28 @@ namespace Meridian.Infrastructure.Adapters.Polygon;
 
 internal static class PolygonObservations
 {
+    // Stock trades and price reports share a channel and the same provider
+    // sequence space. Keep all native evidence, including zero reported size.
+    public static EquityPriceReport? PriceReport(string symbol, DateTimeOffset timestamp, string? venue,
+        TradeOrigin origin, long sequence, string[]? conditions, decimal price, long size, decimal? exact, bool historical)
+    {
+        if (conditions is null || EquityPriceReport.ClassifyPolygon(conditions) is not { } kind)
+            return null;
+        if (conditions.Count(static c => c is "15" or "16" or "38") != 1 ||
+            origin.Tape is not ("1" or "2" or "3") || origin.Exchange?.Id is not > 0 ||
+            string.IsNullOrWhiteSpace(venue) || string.IsNullOrWhiteSpace(origin.TradeId) ||
+            origin.TradeId.Length > 128 || origin.TradeId.Any(char.IsControl) || sequence <= 0 ||
+            origin.ReportingFacilityId < 0 || price <= 0 || size < 0 || exact < 0)
+            throw new JsonException("Invalid Massive stock price report.");
+        return new(timestamp, symbol, kind, origin.Feed, venue, origin.Tape, origin.TradeId,
+            price, size, conditions, (byte)((origin.SipNanoseconds ?? 0) % 100), historical)
+        {
+            Origin = origin,
+            SequenceNumber = sequence,
+            ExactReportedSize = exact
+        };
+    }
+
     // CTA / UTP report up to six fractional digits. Decimal.TryParse alone silently
     // rounds over-precise inputs. Reject malformed evidence even alongside a valid integer.
     public static decimal? Exact(JsonElement message, string name)

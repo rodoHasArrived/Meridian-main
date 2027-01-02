@@ -37,7 +37,7 @@ public sealed class GovernanceExceptionService
             if (breakResult.IsMatch)
                 continue;
 
-            var severity = ClassifySeverity(breakResult);
+            var severity = MapBreakSeverity(ReconciliationBreakRules.GovernanceSeverity(breakResult));
             var exception = new GovernanceException(
                 ExceptionId: Guid.NewGuid(),
                 RunId: runId,
@@ -135,42 +135,15 @@ public sealed class GovernanceExceptionService
         return true;
     }
 
-    private static GovernanceExceptionSeverity ClassifySeverity(PortfolioLedgerCheckResultDto result)
+    private static GovernanceExceptionSeverity MapBreakSeverity(BreakSeverity value) => value.Tag switch
     {
-        if (TryMapSeverity(result.Severity, out var severity))
-        {
-            return severity;
-        }
-
-        var abs = Math.Abs(result.Variance);
-
-        return result.Category switch
-        {
-            "currency_mismatch" or "missing_ledger_coverage" when abs > 100_000m => GovernanceExceptionSeverity.Critical,
-            "missing_ledger_coverage" or "missing_portfolio_coverage" => GovernanceExceptionSeverity.High,
-            "amount_mismatch" when abs > 50_000m => GovernanceExceptionSeverity.Critical,
-            "amount_mismatch" when abs > 10_000m => GovernanceExceptionSeverity.High,
-            "amount_mismatch" => GovernanceExceptionSeverity.Medium,
-            "classification_gap" => GovernanceExceptionSeverity.High,
-            "timing_mismatch" => GovernanceExceptionSeverity.Low,
-            _ => GovernanceExceptionSeverity.Medium
-        };
-    }
-
-    private static bool TryMapSeverity(string severity, out GovernanceExceptionSeverity mapped)
-    {
-        mapped = severity switch
-        {
-            "Critical" => GovernanceExceptionSeverity.Critical,
-            "High" => GovernanceExceptionSeverity.High,
-            "Medium" => GovernanceExceptionSeverity.Medium,
-            "Low" => GovernanceExceptionSeverity.Low,
-            "Info" => GovernanceExceptionSeverity.Info,
-            _ => GovernanceExceptionSeverity.Info
-        };
-
-        return !string.IsNullOrWhiteSpace(severity);
-    }
+        BreakSeverity.Tags.Critical => GovernanceExceptionSeverity.Critical,
+        BreakSeverity.Tags.High => GovernanceExceptionSeverity.High,
+        BreakSeverity.Tags.Medium => GovernanceExceptionSeverity.Medium,
+        BreakSeverity.Tags.Low => GovernanceExceptionSeverity.Low,
+        BreakSeverity.Tags.Info => GovernanceExceptionSeverity.Info,
+        _ => throw new ArgumentOutOfRangeException(nameof(value))
+    };
 }
 
 /// <summary>Severity ordering for governance exceptions (higher value = more severe).</summary>

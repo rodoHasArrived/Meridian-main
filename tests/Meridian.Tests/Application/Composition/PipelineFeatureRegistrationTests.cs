@@ -9,6 +9,7 @@ using Meridian.Core.Config;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Application.Pipeline;
 using Meridian.DataIntegration.Canonicalization;
+using Meridian.Contracts.Catalog;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
@@ -17,6 +18,7 @@ using Meridian.Storage.Sinks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.Composition;
 
@@ -216,6 +218,79 @@ public sealed class PipelineFeatureRegistrationTests : IDisposable
 
         publisher.TryPublish(CreateTradeEvent("SPY", 1)).Should().BeTrue();
         dualPath.HotTradePublished.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true, true, 1, 4)]
+    [InlineData(false, true, 1, 4)]
+    [InlineData(true, true, 8, 8)]
+    [InlineData(false, true, 8, 8)]
+    [InlineData(true, false, 1, 0)]
+    [InlineData(false, false, 1, 0)]
+    public async Task Register_UsesBundledTablesOnlyWhenEnabledAndReportsTheAppliedVersion(
+        bool registerMapper, bool enabled, int configuredVersion, int expectedVersion)
+    {
+        var root = CreateTempDirectory();
+        var configPath = WriteConfig(root, new AppConfig(
+            DataRoot: "persistent-data",
+            Canonicalization: new CanonicalizationConfig(
+                Enabled: enabled, Version: configuredVersion,
+                ConditionCodesPath: enabled ? null : Path.Combine(root, "not-installed.json"))));
+        var options = CompositionOptions.WebDashboard with { ConfigPath = configPath };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new StorageOptions { RootPath = Path.Combine(root, "persistent-data") });
+        new ConfigurationFeatureRegistration().Register(services, options);
+        new PipelineFeatureRegistration().Register(services, options);
+        if (registerMapper)
+            new CanonicalizationFeatureRegistration().Register(services, options);
+
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        registry.TryResolve("SPY", "ALPACA").Returns("SPY");
+        services.AddSingleton(registry);
+        var metrics = new DefaultCanonicalizationMetrics();
+        services.AddSingleton<ICanonicalizationMetrics>(metrics);
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<IMarketEventPublisher>();
+        var at = DateTimeOffset.UtcNow;
+        var raw = MarketEvent.Trade(at, "SPY", new Trade(at, "SPY", 25m, 7, AggressorSide.Unknown, 1,
+            Venue: "V", RawConditions: ["I"]), "ALPACA");
+        publisher.TryPublish(raw).Should().BeTrue();
+        provider.GetRequiredService<DualPathEventPipeline>().HotTradePublished.Should().Be(1);
+        metrics.GetSnapshot().ActiveVersion.Should().Be(expectedVersion);
+        if (registerMapper && enabled)
+        {
+            var result = provider.GetRequiredService<IEventCanonicalizer>().Canonicalize(raw);
+            result.CanonicalVenue.Should().Be("IEXG");
+            ((Trade)result.Payload).CanonicalConditions.Should().Equal(CanonicalTradeCondition.OddLot);
+            result.CanonicalizationVersion.Should().Be((byte)expectedVersion);
+        }
+    }
+
+    [Fact]
+    public async Task Register_OlderConditionFileCannotBorrowTheBundledStamp()
+    {
+        var root = CreateTempDirectory();
+        var rules = Path.Combine(root, "conditions.json");
+        File.WriteAllText(rules, """{"version":1,"mappings":{"ALPACA":{"H":"Halted"}}}""");
+        var configPath = WriteConfig(root, new AppConfig(
+            DataRoot: "persistent-data",
+            Canonicalization: new CanonicalizationConfig(Enabled: true, ConditionCodesPath: rules)));
+        var options = CompositionOptions.WebDashboard with { ConfigPath = configPath };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new StorageOptions { RootPath = Path.Combine(root, "persistent-data") });
+        new ConfigurationFeatureRegistration().Register(services, options);
+        new PipelineFeatureRegistration().Register(services, options);
+        new CanonicalizationFeatureRegistration().Register(services, options);
+        services.AddSingleton(Substitute.For<ICanonicalSymbolRegistry>());
+        var metrics = new DefaultCanonicalizationMetrics();
+        services.AddSingleton<ICanonicalizationMetrics>(metrics);
+        await using var provider = services.BuildServiceProvider();
+
+        FluentActions.Invoking(() => provider.GetRequiredService<IMarketEventPublisher>())
+            .Should().Throw<InvalidDataException>().WithMessage("*Canonicalization.Version*");
+        metrics.GetSnapshot().ActiveVersion.Should().Be(0);
     }
 
     [Fact]

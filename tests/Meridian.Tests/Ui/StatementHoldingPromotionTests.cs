@@ -362,6 +362,9 @@ public abstract class StatementHoldingHarness : IDisposable
         return clock;
     }
 
+    private protected static string Position(string symbol, string category, string quantity, string price, string value, string terms)
+        => $"""<OpenPosition accountId="{External}" symbol="{symbol}" assetCategory="{category}" position="{quantity}" markPrice="{price}" positionValue="{value}" reportDate="20260531" currency="USD" {terms} />""";
+
     private protected Task<string> ImportFlexAsync(string equity, string positions)
         => CommitAsync(new("flex.xml", Encoding.UTF8.GetBytes($"""
             <FlexQueryResponse><FlexStatements count="1"><FlexStatement accountId="{External}" fromDate="2026-05-01" toDate="2026-05-31">

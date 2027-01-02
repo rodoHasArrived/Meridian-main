@@ -1,4 +1,4 @@
-import { PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
+import { ClosePreparationLinks, PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
 import { ReviewFilters } from "@/components/meridian/review-filters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Gauge, GitBranch, ListChecks, Lock, RefreshCcw, Workflow } from "lucide-react";
@@ -1966,6 +1966,7 @@ approvals: <><section className="grid gap-4"><Card className={cn("border", statu
           <CardContent className="space-y-3">
             <OperationsDecisionRationale value={decisionRationale} onChange={setDecisionRationale} disabled={approvalDecisionCommand.pending !== null} />
             {vm.approvalSeparationReason ? <p role="status" className="text-sm text-warning">{vm.approvalSeparationReason}</p> : null}
+            {vm.approvalSelfAttestationNotice ? <p role="status" className="text-sm text-muted-foreground">{vm.approvalSelfAttestationNotice}</p> : null}
             {approvalDecisionCommand.error ? (
               <p role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
                 {approvalDecisionCommand.error}
@@ -2324,7 +2325,7 @@ evidence: <><section className="grid gap-4">
               <Link to={{ search: reviewParams.toString(), hash: "#close-break-cases" }}>Review breaks</Link>
             </Button>
           ) : null}
-          {closeHub ? <Button asChild variant="outline" size="sm"><Link to={{ pathname: "/accounting/workflow", search: location.search, hash: "#close-command-center" }}>Valuation and period operations</Link></Button> : null}
+          {closeHub ? <ClosePreparationLinks search={location.search} workflow={vm.closeDetail} /> : null}
           {vm.errorText ? <Button
             type="button"
             variant="outline"

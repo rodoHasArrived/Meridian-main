@@ -533,16 +533,20 @@ public partial class ReconciliationBreakQueueRepository
         return HashPayload(payload)!;
     }
 
-    private string ComputeRetainedCreateInputHash(
-        string breakId,
-        ReconciliationBreakQueueItem currentProjection)
-    {
-        var retainedCreation = _auditEvents
+    private static bool IsCreationEvidence(ReconciliationBreakQueueAuditEvent entry)
+        => entry.EventType is "CaseCreated" or "BreakIdMigrated" && !string.IsNullOrWhiteSpace(entry.AfterPayload);
+
+    private ReconciliationBreakQueueAuditEvent? FindCreationEvidence(string breakId)
+        => _auditEvents
             .Where(entry => string.Equals(entry.BreakId, breakId, StringComparison.OrdinalIgnoreCase)
-                && entry.EventType is "CaseCreated" or "BreakIdMigrated"
-                && !string.IsNullOrWhiteSpace(entry.AfterPayload))
+                && IsCreationEvidence(entry))
             .OrderBy(static entry => entry.Sequence)
             .FirstOrDefault();
+
+    private string ComputeRetainedCreateInputHash(
+        ReconciliationBreakQueueAuditEvent? retainedCreation,
+        ReconciliationBreakQueueItem currentProjection)
+    {
         if (retainedCreation is null)
         {
             // Legacy snapshots can predate durable creation evidence. Preserve compatibility for

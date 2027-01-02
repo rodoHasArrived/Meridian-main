@@ -20,6 +20,39 @@ namespace Meridian.Tests.Providers;
 public sealed partial class StreamingObservationIntegrityTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LiveTradeWire_KeepsFinraSubMarketsAndSourceClocksDistinct(bool facilityReported)
+    {
+        await using var client = new AlpacaFrameClient(_trades, _quotes);
+        string[] frames = facilityReported
+            ? [WithFacility(UtpSale, " "), WithFacility(UtpSale, "Q")]
+            : [UtpSale, UtpSale.Replace("6781Z", "6782Z")];
+        await client.FrameAsync(frames);
+        await using var services = new ServiceCollection().AddSingleton(_trades).AddSingleton(_quotes)
+            .AddSingleton(new MarketDepthCollector(_publisher)).BuildServiceProvider();
+        var snapshot = LiveDataEndpoints.TryBuildQuotesSnapshotResponse(services, "PREF", "PREF");
+        var rows = snapshot!.Detail!.Trades.Trades;
+        rows.Should().HaveCount(2);
+        rows.Should().OnlyContain(row => row.Venue == "D" && row.Origin!.TradeId == "7");
+        rows.Select(row => row.Timestamp).Distinct().Should().ContainSingle();
+        var wire = JsonSerializer.SerializeToElement(rows, JsonSerializerOptions.Web);
+        var origins = wire.EnumerateArray().Select(row => row.GetProperty("origin")).ToArray();
+        if (facilityReported)
+            origins.Select(row => row.GetProperty("reportingFacilityCode").GetString()).Should().BeEquivalentTo(new[] { " ", "Q" });
+        else
+        {
+            origins.Any(row => row.TryGetProperty("reportingFacilityCode", out _)).Should().BeFalse();
+            origins.Select(row => row.GetProperty("nanosecondRemainder").GetInt32()).Should().BeEquivalentTo(new[] { 81, 82 });
+        }
+        foreach (var row in wire.EnumerateArray())
+            row.GetProperty("isOffExchange").GetBoolean().Should().BeTrue();
+        var unknown = rows[0] with { StreamId = "other", Origin = rows[0].Origin! with { ReportingFacilityCode = null } };
+        JsonSerializer.SerializeToElement(unknown, JsonSerializerOptions.Web)
+            .TryGetProperty("isOffExchange", out _).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData(false)]
     [InlineData(true)]

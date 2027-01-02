@@ -17,6 +17,8 @@ FSharp contains deterministic functional models, calculations, and workflow supp
 
 ## Layer responsibility
 
+Price selection retains a versioned diagnostic alongside the golden-copy receipt. Replay validators accept explicit observation clocks. Market quality, loan projections and stress scenarios use synthetic or caller-provided inputs. See the [financial decision guide](../../docs/integrations/fsharp-integration.md#replaying-and-reviewing-financial-decisions).
+
 This layer should keep functional domain calculations reusable and testable from C# application and workflow code.
 
 ## Key folders and files

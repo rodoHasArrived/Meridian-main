@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
@@ -7,6 +9,7 @@ namespace Meridian.Contracts.Api;
 /// <summary>
 /// Response DTO for recent trade data for a symbol.
 /// </summary>
+[method: JsonConstructor]
 public sealed record TradeDataResponse(
     string Symbol,
     DateTimeOffset Timestamp,
@@ -20,8 +23,57 @@ public sealed record TradeDataResponse(
     decimal? ExactSize = null,
     // Retained local identity for a print without a provider identifier or sequence.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? ArrivalId = null
-);
+    string? ArrivalId = null,
+    bool? IsOffExchange = null,
+    string? SequenceNumberText = null
+)
+{
+    // Both optional wire fields describe facts already present on this row. Validate
+    // supplied copies once and derive them on read so a record copy cannot go stale.
+    public TradeOrigin? Origin { get; init; } =
+        IsOffExchange is null || IsOffExchange == Origin?.ResolveOffExchange(StreamId, Venue)
+            ? Origin
+            : throw new JsonException("Trade reporting status disagrees with the retained participant and origin.");
+
+    public long SequenceNumber { get; init; } =
+        SequenceNumberText is null || SequenceNumberText == SequenceNumber.ToString(CultureInfo.InvariantCulture)
+            ? SequenceNumber
+            : throw new JsonException("Trade sequence text disagrees with the retained sequence.");
+
+    /// <summary>Reporting status from the participant and retained origin, independent of the execution venue.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? IsOffExchange => Origin?.ResolveOffExchange(StreamId, Venue);
+
+    /// <summary>Keep the numeric contract and supply exact text beyond JavaScript's safe integer range.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SequenceNumberText => SequenceNumber is > 9_007_199_254_740_991L or < -9_007_199_254_740_991L
+        ? SequenceNumber.ToString(CultureInfo.InvariantCulture) : null;
+
+    // Preserve the original constructor and deconstruction signatures for existing clients.
+    public TradeDataResponse(string Symbol, DateTimeOffset Timestamp, decimal Price, decimal Size,
+        string Aggressor, long SequenceNumber, string? StreamId, string? Venue,
+        TradeOrigin? Origin, decimal? ExactSize, string? ArrivalId)
+        : this(Symbol, Timestamp, Price, Size, Aggressor, SequenceNumber, StreamId, Venue,
+            Origin, ExactSize, ArrivalId, null, null)
+    { }
+
+    public void Deconstruct(out string Symbol, out DateTimeOffset Timestamp, out decimal Price,
+        out decimal Size, out string Aggressor, out long SequenceNumber, out string? StreamId,
+        out string? Venue, out TradeOrigin? Origin, out decimal? ExactSize, out string? ArrivalId)
+    {
+        Symbol = this.Symbol;
+        Timestamp = this.Timestamp;
+        Price = this.Price;
+        Size = this.Size;
+        Aggressor = this.Aggressor;
+        SequenceNumber = this.SequenceNumber;
+        StreamId = this.StreamId;
+        Venue = this.Venue;
+        Origin = this.Origin;
+        ExactSize = this.ExactSize;
+        ArrivalId = this.ArrivalId;
+    }
+}
 
 /// <summary>
 /// Response DTO for the trades endpoint, wrapping a list of recent trades.

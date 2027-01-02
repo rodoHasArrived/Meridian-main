@@ -76,7 +76,17 @@ public sealed class ValidateCredentialsStep : IWizardStep
         if (_ownershipPolicy.RequireExplicitOwnership && dataSource.DataSource is DataSourceKind.Alpaca or DataSourceKind.Polygon)
             throw new ProviderConfigurationCredentialException();
 
-        _output.WriteLine("  Validating credentials with provider API...\n");
+        // The general Alpaca credential validator reads a brokerage account. Stock
+        // feed access needs a separate market-data subscription acknowledgment.
+        if (dataSource.DataSource == DataSourceKind.Alpaca)
+        {
+            _output.WriteLine("  Alpaca key pair present. Feed access remains unverified.");
+            _output.WriteLine("  Check subscriptions separately with tools/providers/check-stock-stream.cs.");
+            return WizardStepResult.Succeeded();
+        }
+
+        if (dataSource.DataSource == DataSourceKind.Polygon)
+            _output.WriteLine("  Checking ticker reference access. Streaming access remains unverified.");
 
         try
         {
@@ -90,14 +100,11 @@ public sealed class ValidateCredentialsStep : IWizardStep
 
             if (result.IsValid)
             {
-                _output.WriteLine($"  [OK] {result.Provider}: {result.Message} ({result.ResponseTime.TotalMilliseconds:F0}ms)");
-                if (!string.IsNullOrEmpty(result.AccountInfo))
-                    _output.WriteLine($"       {result.AccountInfo}");
+                _output.WriteLine("  [OK] The provider accepted the reference request.");
             }
             else
             {
-                _output.WriteLine($"  [FAIL] {result.Provider}: {result.Message}");
-                _output.WriteLine("\n  Your credentials appear to be invalid.");
+                _output.WriteLine("  [FAIL] The reference request did not confirm access.");
 
                 var retry = await PromptYesNoAsync("  Would you like to re-enter credentials", defaultValue: false, ct: ct);
                 if (retry)
@@ -113,8 +120,8 @@ public sealed class ValidateCredentialsStep : IWizardStep
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _output.WriteLine($"  Could not validate credentials: {ex.Message}");
-            _output.WriteLine("  This may be a network issue. Continuing with setup...");
+            // Response and exception details may contain credentials or account data.
+            _output.WriteLine("  Could not verify access. Continuing with setup.");
         }
 
         return WizardStepResult.Succeeded();
@@ -125,7 +132,6 @@ public sealed class ValidateCredentialsStep : IWizardStep
         await using var validator = new CredentialValidationService();
         return dataSource.DataSource switch
         {
-            DataSourceKind.Alpaca when dataSource.Alpaca != null => await validator.ValidateAlpacaAsync(dataSource.Alpaca, ct),
             DataSourceKind.Polygon when dataSource.Polygon != null => await validator.ValidatePolygonAsync(dataSource.Polygon, ct),
             _ => null
         };

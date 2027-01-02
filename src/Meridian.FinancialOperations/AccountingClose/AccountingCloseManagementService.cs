@@ -187,9 +187,10 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
         IOperationsContinuityWorkflowService workflowService,
         StorageOptions storageOptions,
         IAccountingClosePostingWorkbench postingWorkbench,
-        IClosePublicationReadinessGuard? closeReadinessGuard = null)
+        IClosePublicationReadinessGuard? closeReadinessGuard = null, ILedgerBookOperationReader? bookOperations = null)
         : this(workflowService, storageOptions, closeReadinessGuard)
     {
+        _bookOperations = bookOperations;
         _postingWorkbench = postingWorkbench ?? throw new ArgumentNullException(nameof(postingWorkbench));
         _mutationGate = postingWorkbench as IAccountingCloseMutationGate;
     }
@@ -366,6 +367,7 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
         }
 
         LateAdjustmentRequestDto current;
+        var singlePerson = await _bookOperations.IsAllowedAsync(workflow.LedgerBookId, ct).ConfigureAwait(false);
         var resolvedActor = string.IsNullOrWhiteSpace(actor) ? RequireText(request.Actor, "Actor") : actor.Trim();
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -385,7 +387,8 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                 throw new ArgumentException("Late adjustment review evidence must reference the request, journal entry, workflow, or exact close period and selected ledger book on the same artifact.", nameof(request));
             }
 
-            if (string.Equals(current.RequestedBy, resolvedActor, StringComparison.OrdinalIgnoreCase))
+            var selfAttested = SelfAttestedStep.SamePerson(current.RequestedBy, resolvedActor);
+            if (selfAttested && !singlePerson)
             {
                 throw new InvalidOperationException(
                     $"Late adjustment '{requestId}' must be reviewed by an actor independent from requester '{current.RequestedBy}'.");
@@ -402,6 +405,7 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                 DecidedBy = resolvedActor,
                 DecidedAtUtc = DateTimeOffset.UtcNow,
                 DecisionNotes = decisionNotes,
+                SelfAttested = selfAttested && request.Decision == ManualJournalEntryStatusDto.Approved,
                 EvidenceLinks = NormalizeEvidenceLinks([.. current.EvidenceLinks, .. reviewEvidence])
             };
             rows[index] = rows[index] with { Adjustment = updated };
@@ -519,7 +523,7 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
         }
 
         var resolvedActor = string.IsNullOrWhiteSpace(actor) ? RequireText(request.Actor, "Actor") : actor.Trim();
-        EnsureIndependentCloseTaskSignOffActor(checklistTask, resolvedActor);
+        var singlePerson = await AllowsCloseTaskSignOffAsync(workflow.LedgerBookId, checklistTask, resolvedActor, ct).ConfigureAwait(false);
         var signOff = new CloseSignOffDto(
             $"signoff-{Sanitize(taskId)}-{Sanitize(role)}-{DateTimeOffset.UtcNow:yyyyMMddHHmmssfff}",
             role,
@@ -539,16 +543,17 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                     string.Equals(row.TaskId, taskId, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(row.SignOff.Role, role, StringComparison.OrdinalIgnoreCase))
                 .ToArray();
+            var requiredApprovalCount = matchingRequirement?.RequiredApprovalCount ?? 1;
+            var approvedRoleRows = existingRoleRows
+                .Count(static row => row.SignOff.ApprovalState == ManualJournalEntryStatusDto.Approved);
+            signOff = signOff with { SelfAttested = singlePerson && IsSelfAttestedSignOff(request.Decision, checklistTask, resolvedActor, requiredApprovalCount, existingRoleRows) };
             if (existingRoleRows.Any(row =>
-                    string.Equals(row.SignOff.Actor, resolvedActor, StringComparison.OrdinalIgnoreCase)))
+                    SelfAttestedStep.SamePerson(row.SignOff.Actor, resolvedActor) && (!signOff.SelfAttested || row.SignOff.SelfAttested)))
             {
                 throw new InvalidOperationException(
                     $"Close task '{taskId}' already has a retained sign-off decision for role '{role}' by actor '{resolvedActor}'.");
             }
 
-            var requiredApprovalCount = matchingRequirement?.RequiredApprovalCount ?? 1;
-            var approvedRoleRows = existingRoleRows
-                .Count(static row => row.SignOff.ApprovalState == ManualJournalEntryStatusDto.Approved);
             if (request.Decision == ManualJournalEntryStatusDto.Approved && approvedRoleRows >= requiredApprovalCount)
             {
                 throw new InvalidOperationException(
@@ -1168,6 +1173,8 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
         await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var selfAttested = await CompleteSelfAttestedReopenAsync(request, ct).ConfigureAwait(false);
+            request = selfAttested ?? request;
             var role = RequireText(request.Role, "Role");
             if (!string.Equals(role, "Controller", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(role, "Fund Controller", StringComparison.OrdinalIgnoreCase))
@@ -1324,7 +1331,8 @@ public sealed partial class AccountingCloseManagementService : IAccountingCloseM
                         RequireText(request.ApprovalReference, "ApprovalReference"),
                         request.CorrelationId)
                     {
-                        ConsistencyLeaseHeld = consistencyLeaseHeld
+                        ConsistencyLeaseHeld = consistencyLeaseHeld,
+                        SelfAttestedReopen = selfAttested is not null
                     },
                     ct)
                 .ConfigureAwait(false);

@@ -59,6 +59,7 @@ public sealed class ClassificationCloseContributor(
             var decisions = population.Transactions.Select(disposition.Evaluate).ToArray();
             var unresolved = decisions.Where(d => d.Status is not (ClassificationStatus.Posted or ClassificationStatus.Excluded)).ToArray();
             var excluded = decisions.Count(d => d.Status == ClassificationStatus.Excluded);
+            var selfAttested = decisions.Count(d => d.Status == ClassificationStatus.Excluded && d.Review?.Review?.SelfAttested == true);
             var blocked = unresolved.Length != 0 || population.CoverageIssues.Count != 0;
             var digest = Sha256Digest.Compute(JsonSerializer.SerializeToUtf8Bytes(new
             {
@@ -90,7 +91,7 @@ public sealed class ClassificationCloseContributor(
             var ids = new[] { $"classification:{digest}" }
                 .Concat(unresolved.Take(25).Select(d => $"event:{d.Source.EconomicId}")).ToArray();
             var message = $"{decisions.Length} governed activities, {decisions.Length - unresolved.Length - excluded} posted, " +
-                $"{excluded} independently excluded, {unresolved.Length} unresolved, {population.CoverageIssues.Count} coverage issues. " +
+                $"{(selfAttested == 0 ? $"{excluded} independently excluded" : $"{excluded - selfAttested} independently excluded, {selfAttested} excluded and self-attested (not independently reviewed)")}, {unresolved.Length} unresolved, {population.CoverageIssues.Count} coverage issues. " +
                 $"{population.UnenrolledFiles} legacy imports outside classification.";
             if (decisions.Count(d => d.Status == ClassificationStatus.PossibleDuplicate) is > 0 and var duplicates)
                 message += $" {duplicates} possible duplicate(s) from another import need a decision.";

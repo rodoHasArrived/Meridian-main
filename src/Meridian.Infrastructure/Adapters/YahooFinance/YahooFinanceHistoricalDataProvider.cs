@@ -118,6 +118,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var normalizedSymbol = NormalizeSymbol(symbol);
         var url = BuildRequestUrl(normalizedSymbol, from, to, "1d", includePrePost: false, includeEvents: true);
 
+        var requestedAt = Clock.GetUtcNow();
         using var response = await ExecuteGetAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
         var httpResult = await HandleHttpResponseAsync(response, symbol, "daily bars", ct).ConfigureAwait(false);
         if (httpResult.IsNotFound)
@@ -149,6 +150,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             return Array.Empty<AdjustedHistoricalBar>();
 
         var result = chart.Result.Count == 1 ? chart.Result[0] : null;
+        if (result?.Meta?.Symbol is { } actual && !string.Equals(actual, normalizedSymbol, StringComparison.OrdinalIgnoreCase))
+            throw new DataProviderException($"Unexpected Yahoo daily identity for {symbol}.", provider: Name, symbol: symbol);
         var timestamps = result?.Timestamp;
         var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
         // Yahoo represents an unknown symbol with metadata, null timestamps and an empty quote.
@@ -165,7 +168,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         // Preserve the established adapter exception for invalid corporate-action evidence.
         try
         {
-            return ParseChartResult(result!, symbol, from, to).OrderBy(bar => bar.SessionDate).ToList();
+            var bars = ParseChartResult(result!, symbol, from, to, requestedAt, ct).OrderBy(bar => bar.SessionDate).ToList();
+            ct.ThrowIfCancellationRequested();
+            return bars;
         }
         catch (DataProviderException ex)
         {
@@ -218,8 +223,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         return includeEvents ? $"{url}&events=div,splits" : url;
     }
 
-    private List<AdjustedHistoricalBar> ParseChartResult(YahooChartResult chartResult, string symbol, DateOnly? from, DateOnly? to)
+    private List<AdjustedHistoricalBar> ParseChartResult(YahooChartResult chartResult, string symbol,
+        DateOnly? from, DateOnly? to, DateTimeOffset requestedAt, CancellationToken ct)
     {
+        var exchangeToday = GetExchangeLocalDate(requestedAt, chartResult.Meta);
         var timestamps = chartResult.Timestamp ?? Array.Empty<long>();
         if (chartResult.Indicators?.Quote is not { Count: > 0 })
             throw new DataProviderException("Yahoo Finance response missing indicator data");
@@ -243,6 +250,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         for (var i = 0; i < timestamps.Length; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var sessionDate = GetExchangeLocalDate(DateTimeOffset.FromUnixTimeSeconds(timestamps[i]), chartResult.Meta);
             if (from.HasValue && sessionDate < from.Value)
                 continue;
@@ -285,6 +293,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 PriceBasis: HistoricalPriceBasis.SplitAdjusted,
                 AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
             {
+                AggregateWindow = new(DateTimeOffset.FromUnixTimeSeconds(timestamps[i]), "1d", TimeSpan.FromDays(1), "daily", false)
+                { IsPartial = sessionDate >= exchangeToday },
                 ExactVolume = volume % 1m != 0m ? volume : null,
                 VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable
             });

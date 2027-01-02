@@ -1,5 +1,9 @@
 namespace Meridian.Contracts.Backfill;
 
+/// <summary>The identifier window used to select the provider ticker, before canonical retagging.</summary>
+public sealed record BackfillTickerWindow(Guid SecurityId, long SecurityVersion, string Ticker,
+    DateTimeOffset ValidFrom, DateTimeOffset? ValidTo);
+
 /// <summary>Immutable evidence for a backfill response whose accepted rows reached storage.</summary>
 public sealed record BackfillBatchReceipt(
     string RevisionId,
@@ -17,6 +21,9 @@ public sealed record BackfillBatchReceipt(
     IReadOnlyList<DateOnly>? ExpectedSessions,
     IReadOnlyList<DateOnly> ReceivedSessions)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BackfillTickerWindow? TickerWindow { get; init; }
+
     /// <summary>Optional source quality snapshot bound by the content-addressed receipt.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Meridian.Contracts.Operations.MarketDataInputEvidence? InputEvidence { get; init; }
@@ -24,6 +31,10 @@ public sealed record BackfillBatchReceipt(
     /// <summary>Interval proof for intraday acquisitions. An absent value denotes a legacy receipt.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BackfillIntradayCoverage? IntradayCoverage { get; init; }
+
+    /// <summary>Received days whose observations were taken before the provider's daily boundary.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<DateOnly>? PartialSessions { get; init; }
 }
 
 /// <summary>Intraday coverage independently of which dates had at least one bar.</summary>

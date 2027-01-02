@@ -160,12 +160,22 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
             throw new HttpRequestException("Polygon Security Master ingest failed.", null, response.StatusCode);
         }
 
+        if (!PolygonTickerProbe.IsComplete(response))
+            throw new InvalidOperationException("Polygon returned an incomplete ticker response.");
+
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var page = JsonSerializer.Deserialize<PolygonTickersPage>(json)
-            ?? throw new InvalidOperationException("Polygon returned an empty ticker response.");
-        if (!string.Equals(page.Status, "OK", StringComparison.OrdinalIgnoreCase) || page.Results is null)
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            var root = document.RootElement;
+            if (PolygonTickerProbe.IsTickerPage(root) && root.Deserialize<PolygonTickersPage>() is { Results: not null } page)
+                return page;
+        }
+        catch (JsonException)
+        {
             throw new InvalidOperationException("Polygon returned an invalid ticker response.");
-        return page;
+        }
+        throw new InvalidOperationException("Polygon returned an invalid ticker response.");
     }
 
     // /v3/reference/tickers does not guarantee a currency by market, MIC, type or locale.
@@ -312,9 +322,6 @@ public sealed class PolygonSecurityMasterIngestProvider : IDisposable
     {
         [JsonPropertyName("results")]
         public List<JsonElement>? Results { get; set; }
-
-        [JsonPropertyName("status")]
-        public string? Status { get; set; }
 
         [JsonPropertyName("count")]
         public int Count { get; set; }

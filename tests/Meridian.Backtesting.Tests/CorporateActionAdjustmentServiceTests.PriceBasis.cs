@@ -106,6 +106,50 @@ public sealed partial class CorporateActionAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task Apply_BindsTheMeasuredPopulationAndCannotReuseRawVwapAfterASplit()
+    {
+        SetBasisActions(splits: true, dividends: false);
+        HistoricalBar Measured(DateOnly day)
+        {
+            var bar = BasisBar(HistoricalPriceBasis.Raw, day);
+            return bar with
+            {
+                AggregateWindow = new(bar.ToTimestampUtc(), "1Day", TimeSpan.FromDays(1), "daily", false)
+                { Feed = "iex", TradeCount = 14, Vwap = 99m, VolumeSession = "full", VwapSession = "regular" }
+            };
+        }
+        var before = Measured(new DateOnly(2024, 1, 2));
+        var after = Measured(new DateOnly(2024, 3, 1));
+        var revised = before with { AggregateWindow = before.AggregateWindow! with { TradeCount = 15 } };
+        var plan = await _service.PrepareAsync([before, after], "SPY", BasisCutoff);
+        var other = await _service.PrepareAsync([revised, after], "SPY", BasisCutoff);
+        other.ContentVersion.Should().NotBe(plan.ContentVersion);
+        var adjusted = plan.Apply(before);
+        adjusted.AggregateWindow!.Feed.Should().Be("iex");
+        adjusted.AggregateWindow.VolumeSession.Should().Be("full");
+        adjusted.AggregateWindow.TradeCount.Should().Be(14);
+        adjusted.AggregateWindow.Vwap.Should().BeNull();
+        plan.Apply(after).AggregateWindow.Should().Be(after.AggregateWindow);
+        var captured = CorporateActionAdjustmentPlan.FromAdjustedBars("SPY", BasisCutoff, [before], [adjusted]);
+        var mismatch = () => captured.Apply(revised);
+        mismatch.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Apply_ReverseSplitDoesNotInventWholeShares()
+    {
+        var id = Guid.NewGuid();
+        _mockResolver.SetResolveResult(id);
+        _mockQueryService.SetCorporateActions([BasisAction(id, "StockSplit", new DateOnly(2024, 2, 1), split: 0.5m)]);
+        var original = new HistoricalBar("SPY", new DateOnly(2024, 1, 2), 10m, 10m, 10m, 10m, 1, "fixture",
+            PriceBasis: HistoricalPriceBasis.Raw);
+        var plan = await _service.PrepareAsync([original], "SPY", BasisCutoff);
+        var adjusted = plan.Apply(original);
+        adjusted.Volume.Should().Be(0);
+        adjusted.TradedQuantity.Should().Be(0.5m);
+    }
+
+    [Fact]
     public async Task Apply_AdjustsTheExactVolumeAndBindsItIntoThePlan()
     {
         SetBasisActions(splits: true, dividends: false);

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
@@ -238,6 +239,34 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         retained.BlockedOutputs.Should().NotContain("reconciliation-scope-resolution");
         (await harness.Queue.GetAuditHistoryAsync(retained.BreakId, ct))
             .Should().ContainSingle(entry => entry.EventType == "CreateReplayAccepted");
+    }
+
+    [Fact]
+    public async Task PublishAsync_ManyBreaks_WritesTheirCasesTogether()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var writes = new List<int>();
+        var harness = CreateHarness(
+            [Book(LedgerBookId)],
+            [Period(AccountingPeriodId, LedgerBookId, LedgerPeriodStatusDto.Open)],
+            moreBreaks: [.. Enumerable.Range(1, 9).Select(static index => StatementBreak() with
+            {
+                BreakId = $"another-break-{index}",
+                StatementReference = $"{StatementRunId}:{index + 1}"
+            })],
+            queueWriter: (path, content, ct) =>
+            {
+                writes.Add(JsonNode.Parse(content)!["items"]!.AsArray().Count);
+                return File.WriteAllTextAsync(path, content, ct);
+            });
+
+        await harness.Authority.PublishAsync("statement-reconciliation-report-many", ImportResult(),
+            new StatementAccountingScope(FundProfileId.ToString("D"), LedgerBookId, AccountingPeriodId, PeriodEnd),
+            TenantId, CompanyId, "statement-operations", SourceInstitution, [], timeout.Token);
+
+        (await harness.Queue.GetAllAsync(ct: timeout.Token)).Should().HaveCount(10);
+        writes[0].Should().Be(10, "every case is in the first write");
+        writes.Count.Should().BeLessThanOrEqualTo(2, "only the run observation may write after the cases");
     }
 
     [Fact]
@@ -577,7 +606,9 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
         Func<StatementRunRecoveryStatus>? currentRecoveryStatus = null,
         CanonicalStatementRow? canonicalRow = null,
         CanonicalStatementRow? extraRow = null,
-        Func<BrokerStatementImportResult, StatementRunMatchArtifact, StatementRunMatchArtifact>? configureArtifact = null)
+        Func<BrokerStatementImportResult, StatementRunMatchArtifact, StatementRunMatchArtifact>? configureArtifact = null,
+        StatementBreakDto[]? moreBreaks = null,
+        Func<string, string, CancellationToken, Task>? queueWriter = null)
     {
         var dataRoot = Path.Combine(_root, Guid.NewGuid().ToString("N"));
         var accounts = Substitute.For<IAccountQueryService>();
@@ -618,7 +649,7 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
                     scope.TenantId == TenantId
                     && scope.CompanyId == CompanyId),
                 Arg.Any<CancellationToken>())
-            .Returns([statementBreak ?? StatementBreak()]);
+            .Returns([statementBreak ?? StatementBreak(), .. moreBreaks ?? []]);
 
         var derivation = new OperationsStatusDerivationService();
         var operations = new OperationsContinuityWorkflowService(
@@ -627,7 +658,8 @@ public sealed class StatementReconciliationIntakeAuthorityTests : IDisposable
             derivation);
         var queue = new FileReconciliationBreakQueueRepository(
             Path.Combine(dataRoot, "reconciliation-casework"),
-            NullLogger<FileReconciliationBreakQueueRepository>.Instance);
+            NullLogger<FileReconciliationBreakQueueRepository>.Instance,
+            stateWriter: queueWriter);
         var rows = new List<CanonicalStatementRow> { canonicalRow ?? new CanonicalStatementRow(StatementRunId, 1, ExternalAccountId,
             "", 0m, 0m, 125000m, "cash", PeriodEnd, "retained-source-row") };
         if (extraRow is not null)

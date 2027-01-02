@@ -7,10 +7,21 @@ using Meridian.Contracts.Integrity;
 
 namespace Meridian.Infrastructure.Adapters.Polygon;
 
-/// <summary>Metric units are taken verbatim from the listing. Scale applies only to the quoted strike.</summary>
-public sealed record KpiOptionTerms(string CompanyTicker, string Metric, string ReportingPeriod, string ReportTime, decimal Scale);
+/// <summary>
+/// Massive quotes a KPI as the signed company figure divided by the listing's scale.
+/// A negative scale inverts the comparison, as for loss per share derived from earnings.
+/// </summary>
+public sealed record KpiOptionTerms(string CompanyTicker, string Metric, string ReportingPeriod, string ReportTime, decimal Scale)
+{
+    internal static bool IsSupportedScale(decimal scale) =>
+        scale is >= -1_000_000_000_000m and <= 1_000_000_000_000m && scale != 0m && decimal.IsInteger(scale);
+}
 
-/// <summary>Reported value in unscaled units (e.g. dollars), with the identity of the supporting document.</summary>
+/// <summary>
+/// Reported value in original, signed company units before scaling or inversion, with
+/// the identity of the supporting document. A settlement already expressed in quoted
+/// KPI units must be converted back to those original units before supplying evidence.
+/// </summary>
 public sealed record BinarySettlementEvidence(string NativeTicker, string CompanyTicker, string? Metric,
     string? ReportingPeriod, DateOnly EffectiveDate, decimal ReportedValue, DateTimeOffset AvailableAt, string DocumentHash,
     DateTimeOffset? OfficialEquityCloseAt = null);
@@ -24,6 +35,7 @@ public sealed record BinaryOptionResearchObservation(
     decimal Strike, decimal PayoutUsd, KpiOptionTerms? Kpi, DateOnly? AsOf, DateTimeOffset ReceivedAt,
     string ReferenceHash)
 {
+    /// <summary>The strike expressed in the same signed units as the supporting evidence.</summary>
     public decimal Threshold => Strike * (Kpi?.Scale ?? 1m);
 
     /// <summary>Provider prices are per dollar of payout. This is an indicative premium before fees.</summary>
@@ -41,14 +53,24 @@ public sealed record BinaryOptionResearchObservation(
             UsEquityTradeDate.CalendarDate(knownBy) < Expiration ||
             Kpi is null && (evidence.OfficialEquityCloseAt is not { } close || close > evidence.AvailableAt ||
                 UsEquityTradeDate.CalendarDate(close) != Expiration) ||
-            Kpi is not null && evidence.OfficialEquityCloseAt.HasValue ||
+            Kpi is not null && (evidence.OfficialEquityCloseAt.HasValue || !KpiOptionTerms.IsSupportedScale(Kpi.Scale)) ||
             evidence.NativeTicker != NativeTicker || evidence.CompanyTicker != (Kpi?.CompanyTicker ?? UnderlyingTicker) ||
             evidence.Metric != Kpi?.Metric || evidence.ReportingPeriod != Kpi?.ReportingPeriod ||
-            evidence.EffectiveDate != Expiration || evidence.ReportedValue == Threshold ||
+            evidence.EffectiveDate != Expiration ||
             Kpi is null && evidence.ReportedValue < 0)
             return null;
-        var pays = Right == OptionRight.Call ? evidence.ReportedValue > Threshold : evidence.ReportedValue < Threshold;
-        return pays ? PayoutUsd : 0m;
+
+        // Compare in the reported units to avoid rounding a quotient near the strike.
+        // Multiplying by a negative scale reverses the direction of the inequality.
+        var comparison = evidence.ReportedValue.CompareTo(Threshold);
+        if (Kpi is { Scale: < 0m })
+            comparison = -comparison;
+        return Right switch
+        {
+            OptionRight.Call when comparison != 0 => comparison > 0 ? PayoutUsd : 0m,
+            OptionRight.Put when comparison != 0 => comparison < 0 ? PayoutUsd : 0m,
+            _ => null
+        };
     }
 }
 
@@ -108,9 +130,9 @@ public sealed partial class PolygonOptionsChainProvider
                 string.IsNullOrWhiteSpace(row.Metric) || row.Metric.Length > 160 || row.Metric.Any(char.IsControl) ||
                 row.ReportingPeriod is not { Length: 6 } period || !period[..4].All(char.IsAsciiDigit) ||
                 period[4] != 'Q' || period[5] is < '1' or > '4' || row.ReportTime is not ("AM" or "PM") ||
-                row.Scale is not (> 0m and <= 1_000_000_000_000m))
+                row.Scale is not { } scale || !KpiOptionTerms.IsSupportedScale(scale))
                 throw Failure(0, "invalid-kpi-terms");
-            terms = new(row.CompanyTicker!, row.Metric, period, row.ReportTime, row.Scale.Value);
+            terms = new(row.CompanyTicker!, row.Metric, period, row.ReportTime, scale);
         }
         else if (!nativeTicker.StartsWith("O:B1", StringComparison.Ordinal) || row.CompanyTicker is not null ||
             row.Metric is not null || row.ReportingPeriod is not null || row.ReportTime is not null || row.Scale is not null)

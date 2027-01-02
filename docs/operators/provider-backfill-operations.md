@@ -301,6 +301,16 @@ with **Reset to deployment default**. A relaxation requires a reason and confirm
 affected future jobs. The panel shows saved streaming values alongside effective ones while a
 host restart is pending. Saving and auditing a change use the same configuration write.
 
+### Interpreting daily quantities
+
+Use `TradedQuantity` for measured volume, including fractions and measured zeros.
+A missing measurement is `Unavailable`. FRED economic observations have
+`NotApplicable` volume. Both return a null trade quantity. A price-only
+comparison can proceed with volume checks turned off. When volume is required,
+a missing measurement blocks reconciliation. A discrepancy with a null ratio
+can also indicate a difference too large or too small for decimal display.
+Check the reported quantities and discrepancy kind.
+
 ### Yahoo Finance four-hour bars
 
 Yahoo supplies hourly observations. Meridian groups them from each reported
@@ -358,6 +368,70 @@ mode:
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
   signals.
 
+### Open daily observations
+
+A daily response can include a session still in progress. Check `PartialSessions` on its batch
+receipt and the `open-daily-window` acquisition gap. A queued job can also report `OpenSessions`
+on the symbol. Meridian keeps the observation and its receipt. It excludes that day from completed
+coverage and excludes the partial bar from effective price history. A clock advancing or a job
+finishing cannot close it. Acquire the session again after the applicable boundary.
+
+| Source | Earliest request eligible for a closed daily window |
+| --- | --- |
+| IBKR SMART/USD stock history | The following midnight in New York |
+| Yahoo Finance | The next exchange date using the reported zone, offset or UTC fallback |
+| Alpha Vantage | The next date in the reported time zone, or midnight at UTC−12 if the zone is unknown |
+| Alpaca SIP with no explicit end | 12:15 a.m. the following day in New York |
+| Other Alpaca equity requests, including SIP with an explicit end | The following midnight in New York, including daylight saving changes |
+| Polygon / Massive through December 6, 2026 | The following midnight in New York |
+| Polygon / Massive from December 7, 2026 | 8 p.m. Eastern on the trading date, at the end of its 23-hour window |
+
+An open-ended SIP history request lets Alpaca apply its own cutoff. The response can end
+15 minutes before the request. Meridian allows for that delay even if the account might qualify
+for more recent data. A successful bounded request keeps its explicit end. Accounting closes
+always use bounded windows.
+
+Allow another 15 minutes for a Polygon response marked `DELAYED`. The first request time governs
+the acquisition, even when a later page arrives after the boundary. These checks establish that
+the observed window has elapsed. The provider may still publish corrections.
+
+**Plan for an extra download on upgrade.** Resume uses `closed-daily-v2:` for Alpaca SIP
+and `closed-daily-v1:` for other affected providers. A composite or policy route binds its
+key to each provider's version. An unambiguous policy pinned to a different provider
+retains its earlier key. Changing a provider's permissions today cannot establish which feed was used
+on a past run. Earlier SIP checkpoints cannot prove which cutoff applied.
+The first resume on a route containing SIP, IBKR, Yahoo Finance or Alpha Vantage may fetch dates again, including bounded requests,
+and use additional quota. Earlier receipts and sealed working sets remain available.
+
+Policy labels used to join names with commas and fields with semicolons. A single
+name containing a comma could look like two providers. Where a label has more than
+one possible meaning, Meridian now records each field and pin separately. Expect a
+fresh download for these policies, including multiple pins or a market with pins.
+An older stock checkpoint can indicate that adjusted prices need a refresh. It
+cannot establish that the requested source supplied those prices.
+
+If a gap overlaps an older checkpoint and the route can return adjusted prices, Meridian
+refreshes the entire requested window together. This includes policy routes where both raw
+and adjusted feeds are eligible. A pending adjustment on an excluded source does not force a
+retry. For a raw-only route, resume fetches just the gaps. The quota estimate and
+interruption recovery use the same windows.
+
+If another eligible provider supplies adjusted daily prices without a session boundary,
+Meridian checks that replay selects those values before advancing the route's coverage.
+This does not certify a closed Alpaca or Polygon session.
+
+When an adjusted update overlaps prior prices and ends on an open session, repeat the entire
+affected range on one feed after the day closes. A request for just the missing day can leave
+the earlier scale unresolved. A worker that has finished only one part of a multiday refresh
+also lacks evidence to switch the series.
+
+For a changed adjusted series, include every weekday through the provider's receipt date.
+For example, a Tuesday-only request received Wednesday cannot replace a prior price.
+A Monday-through-Friday request received Saturday can qualify if it covers the affected
+history and all required sessions. Include weekday holidays in the request. The exchange
+calendar can explain a missing bar on a requested date. It cannot prove what an omitted
+date would have returned. A volume change alone also requires a verified refresh.
+
 ## Downloading stored sessions again
 
 A download never replaces a stored bar. When a source reports a session again:
@@ -372,14 +446,70 @@ one version of each session per source:
 | Price basis | Version used | Why |
 | --- | --- | --- |
 | Raw (as traded) | The latest | A vendor's correction takes effect |
-| Adjusted, or not declared by the source | The original | After a split a source restates its whole history. Using only the sessions downloaded again would mix two price scales and show a jump that never happened |
+| Adjusted, or basis undeclared | The original until a whole download replaces it | Restating only part of a history after a split can mix two price scales and create an artificial jump |
 
-A backtest names every symbol for which versions were set aside in its data coverage warnings. To move an
-adjusted series to its restated values, load the whole series into an empty data root.
+A backtest names symbols with versions set aside in its data coverage warnings. To use restated
+adjusted prices, refresh the full daily range from one provider and feed. Include every weekday
+through the provider's date at receipt, even when the market closes for a holiday. Disable
+`SkipExistingData` and `FillGapsOnly` for a queued refresh. A partial, stale or mixed refresh
+can retain useful bars without establishing that an omitted session should be removed.
 
-Limits: a backtest cannot yet be rerun with only the versions received by a given time, so a correction to raw
-prices can change a rerun. Data queries, stored-bar endpoints and Parquet files still show every version. Bars
-stored before versions existed carry no received time and count as the oldest.
+Use the recorded `DataReceivedThroughUtc` cutoff when repeating a backtest. A raw correction
+received later can change a run without that cutoff. Older bars without a receipt cannot establish
+when the data was available. For a reproducible adjusted series, seal a working set that includes
+the download evidence. Keep earlier seals intact. Storage and Parquet can still contain every version.
+
+### Replaying a revised historical bar
+
+Use ordinary `JsonlReplayer` reads to inspect every retained observation. A backfill checkpoint
+records acquisition coverage. Even a closed window can change later. For example, a fresh pull
+can reduce the share count and VWAP without changing any of the four prices. A missing minute
+can also appear on a later pull. Run an explicit refresh to check for revisions.
+
+For one effective observation per source, feed, price basis and window, open the data root with
+`EffectiveObservations = true`. Set `KnownBy` to the UTC receipt cutoff for a historical question.
+The reader orders named intraday windows at their end. A repeated revision keeps its original
+receipt. An undated adjusted bar can disqualify a partial repricing but cannot supply a price at
+a cutoff. Conflicting securities, incompatible copies of one revision or different winning values
+at the same receipt time require inspection of the raw evidence. Without an explicit cutoff,
+an unsealed replay evaluates dated adjusted bars and their download receipts as of the same
+instant at the start of replay.
+
+For a sealed range, await `JsonlReplayer.ForEffectiveWorkingSetAsync` with the root, working-set
+ID, symbols, inclusive dates and optional cutoff. This verifies the requested scope, pins the
+partitions and uses the download evidence stored at sealing. The seal time also limits dated
+observations, including the separate receipts of option chain members. A standalone file or
+a list of partition hashes cannot establish which adjusted series was complete. Inspect those
+files in raw mode or use the verified working set.
+
+### Comparing stored stock minutes with a fresh historical read
+
+For a read-only provider check, application code can call
+`HistoricalBackfillService.ReconcileAlpacaMinutesAsync` or `ReconcilePolygonMinutesAsync`.
+Use a closed interval of aligned minutes within one provider trading date. The end is exclusive.
+Each call consumes historical quota. It retains a local receipt in
+`_status/streaming-reconciliation` and leaves checkpoints, stored prices and sealed datasets
+unchanged. To check a receipt, pass its digest to `StreamingMinuteReconciliation.ReadAsync`.
+Use a ticker shared by the provider and the stored symbol. The comparison rejects native
+ticker mismatches and conflicting security IDs. Resolving an alias requires separate dated
+ownership evidence.
+
+- For an IEX stream, configure Alpaca history on IEX. For consolidated SIP use SIP history.
+  Set `delayedSip: true` only for a delayed SIP capture. That comparison requires SIP history and
+  a range ending at least 15 minutes ago. It cannot prove live SIP entitlement.
+- For Polygon / Massive, select the delayed or live stock stream explicitly. A delayed historical
+  response cannot establish final agreement with a live publication.
+- Both comparisons use raw prices. Inspect the feed, price basis, trading date, revision IDs and
+  page evidence before treating a discrepancy as a gap. Request history again if any publication
+  arrived after the historical request started. A read made too early cannot verify that update.
+- The receipt records request times, response digests and a separate digest of admitted rows.
+  Alpaca queries the exact interval. Polygon requests the full trading date. A missing row digest
+  prevents a new verified comparison. A changed bar fails validation before a receipt is written.
+  Previously retained receipts remain readable under their original digests.
+- `Revised` means history matches a newer streaming version. `HistoricalMatchesEarlierRevision`
+  needs review. The retained publications remain available in either case.
+- When both Alpaca sources omit a minute, the result is `CoverageUnknown`. An empty response
+  alone cannot establish whether any eligible trades occurred. No automatic repair is issued.
 
 ## Execution commands
 

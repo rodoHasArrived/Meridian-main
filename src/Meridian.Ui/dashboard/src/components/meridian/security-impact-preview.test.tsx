@@ -57,7 +57,8 @@ describe("impact evidence inspection", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("does not match");
       expect(screen.queryByRole("region", { name: "Retained edit impact" })).not.toBeInTheDocument();
     }
-    expect(inspected).toHaveBeenCalledTimes(ready ? 1 : 0);
+    // onInspected runs in a passive effect that React may flush after the region is committed.
+    await waitFor(() => expect(inspected).toHaveBeenCalledTimes(ready ? 1 : 0));
   });
 
   it("shows unavailable prior calculation and incomplete coverage without a zero delta", async () => {

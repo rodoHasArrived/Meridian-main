@@ -103,6 +103,24 @@ public sealed class StrategyBuilderSecurityMasterTests
     //  Reading the Security Master                                         //
     // ------------------------------------------------------------------ //
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resolve_PreferredAccumulationOnlySuppliesAKnownBacktestOperand(bool? cumulative)
+    {
+        var master = new FakeSecurityMaster();
+        master.WithPreferredTerms(master.Add("PCG-PA", classification: "Preferred"), 6m, cumulative: cumulative);
+        var result = await new StrategyBuilderReferenceService(master).ResolveAsync(Definition(), new DateOnly(2017, 1, 1));
+        var card = result.Instruments.Single();
+        card.DividendCalculation.Should().Be("Fixed");
+        card.DividendAccumulation.Should().Be(cumulative switch { true => "Cumulative", false => "NonCumulative", null => null });
+        if (cumulative.HasValue)
+            card.ReferenceConstants["is_cumulative"].Should().Be(cumulative.Value ? 1d : 0d);
+        else
+            card.ReferenceConstants.Should().NotContainKey("is_cumulative");
+    }
+
     [Fact]
     public async Task Resolve_BuildsACardWithIdentityTermsAndConfirmedDistributions()
     {

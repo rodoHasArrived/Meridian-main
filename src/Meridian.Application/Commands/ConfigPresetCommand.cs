@@ -1,10 +1,8 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Application.Services;
 using Meridian.Application.ProviderRouting;
-using Meridian.Storage.Archival;
+using Meridian.Application.UI;
+using Meridian.Core.Config;
 using Serilog;
 
 namespace Meridian.Application.Commands;
@@ -18,26 +16,45 @@ internal sealed class ConfigPresetCommand : ICliCommand
     private readonly AutoConfigurationService _autoConfig;
     private readonly ILogger _log;
     private readonly ProviderCredentialOwnershipPolicy _ownershipPolicy;
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private readonly ConfigStore? _active;
 
     public ConfigPresetCommand(AutoConfigurationService autoConfig, ILogger log,
-        ProviderCredentialOwnershipPolicy? ownershipPolicy = null)
+        ProviderCredentialOwnershipPolicy? ownershipPolicy = null, ConfigStore? active = null)
     {
         _autoConfig = autoConfig;
         _log = log;
         _ownershipPolicy = ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
+        _active = active;
+        if (active?.OwnershipPolicy.RequireExplicitOwnership == true)
+            _ownershipPolicy = active.OwnershipPolicy;
     }
 
     public IReadOnlyList<string> Triggers { get; } = ["--preset", "--list-presets"];
 
     public bool CanHandle(string[] args) => CliArguments.MatchesAnyFlag(args, Triggers);
+
+    internal static bool RequestsOutput(string[] args) => args.Any(arg => NamesPath(arg, "--output"));
+
+    private static bool NamesPath(string arg, string option) => arg.Equals(option, StringComparison.OrdinalIgnoreCase) ||
+        arg.StartsWith(option + "=", StringComparison.OrdinalIgnoreCase);
+
+    // An incomplete switch must never fall through to the active configuration.
+    internal static bool ValidatePaths(string[] args)
+    {
+        foreach (var option in new[] { "--config", "--output" })
+        {
+            var count = args.Count(arg => NamesPath(arg, option));
+            if (count == 0)
+                continue;
+            var value = CliArguments.GetValue(args, option);
+            if (count != 1 || string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine($"Supply {option} once followed by a file path.");
+                return false;
+            }
+        }
+        return true;
+    }
 
     public async Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
@@ -91,31 +108,20 @@ internal sealed class ConfigPresetCommand : ICliCommand
 
     private async Task<CliResult> ApplyPresetAsync(ConfigPreset preset, string[] args, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!ValidatePaths(args))
+            return CliResult.Fail(ErrorCode.RequiredFieldMissing);
+
         Console.WriteLine();
         Console.WriteLine($"  Applying '{preset}' preset...");
 
-        var config = ProviderConfigurationCredentialGuard.Prepare(_autoConfig.ApplyPreset(preset), _ownershipPolicy);
-
         var configPath = CliArguments.GetValue(args, "--output") ?? "config/appsettings.json";
-        var configDir = Path.GetDirectoryName(configPath);
-        if (!string.IsNullOrEmpty(configDir) && !Directory.Exists(configDir))
-        {
-            Directory.CreateDirectory(configDir);
-        }
-
-        // Warn if overwriting
-        if (File.Exists(configPath))
-        {
-            var retainedJson = await File.ReadAllTextAsync(configPath, ct).ConfigureAwait(false);
-            ProviderConfigurationCredentialGuard.ValidateJson(retainedJson, _ownershipPolicy);
-            var backupPath = configPath + $".backup.{DateTime.UtcNow:yyyyMMdd-HHmmss}";
-            await AtomicFileWriter.WriteAsync(backupPath, retainedJson, ct).ConfigureAwait(false);
+        var selected = _active?.ConfigPath ?? CliArguments.GetValue(args, "--config");
+        var alternate = !string.IsNullOrWhiteSpace(selected) && !NewInstallationDefaults.IsNewInstallation(selected);
+        var backupPath = await ConfigurationWizard.SaveGeneratedAsync(
+            _autoConfig.ApplyPreset(preset), configPath, _ownershipPolicy, ct, alternate).ConfigureAwait(false);
+        if (backupPath != null)
             Console.WriteLine($"  Backed up existing config to: {backupPath}");
-        }
-
-        var json = JsonSerializer.Serialize(NewInstallationDefaults.ForWrite(config, configPath), JsonOptions);
-        // Atomic replace: an interrupted write must not leave a truncated config behind.
-        await AtomicFileWriter.WriteAsync(configPath, json, ct);
 
         Console.WriteLine($"  Configuration saved to: {configPath}");
         Console.WriteLine();
@@ -133,9 +139,9 @@ internal sealed class ConfigPresetCommand : ICliCommand
 
         Console.WriteLine();
         Console.WriteLine("  Next steps:");
-        Console.WriteLine("    1. Review config/appsettings.json and customize if needed");
+        Console.WriteLine($"    1. Review {configPath} and customize if needed");
         Console.WriteLine("    2. Set required environment variables for your providers");
-        Console.WriteLine("    3. Run: dotnet run --project src/Meridian");
+        Console.WriteLine("    3. Validate offline with --check-config and --config followed by the saved path");
         Console.WriteLine();
 
         _log.Information("Applied configuration preset {Preset} to {Path}", preset, configPath);

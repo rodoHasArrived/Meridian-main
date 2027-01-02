@@ -1672,7 +1672,8 @@ export function buildInstrumentCards(
       ["Exchange", card.exchange],
       ["Country", card.country],
       ["Credit rating", card.creditRating],
-      ["Dividends", [card.dividendType, card.dividendFrequency].filter(Boolean).join(" · ") || null]
+      ["Dividends", [card.dividendCalculation ?? (card.dividendAccumulation ? null : card.dividendType),
+        card.dividendAccumulation, card.dividendFrequency].filter(Boolean).join(" · ") || null]
     ];
     return {
       index,

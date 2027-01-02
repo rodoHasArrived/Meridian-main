@@ -79,7 +79,7 @@ public sealed partial class WalTradeFillPostingStore
     }
 
     internal async Task<TradeFillHandoffEvidence?> ReadEvidenceAsync(Guid account, Guid book, IReadOnlyCollection<Guid> fills,
-        CancellationToken ct)
+        CancellationToken ct, bool nonBlocking = false)
     {
         if (account == Guid.Empty || book == Guid.Empty || ScopeIdentity.LedgerBookId != book
             || !ScopeIdentity.IsExact || fills.Count > 500 || Volatile.Read(ref _initializationTask)?.IsCompletedSuccessfully != true
@@ -91,7 +91,13 @@ public sealed partial class WalTradeFillPostingStore
             Dictionary<Guid, PendingTradeFillPosting?> before;
             Dictionary<Guid, TradeFillAcknowledgement?> staged;
             long sequence;
-            await _operationGate.WaitAsync(ct).ConfigureAwait(false);
+            if (nonBlocking)
+            {
+                if (!await _operationGate.WaitAsync(0, ct).ConfigureAwait(false))
+                    return null;
+            }
+            else
+                await _operationGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 if (Volatile.Read(ref _disposeStarted) != 0)
@@ -120,7 +126,13 @@ public sealed partial class WalTradeFillPostingStore
 
             // Do not hold the posting gate over filesystem I/O. A changed acceptance or pending
             // record during the read invalidates the observation rather than producing a mixed cut.
-            await _operationGate.WaitAsync(ct).ConfigureAwait(false);
+            if (nonBlocking)
+            {
+                if (!await _operationGate.WaitAsync(0, ct).ConfigureAwait(false))
+                    return null;
+            }
+            else
+                await _operationGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 if (sequence != _nextStoreSequence || Volatile.Read(ref _disposeStarted) != 0

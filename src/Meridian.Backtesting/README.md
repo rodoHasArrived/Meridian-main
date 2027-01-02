@@ -496,6 +496,15 @@ remainder of a participation-capped order kept trading after the strategy cancel
 
 ### Strategy builder
 
+The [research project contract](../../docs/engineering/plans/research-execution-modernization.md#phase-1-contract)
+describes immutable configurations, scoped attempts and reproduction. `ResearchProjectService`
+uses saved Builder revisions and the artifact registry. `StrategyBuilderStudyRunService` runs
+both walk-forward studies and project attempts under one lease and queue budget. Only a project
+attempt enables `ReplayBarFingerprint` to detect corrections in unversioned imports even when
+the outcome is unchanged. The digest covers the strategy, warm-up and benchmark bars. See the
+[upgrade and recovery notes](../../docs/engineering/plans/research-execution-progress.md#persistence-upgrade-and-rollback)
+before restoring a data root.
+
 `StrategyBuilder/` serves strategies described as data (see the Backtesting SDK README for the
 definition model) to the workstation:
 

@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text.Json.Serialization;
 
 namespace Meridian.Infrastructure.Resilience;
 
@@ -98,4 +99,9 @@ public sealed record WebSocketConnectionDiagnostics(
     DateTimeOffset? LastSubscriptionMessageAt = null,
     IReadOnlyList<ProviderStreamDiagnostics>? Streams = null,
     long ParseFailures = 0,
-    long OversizedMessages = 0);
+    long OversizedMessages = 0)
+{
+    /// <summary>Decoded observations rejected by the provider validation profile. Counts each row once.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long DataQualityRejections { get; init; }
+}

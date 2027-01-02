@@ -1,4 +1,5 @@
 using Meridian.Contracts.Domain.Enums;
+using Meridian.FSharp.Calculations;
 
 namespace Meridian.DataIntegration.Monitoring.DataQuality;
 
@@ -97,17 +98,15 @@ public static class LiquidityProfileProvider
     /// </summary>
     public static GapSeverity ClassifyGapSeverity(TimeSpan duration, LiquidityProfile profile)
     {
-        var thresholds = GetThresholds(profile);
-        var gapSeconds = duration.TotalSeconds;
-        var baseThreshold = thresholds.GapThresholdSeconds;
-
-        return gapSeconds switch
+        var threshold = GetThresholds(profile).GapThresholdSeconds;
+        return DataQualityRules.ClassifyGapSeverity(duration, threshold) switch
         {
-            _ when gapSeconds < baseThreshold => GapSeverity.Minor,
-            _ when gapSeconds < baseThreshold * 5 => GapSeverity.Moderate,
-            _ when gapSeconds < baseThreshold * 30 => GapSeverity.Significant,
-            _ when gapSeconds < baseThreshold * 60 => GapSeverity.Major,
-            _ => GapSeverity.Critical
+            { IsMinor: true } => GapSeverity.Minor,
+            { IsModerate: true } => GapSeverity.Moderate,
+            { IsSignificant: true } => GapSeverity.Significant,
+            { IsMajor: true } => GapSeverity.Major,
+            { IsCritical: true } => GapSeverity.Critical,
+            _ => throw new InvalidOperationException("Unknown gap severity.")
         };
     }
 

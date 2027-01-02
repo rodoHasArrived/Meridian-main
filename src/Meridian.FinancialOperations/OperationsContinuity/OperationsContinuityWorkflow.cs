@@ -1061,7 +1061,7 @@ public sealed partial class OperationsContinuityWorkflow
         return null;
     }
 
-    public OperationsWorkflowBlockerDto? GetSubmitForApprovalTransitionBlocker(OperationsSubmitApprovalRequestDto request)
+    public OperationsWorkflowBlockerDto? GetSubmitForApprovalTransitionBlocker(OperationsSubmitApprovalRequestDto request, bool singlePerson = false)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -1084,7 +1084,7 @@ public sealed partial class OperationsContinuityWorkflow
                 []);
         }
 
-        if (string.Equals(request.Actor?.Trim(), request.Reviewer.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (SamePerson(request.Actor, request.Reviewer) && !AllowsSelfAttestation(singlePerson))
         {
             return CreateChecklistControlApprovalBlocker(
                 "APPROVAL_INDEPENDENT_REVIEWER_REQUIRED",
@@ -1188,7 +1188,7 @@ public sealed partial class OperationsContinuityWorkflow
             evidenceLinks));
     }
 
-    public OperationsWorkflowBlockerDto? GetApproveTransitionBlocker(OperationsApprovalDecisionRequestDto request)
+    public OperationsWorkflowBlockerDto? GetApproveTransitionBlocker(OperationsApprovalDecisionRequestDto request, bool singlePerson = false)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (ApprovalState != OperationsApprovalStateDto.Submitted && ApprovalState != OperationsApprovalStateDto.ReviewerAssigned)
@@ -1232,7 +1232,7 @@ public sealed partial class OperationsContinuityWorkflow
         }
 
         if (!string.Equals(request.Actor.Trim(), request.Reviewer.Trim(), StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(submission.Operator.Trim(), request.Actor.Trim(), StringComparison.OrdinalIgnoreCase))
+            (SamePerson(submission.Operator, request.Actor) && !AllowsSelfAttestation(singlePerson)))
         {
             return CreateChecklistControlApprovalBlocker(
                 "APPROVAL_INDEPENDENT_REVIEWER_REQUIRED",
@@ -1292,7 +1292,8 @@ public sealed partial class OperationsContinuityWorkflow
             request.Rationale,
             submission.SubmittedAtUtc,
             now,
-            evidenceLinks));
+            evidenceLinks)
+        { SelfAttested = SamePerson(submission.Operator, request.Reviewer) });
     }
 
     public OperationsWorkflowBlockerDto? GetCloseTransitionBlocker(OperationsCloseWorkflowRequestDto request)
@@ -1381,7 +1382,7 @@ public sealed partial class OperationsContinuityWorkflow
         var manifestRoute = NormalizeClosePackageValue(
             request.ClosePackageRetainedManifestRoute,
             $"/workstation/accounting/operations-continuity/{WorkflowId:D}/close-package/{manifestId}");
-        var approvals = request.ChecklistControlApprovals?.ToArray() ?? [];
+        var approvals = LabelRetainedDecision(request.ChecklistControlApprovals);
         var evidence = evidenceLinks
             .Where(static link => !string.IsNullOrWhiteSpace(link.EvidenceId))
             .DistinctBy(static link => link.EvidenceId, StringComparer.OrdinalIgnoreCase)
@@ -1413,7 +1414,8 @@ public sealed partial class OperationsContinuityWorkflow
             retainedEvidence,
             approvals,
             documentSnapshots,
-            manifestSnapshot);
+            manifestSnapshot)
+        { Attestation = AttestationFor(approvals) };
     }
 
     private static string ComputeClosePackageEvidenceHash(
@@ -1477,6 +1479,8 @@ public sealed partial class OperationsContinuityWorkflow
                 .Append(approval.TaskId.Trim()).Append(':')
                 .Append(approval.ApprovedBy.Trim()).Append(':')
                 .Append(approval.ApprovedAtUtc.UtcDateTime.ToString("O"));
+            if (approval.SelfAttested)
+                builder.Append(":self-attested");
         }
 
         return Sha256Digest.ComputeUtf8(builder.ToString());
@@ -1597,7 +1601,7 @@ public sealed partial class OperationsContinuityWorkflow
                 .Where(approval => string.Equals(approval.TaskId?.Trim(), requiredTaskId, StringComparison.OrdinalIgnoreCase))
                 .Where(static approval => !string.IsNullOrWhiteSpace(approval.ApprovedBy))
                 .Where(static approval => approval.ApprovedAtUtc != default)
-                .Select(static approval => approval.ApprovedBy.Trim())
+                .Select(approval => ControlApprovalStep(gate, approval))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
 

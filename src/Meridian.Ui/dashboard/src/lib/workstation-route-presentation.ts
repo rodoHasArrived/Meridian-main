@@ -71,6 +71,7 @@ export const WORKSTATION_MOUNTED_ROUTE_PATTERNS: readonly string[] = [
   "/accounting/*",
   "/reporting/*",
   "/strategy/covered-call",
+  "/strategy/library",
   "/strategy/builder",
   "/strategy/designer",
   "/strategy/formula-workbench",

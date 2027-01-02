@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.AdvancedCarry;
 
 namespace Meridian.Backtesting.Tests;
@@ -128,6 +129,33 @@ public sealed class AdvancedCarryDecisionEngineTests
         wideSpreadPlan.Algorithm.Should().Be(CarryExecutionAlgorithm.Pov);
         wideSpreadPlan.Slices.Sum(slice => slice.Quantity).Should().Be(wideSpreadPlan.TotalQuantity);
         wideSpreadPlan.Slices.All(slice => slice.DisplayQuantity <= 50).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(CarryExecutionAlgorithm.Twap)]
+    [InlineData(CarryExecutionAlgorithm.Vwap)]
+    [InlineData(CarryExecutionAlgorithm.Pov)]
+    public void ReferenceSchedules_TrackOriginalPlanWhenCostsAreFlat(CarryExecutionAlgorithm algorithm)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var assets = CreateAssets(("AAA", 0.08, 0.05, 0.03, 0.10, 6, 500_000),
+            ("BBB", 0.07, 0.05, 0.02, 0.11, 42, 40_000));
+        var decision = new AdvancedCarryDecisionEngine().BuildDecision(
+            new AdvancedCarryInput(assets, new CarryPortfolioState(100_000m), [new AssetCorrelation("AAA", "BBB", 0.65)], now),
+            new AdvancedCarryConfiguration(
+                Risk: new AdvancedCarryRiskOptions(MaxSinglePosition: 0.70, TargetVolatility: null),
+                Execution: new AdvancedCarryExecutionOptions(Algorithm: algorithm, SliceCount: 4)));
+        Assert.NotEmpty(decision.ExecutionPlans);
+        foreach (var plan in decision.ExecutionPlans)
+        {
+            var forecasts = plan.Slices.Select(s => new ExecutionForecast(s.PlannedAt, 100_000, 10_000,
+                s.LimitPrice ?? 25m, 1m, 0m)).ToArray();
+            var observation = new ExecutionObservation(now, now, now.AddDays(1), 0, 0, forecasts);
+            var controls = new ExecutionControls(1, 10_000, 0.1m, TimeSpan.FromSeconds(1), TrackingPenalty: 1);
+            var proposal = ExecutionOptimizer.Replan(plan, observation, controls);
+            Assert.Equal(plan.Slices.Select(s => s.Quantity), proposal.ProjectedQuantities);
+            Assert.Equal(plan.Slices[0], proposal.Next);
+        }
     }
 
     private static IReadOnlyList<CarryAssetSnapshot> CreateAssets(params (string Symbol, double ExpectedReturn, double CarryYield, double PriceReturn, double Volatility, double SpreadBps, double Adv)[] inputs)

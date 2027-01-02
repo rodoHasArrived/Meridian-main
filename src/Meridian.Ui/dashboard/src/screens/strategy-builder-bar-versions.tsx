@@ -1,5 +1,5 @@
 // Which stored data a research backtest reads when bars were downloaded more than once: a data
-// cutoff for the run, the cutoff a finished run recorded, and the sessions whose prices changed.
+// cutoff for the run, the cutoff a finished run recorded, and revised daily bars.
 // The host picks the version of each bar; nothing here re-derives that choice.
 import { useEffect, useId, useRef, useState } from "react";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
@@ -78,39 +78,63 @@ type ListState =
 const COLUMNS: DenseDataTableColumn<StrategyBuilderChangedBar>[] = [
   { id: "session", label: "Session", rowHeader: true, sortValue: (row) => row.session, render: (row) => <LocalDateText value={row.session} fallback="Unknown" /> },
   { id: "symbol", label: "Instrument", sortValue: (row) => row.symbol, render: (row) => <code className="font-mono">{row.symbol}</code> },
-  { id: "source", label: "Source", sortValue: (row) => row.source, render: (row) => row.source },
-  { id: "basis", label: "Price basis", sortValue: (row) => row.priceBasis, render: (row) => PRICE_BASIS_LABELS[row.priceBasis] ?? row.priceBasis },
-  { id: "versions", label: "Versions, oldest first", render: (row) => <Versions versions={row.versions} /> }
+  { id: "source", label: "Source", sortValue: sourceLabel, render: (row) => <span className="whitespace-nowrap">{sourceLabel(row)}</span> },
+  { id: "basis", label: "Price basis", sortValue: (row) => row.priceBasis, render: (row) =>
+    row.priceBasis === "Unknown" && row.isAdjusted != null
+      ? (row.isAdjusted ? "Not declared (legacy adjusted flag)" : "Not declared (legacy unadjusted flag)")
+      : PRICE_BASIS_LABELS[row.priceBasis] ?? row.priceBasis },
+  { id: "versions", label: "Versions, oldest first", render: (row) => (
+    <>
+      {row.projectionProblem ? <p className="border-l-2 border-warning pl-2 text-xs font-medium leading-5 text-foreground">{row.projectionProblem}</p> : null}
+      <Versions versions={row.versions} />
+    </>
+  ) }
 ];
 
 const PRICE_BASIS_LABELS: Record<string, string> = {
   Raw: "As traded", SplitAdjusted: "Split adjusted", FullyAdjusted: "Fully adjusted", Unknown: "Not declared"
 };
 
+function sourceLabel(row: StrategyBuilderChangedBar) {
+  const feed = row.versions[0]?.aggregateWindow?.feed;
+  return feed ? `${row.source} · ${feed.toUpperCase()}` : row.source;
+}
+
+function sessionLabel(value?: string | null) {
+  if (value === "regular") return " (regular session)";
+  if (value === "full") return " (full session)";
+  return value ? ` (${value})` : "";
+}
+
 function Versions({ versions }: { versions: StrategyBuilderBarVersion[] }) {
   return (
-    <ul className="min-w-72 space-y-1 py-1">
+    <ul className="min-w-72 space-y-2 py-1">
       {versions.map((version, index) => (
         <li key={`${version.receivedAtUtc ?? "undated"}:${index}`} className="flex flex-wrap items-center gap-x-2 text-xs leading-5">
           <span className="font-mono tabular-nums">
-            Close {formatPrice(version.close)}
+            Close {formatPrice(version.close)}{sessionLabel(version.aggregateWindow?.priceSession)}
           </span>
           {version.used ? <Badge variant="success">Used</Badge> : null}
+          {version.selectedWithinSeries ? <Badge variant="outline">Selected within series</Badge> : null}
           {version.afterCutoff ? <Badge variant="outline">After the cutoff</Badge> : null}
-          <span className="font-mono tabular-nums text-muted-foreground">
-            Open {formatPrice(version.open)}, high {formatPrice(version.high)}, low {formatPrice(version.low)}, volume {version.volumeStatus === "Unavailable"
-              ? "unavailable" : version.volumeStatus === "NotApplicable" ? "not applicable" : version.exactVolume ?? formatQuantity(version.volume)}
-          </span>
+          {version.aggregateWindow?.delayed ? <Badge variant="outline">Delayed</Badge> : null}
           <span className="text-muted-foreground">
             {version.receivedAtUtc ? `Received ${describe(version.receivedAtUtc)}` : "Receipt time not recorded"}
           </span>
+          <div className="flex w-full flex-wrap gap-x-3 font-mono tabular-nums">
+            <span className="text-muted-foreground">Open {formatPrice(version.open)}, high {formatPrice(version.high)}, low {formatPrice(version.low)}</span>
+            <span>Volume {version.volumeStatus === "Unavailable" ? "unavailable"
+              : version.volumeStatus === "NotApplicable" ? "not applicable" : version.exactVolume ?? formatQuantity(version.volume)}{sessionLabel(version.aggregateWindow?.volumeSession)}</span>
+            {version.aggregateWindow?.tradeCount != null ? <span>Trades {formatCount(version.aggregateWindow.tradeCount)}</span> : null}
+            {version.vwapText != null ? <span>VWAP {version.vwapText}{sessionLabel(version.aggregateWindow?.vwapSession)}</span> : null}
+          </div>
         </li>
       ))}
     </ul>
   );
 }
 
-/** Lists, on request, the stored sessions of the definition's instruments whose prices changed. */
+/** Lists revised bars, including changes to volume, VWAP or count alone. */
 export function ChangedBarsPanel({ form, symbols }: { form: BacktestForm; symbols: readonly string[] }) {
   const [state, setState] = useState<ListState>({ kind: "idle" });
   const request = useRef<AbortController | null>(null);
@@ -142,29 +166,30 @@ export function ChangedBarsPanel({ form, symbols }: { form: BacktestForm; symbol
   };
 
   return (
-    <section aria-label="Changed prices" className="min-w-0 space-y-2" data-testid="strategy-builder-bar-versions">
+    <section aria-label="Revised daily bars" className="min-w-0 space-y-2" data-testid="strategy-builder-bar-versions">
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" variant="outline" busy={state.kind === "loading"} busyLabel="Checking stored prices"
+        <Button type="button" size="sm" variant="outline" busy={state.kind === "loading"} busyLabel="Checking stored bars"
           disabled={blocker !== null} disabledReason={blocker} onClick={load}>
-          Check for changed prices
+          Check for revised bars
         </Button>
         <span className="text-xs leading-5 text-muted-foreground">
-          {blocker ?? "Lists sessions a source reported again with different values, and the version a run would use."}
+          {blocker ?? "Compare changes to prices, volume, trade count or VWAP and see which version a run would use."}
         </span>
       </div>
       <div aria-live="polite" className="space-y-2">
-        {state.kind === "failed" ? <p className="text-xs leading-5 text-danger">Changed prices could not be listed. {state.message}</p> : null}
+        {state.kind === "failed" ? <p className="text-xs leading-5 text-danger">Revised bars could not be listed. {state.message}</p> : null}
         {state.kind === "ready" && state.listing.changedSessions === 0 ? (
-          <p className="text-xs leading-5 text-muted-foreground">No stored prices changed for these instruments and dates.</p>
+          <p className="text-xs leading-5 text-muted-foreground">No stored bars changed for these instruments and dates.</p>
         ) : null}
         {state.kind === "ready" && state.listing.changedSessions > 0 ? (
           <>
             <p className="text-xs leading-5 text-foreground">
-              {pluralizeCount(state.listing.changedSessions, "session")} changed.
+              {pluralizeCount(state.listing.changedSessions, "daily bar")} changed.
               {state.listing.bars.length < state.listing.changedSessions ? ` The latest ${formatCount(state.listing.bars.length)} are listed.` : ""}
             </p>
-            <DenseDataTable ariaLabel="Sessions with changed prices" columns={COLUMNS} rows={state.listing.bars}
-              getRowId={(row) => `${row.symbol}:${row.source}:${row.priceBasis}:${row.session}`} emptyText="No changed prices." />
+            <DenseDataTable ariaLabel="Revised daily bars" columns={COLUMNS} rows={state.listing.bars}
+              getRowId={(row) => JSON.stringify([row.symbol, row.source, row.priceBasis, row.isAdjusted, row.session, row.versions[0]?.aggregateWindow?.feed])}
+              emptyText="No revised bars." />
           </>
         ) : null}
       </div>

@@ -47,6 +47,88 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
     }
 
     [Fact]
+    public async Task AccountEvidence_SameConnectionDoesNotShareFactsOrFreshnessAcrossAccounts()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync(externalAccountId: null);
+        var current = State(FundAccountA, "PA-1", false, false) with
+        {
+            MaintenanceMargin = 0m,
+            MarginDebit = null,
+            SettledCash = 300m,
+            IsComplete = false
+        };
+        var older = State(FundAccountB, "PA-2", true, false) with
+        {
+            MarginDebit = 125m,
+            ReportedAt = Now.AddHours(-2)
+        };
+
+        var report = Report.Build(capabilities, [older, current], Now, StaleAfter).Single();
+        var first = report.Accounts.Single(account => account.FundAccountId == FundAccountA);
+        var second = report.Accounts.Single(account => account.FundAccountId == FundAccountB);
+
+        first.ReadComplete.Should().BeFalse();
+        var maintenance = first.Capabilities.Single(row => row.Capability == "MarginRequirements");
+        maintenance.State.Should().Be("Reported");
+        maintenance.ReportedFacts.Should().Equal("maintenance margin");
+        maintenance.DeclaredBy.Should().Be("AlpacaBrokerageGateway implements IBrokeragePortfolioSync");
+        first.Capabilities.Single(row => row.Capability == "MarginAndFinancing").State.Should().Be("Declared");
+        first.Capabilities.Single(row => row.Capability == "OrderExecution").ReportedFacts.Should().BeEmpty();
+        var settlement = first.Capabilities.Single(row => row.Capability == "SettlementStatus");
+        settlement.State.Should().Be("Unavailable");
+        settlement.ReportedFacts.Should().BeEmpty("undeclared data cannot bootstrap support");
+        second.Capabilities.Single(row => row.Capability == "MarginRequirements").State.Should().Be("Declared");
+        var loan = second.Capabilities.Single(row => row.Capability == "MarginAndFinancing");
+        loan.State.Should().Be("Stale");
+        loan.ReportedFacts.Should().Equal("a margin loan");
+        second.Capabilities.Single(row => row.Capability == "OrderExecution").ReportedFacts.Should().Equal("trading blocked");
+        Row(report, ProviderCapabilityKind.MarginAndFinancing).Entitlement.Should().Be(Report.ReportedForSome);
+        Row(report, ProviderCapabilityKind.MarginAndFinancing).StaleEvidence.Should().BeTrue();
+        Row(report, ProviderCapabilityKind.MarginRequirements).StaleEvidence.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AccountEvidence_UndatedClearFlagsAndAmountsCannotProveAccountAccess()
+    {
+        var capabilities = await PaperAlpacaBoundToOrdersAsync();
+        var undated = State(FundAccountA, "PA-1", false, false) with { ReportedAt = null, InitialMargin = 10m };
+        var report = Report.Build(capabilities, [undated], Now, StaleAfter).Single();
+        report.Accounts.Single().Capabilities.Should().OnlyContain(item => item.ReportedFacts.Count == 0);
+        Row(report, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.NotReported);
+    }
+
+    [Theory]
+    [InlineData(ProviderConnectionMode.Paper)]
+    [InlineData(ProviderConnectionMode.ReadOnly)]
+    public async Task AccountEvidence_AnAssumedConnectionTypeIsNeverAnAdapterDeclaration(ProviderConnectionMode mode)
+    {
+        var store = await SaveAsync([Connection("custom", "legacy", mode, "PA-1")], []);
+        var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
+        var state = State(FundAccountA, "PA-1", false, false) with { ProviderId = "legacy", ConnectionId = "custom" };
+        var account = Report.Build(capabilities, [state], Now, StaleAfter).Single().Accounts.Single();
+        var balances = account.Capabilities.Single(item => item.Capability == "AccountBalances");
+        balances.DeclaredBy.Should().BeNull();
+        balances.State.Should().Be("Unverified");
+        var orders = account.Capabilities.Single(item => item.Capability == "OrderExecution");
+        orders.State.Should().Be("Unverified");
+        orders.ReportedFacts.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ProviderConnectionMode.Live, "paper")]
+    [InlineData(ProviderConnectionMode.Paper, "LIVE")]
+    public async Task AccountEvidence_ConflictingEnvironmentsAreExcluded(ProviderConnectionMode mode, string environment)
+    {
+        var store = await SaveAsync([Connection("reused", "alpaca", mode, "PA-1")], []);
+        var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
+        var state = State(FundAccountA, "PA-1", false, false) with { ConnectionId = "reused", Environment = environment };
+        var report = Report.Build(capabilities, [state], Now, StaleAfter).Single();
+        report.UnmatchedAccounts.Should().ContainSingle().Which.Reason.Should().Contain("environment");
+        report.Accounts.Should().BeEmpty();
+        Row(report, ProviderCapabilityKind.OrderExecution).Entitlement.Should().Be(Report.NoAccountObserved);
+    }
+
+    [Fact]
     public async Task ConfiguredForOrders_AndTheBrokerReportsTradingNotBlocked_IsReportedAllowedWithItsTime()
     {
         var capabilities = await PaperAlpacaBoundToOrdersAsync();
@@ -185,6 +267,8 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         var store = await SaveAsync(
             [Connection("alpaca-read", "alpaca", ProviderConnectionMode.ReadOnly, "PA-1")],
             [Bind(ProviderCapabilityKind.OrderExecution, "alpaca-read")]);
+        var path = Path.Combine(_directory, "appsettings.json");
+        var before = await File.ReadAllBytesAsync(path);
         var capabilities = await Service(store).GetReportsForTenantAsync(Tenant);
 
         var report = Report.Build(
@@ -195,6 +279,15 @@ public sealed class ProviderConnectionEntitlementReportTests : IDisposable
         orders.ConfigurationState.Should().Be("BlockedByConnectionMode",
             "what the broker allows does not lift what the operator's connection mode forbids");
         orders.Conflict.Should().BeFalse();
+        var evidence = report.Accounts.Single().Capabilities.Single(row => row.Capability == "OrderExecution");
+        evidence.State.Should().Be("Reported");
+        evidence.ConfigurationState.Should().Be("BlockedByConnectionMode");
+        var router = new ProviderRoutingService(store, NSubstitute.Substitute.For<IProviderConnectionHealthSource>(), new EmptyCatalog());
+        var route = await router.RouteForTenantAsync(
+            new ProviderRouteContext(ProviderCapabilityKind.OrderExecution, AccountId: FundAccountA), Tenant);
+        route.IsSuccess.Should().BeFalse();
+        route.SelectedDecision.Should().BeNull();
+        (await File.ReadAllBytesAsync(path)).Should().Equal(before, "discovery cannot change permissions or bindings");
     }
 
     [Fact]

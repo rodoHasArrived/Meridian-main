@@ -255,8 +255,18 @@ Reg T and portfolio margin models value positions at quantity × multiplier × p
 hands them each position's money multiplier, the same terms it uses for cash and margin borrowing.
 Paper notional-based costs (basis-point commission, fees, slippage) and the spread cost use the same
 multiplied principal; per-share and fixed per-order charges are unchanged.
-Session TCA computes commission rates and notionals on the same multiplied principal.
-Only order snapshots dated after the last fill can establish the executed total for cumulative-fill normalization.
+
+[Session transaction cost analysis](../../docs/product/reviews/session-cost-ownership-2027-01-01.md)
+derives incremental quantities from retained reports. A nondecreasing sequence needs evidence
+that its sum exceeds the order quantity or a reliable executed total. A later order snapshot
+can supply that total. A snapshot at the final fill time also qualifies when it matches a
+distinct final advance that earlier increments cannot explain.
+
+`SessionTcaReporter` computes each fill's principal once, using clean principal for
+percentage-of-par quotes and multiplied principal otherwise. Session and symbol totals use
+the same commission and side rules. Symbol VWAP stays in quoted units. The all-fill rate
+uses total principal. Reported coverage counts zero fees and rebates, excludes missing fees
+and has no rate without positive reported principal.
 
 OMS amendments resolve explicit broker/client identifiers, retain replacement broker aliases under
 the original client identity, and process cumulative fills through the shared fill funnel.
@@ -1129,7 +1139,8 @@ remains pending for reconciliation instead of inferring direction or basis from 
 realized result. A live portfolio is read-only, so broker fills are always accepted without evidence.
 When an `ITradeFillLotEvidenceSource` is composed, `LedgerPostingConsumer` asks it for the evidence as
 it posts each fill. `BrokerFillLotBook` is that source for long USD equity fills. It starts from the
-opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots`, relieves FIFO,
+opening lots declared for each account in `Execution:TradeFillLedgerPosting:BrokerLots` or, when settings do
+not declare the account, from the opening posted in a PostgreSQL ledger (`LedgerOpeningSource`). It relieves FIFO
 and belongs to the ledger book, so lots carry across a period rollover. Its write-ahead log retains
 each fill's evidence and the lots left after it before anything posts; a retry reads that answer back
 instead of relieving the lots again. A fill it cannot resolve is recorded as held, and later fills in

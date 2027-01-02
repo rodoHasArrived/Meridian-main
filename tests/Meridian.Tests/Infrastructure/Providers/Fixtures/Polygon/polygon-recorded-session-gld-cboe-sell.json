@@ -1,5 +1,5 @@
 {
-  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on IEX (code 15). Covers seller settlement condition 29 without aggressor evidence and a legacy quote without bx or ax.",
+  "description": "Recorded-style Polygon stock feed session for GLD (SPDR Gold Shares ETF) on IEX (code 15). Covers seller settlement condition 29 without aggressor evidence and a legacy quote without bx or ax. An aggregate with a zero open must be rejected.",
   "subscriptions": {
     "trades": [
       "GLD"
@@ -61,7 +61,8 @@
         "endTimeMs": 1742740800000
       }
     ],
-    "expectedIntegrityEvents": 0,
+    "expectedIntegrityEvents": 1,
+    "rejectedSymbols": ["GLD"],
     "statusMarkers": [
       "connected",
       "auth_success",

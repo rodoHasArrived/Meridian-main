@@ -18,6 +18,14 @@ public sealed record HistoricalQuote : MarketEventPayload
     /// </summary>
     public DateTimeOffset Timestamp { get; }
 
+    /// <summary>Historical feed requested from the provider, if known.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Feed { get; init; }
+
+    /// <summary>Source nanoseconds after the last complete 100 ns tick.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public byte NanosecondRemainder { get; init; }
+
     /// <summary>
     /// Gets the exchange code for the best ask price.
     /// </summary>

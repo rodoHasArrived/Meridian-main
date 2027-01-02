@@ -4,9 +4,12 @@
  */
 import { isApiError } from "@/lib/api-errors";
 import { formatAmountWithCode, formatCount, formatQuantity, pluralizeCount } from "@/lib/format";
+import { formatTaxAmount, formatTaxDecimal, isTaxDecimalText } from "@/lib/ledger-tax-results-format";
+import { fromISO } from "@/lib/local-date";
+import { isExchangeStageId } from "@/lib/workstation-endpoints.lot-exchange";
 import type { HoldingsStageSummary, RollForwardLineStatus } from "@/lib/api/account-activity.api";
 import type { ExchangeIdentityBasis, HoldingsReconciliationStatus } from "@/lib/api/holdings-migration.api";
-import type { LotComparisonReport, LotExchangeProfile, LotExchangeStage, LotMatchBasis, LotStageSummary, LotTieOutReport } from "@/lib/api/lot-exchange.api";
+import type { LotComparisonReport, LotDecimal, LotExchangeProfile, LotExchangeStage, LotMatchBasis, LotStageSummary, LotTieOutReport } from "@/lib/api/lot-exchange.api";
 import {
   buildIdentityRows, formatAsOfDate, instrumentLineLabel, UNKNOWN_LABEL, type HoldingsMigrationErrorView
 } from "@/screens/portfolio-holdings-migration.view-model";
@@ -103,11 +106,50 @@ export function cleanLotProfile(profile: LotExchangeProfile): LotExchangeProfile
 // ---------------------------------------------------------------------------------------------
 // Views
 
-// Lines are compared without tolerance, so a tiny difference must stay visible instead of rounding to zero.
-function amount(value: number | null, currency: string | null, signed = false): string {
+const present = (value: unknown) => typeof value === "string" && !!value.trim();
+const decimal = (value: unknown) => isTaxDecimalText(value) || Number.isFinite(value);
+const whole = (value: number) => Number.isSafeInteger(value) && value >= 0;
+const zero = (value: LotDecimal) => /^-?0(?:\.0+)?$/.test(String(value));
+const sign = (value: string, signed: boolean) => signed && !value.startsWith("-") && !zero(value) ? "+" : "";
+
+/** Check response completeness and provenance before displaying a file or using it for another operation.
+ * The service owns validation, control figures and reconciliation. Rejected rows may have no usable fields. */
+export function completeLotStage(stage: LotExchangeStage): boolean {
+  if (!isExchangeStageId(stage?.stageId) || !present(stage.stageHash) || !present(stage.sourceFileName)
+    || !present(stage.profileId) || !whole(stage.profileRevision) || !stage.profileRevision || !present(stage.sourceSystem)
+    || !Number.isFinite(Date.parse(stage.stagedAtUtc)) || !Array.isArray(stage.unmappedColumns) || !stage.unmappedColumns.every(present)
+    || !Array.isArray(stage.diagnostics) || !stage.diagnostics.every(item => present(item?.code) && present(item.message)
+      && ["Blocking", "Warning"].includes(item.severity))
+    || !Array.isArray(stage.rows) || !stage.rows.every(row => whole(row?.rowNumber) && ["Accepted", "Duplicate", "Rejected"].includes(row.disposition)
+      && [row.quantity, row.costPerUnit, row.costTotal].every(value => value === null || decimal(value)))) return false;
+
+  const totals = stage.controlTotals;
+  const accepted = stage.rows.filter(row => row.disposition === "Accepted");
+  const counts = (groups: LotExchangeStage["controlTotals"]["currencies"] | LotExchangeStage["controlTotals"]["instruments"]) =>
+    Array.isArray(groups) && groups.every(group => whole(group?.lots) && group.lots > 0 && whole(group.unknownCostLots)
+      && decimal(group.knownLongCost) && decimal(group.knownShortCost))
+    && groups.reduce((sum, group) => sum + group.lots, 0) === accepted.length;
+  if (totals?.lots !== accepted.length || !counts(totals.currencies) || !counts(totals.instruments)
+    || !totals.currencies.every(group => present(group.currency))
+    || !totals.instruments.every(group => present(group.instrumentKey) && decimal(group.quantity) && whole(group.unknownDateLots))) return false;
+
+  const blocked = stage.diagnostics.some(item => item.severity === "Blocking");
+  if (stage.status === "Blocked") return blocked;
+  return stage.status === "Ready" && !blocked && present(stage.accountId) && !!fromISO(stage.asOfDate)
+    && accepted.length > 0 && accepted.length === stage.rows.length
+    && accepted.every(row => row.accountId === stage.accountId && row.asOfDate === stage.asOfDate
+      && present(row.instrumentIdType) && present(row.instrumentId) && present(row.currency) && row.quantity !== null);
+}
+
+// A tiny difference must stay visible even when it is too small for floating-point presentation.
+function amount(value: LotDecimal | null, currency: string | null, signed = false): string {
+  if (typeof value === "string") return sign(value, signed) + formatTaxAmount(value, currency ?? "");
   return value === null ? UNKNOWN_LABEL : formatAmountWithCode(value, currency ?? "", { maximumFractionDigits: 18, signed, fallback: UNKNOWN_LABEL });
 }
-const units = (value: number | null, signed = false) => value === null ? UNKNOWN_LABEL : formatQuantity(value, { maxDecimals: 18, signed });
+function units(value: LotDecimal | null, signed = false) {
+  if (typeof value === "string") return sign(value, signed) + formatTaxDecimal(value);
+  return value === null ? UNKNOWN_LABEL : formatQuantity(value, { maxDecimals: 18, signed });
+}
 /** Instrument keys end in the currency: `TICKER:AAPL:USD`. */
 const currencyOf = (key: string) => key.slice(key.lastIndexOf(":") + 1);
 
@@ -115,6 +157,7 @@ export function buildLotStageView(stage: LotExchangeStage) {
   const excluded = stage.rows.filter((row) => row.disposition !== "Accepted").length;
   return {
     ready: stage.status === "Ready",
+    mayRound: stage.rows.some(row => typeof row.quantity === "number" || typeof row.costTotal === "number" || typeof row.costPerUnit === "number"),
     accountLabel: stage.accountId ?? UNKNOWN_LABEL,
     asOfLabel: formatAsOfDate(stage.asOfDate),
     excluded,
@@ -127,8 +170,8 @@ export function buildLotStageView(stage: LotExchangeStage) {
       lotsLabel: formatCount(i.lots),
       quantityLabel: units(i.quantity),
       costLabel: [
-        i.knownShortCost === 0 || i.knownLongCost !== 0 ? amount(i.knownLongCost, currencyOf(i.instrumentKey)) : null,
-        i.knownShortCost !== 0 ? `${amount(i.knownShortCost, currencyOf(i.instrumentKey))} short` : null,
+        zero(i.knownShortCost) || !zero(i.knownLongCost) ? amount(i.knownLongCost, currencyOf(i.instrumentKey)) : null,
+        !zero(i.knownShortCost) ? `${amount(i.knownShortCost, currencyOf(i.instrumentKey))} short` : null,
         i.unknownCostLots > 0 ? `${pluralizeCount(i.unknownCostLots, "lot")} unknown` : null
       ].filter(Boolean).join("; "),
       acquiredLabel: [
@@ -144,7 +187,7 @@ export function buildLotStageView(stage: LotExchangeStage) {
       instrumentLabel: row.instrumentId ? [row.instrumentIdType, row.instrumentId].filter(Boolean).join(" ") : UNKNOWN_LABEL,
       lotLabel: row.lotId ?? "Not stated",
       acquiredLabel: formatAsOfDate(row.acquisitionDate),
-      holdingLabel: row.holdingPeriodStart ? formatAsOfDate(row.holdingPeriodStart) : "At acquisition",
+      holdingLabel: row.holdingPeriodStart ? formatAsOfDate(row.holdingPeriodStart) : row.acquisitionDate ? "At acquisition" : UNKNOWN_LABEL,
       quantityLabel: units(row.quantity),
       unitCostLabel: row.costPerUnit === null ? "Not stated" : amount(row.costPerUnit, row.currency),
       totalCostLabel: row.costTotal === null ? "Not stated" : amount(row.costTotal, row.currency)
@@ -164,7 +207,46 @@ const REPORT_STATUS: Record<HoldingsReconciliationStatus, { label: string; sever
   NotComparable: { label: "Not comparable", severity: "info" }
 };
 
-const difference = (value: number | null, render: (value: number) => string) => value === null ? "Not computed" : render(value);
+function describesStage(report: LotTieOutReport | LotComparisonReport, stage: LotExchangeStage, basis: ExchangeIdentityBasis) {
+  return report?.asOfDate === stage.asOfDate && report.identityBasis === basis && Object.hasOwn(REPORT_STATUS, report.status)
+    && Array.isArray(report.notes) && report.notes.every(present)
+    && Array.isArray(report.identities) && report.identities.every(row => present(row?.identifier) && Array.isArray(row.candidateSecurityIds))
+    && Array.isArray(report.lines) && report.lines.length > 0 && report.lines.every(row => present(row?.instrumentKey)
+      && (row.sourceKeys == null || Array.isArray(row.sourceKeys)) && (row.note == null || typeof row.note === "string")
+      && [row.quantityDifference, row.costDifference].every(value => value === null || decimal(value)));
+}
+
+// The server determines breaks and tolerances. Check that the report covers this selection and
+// the entire source population before letting a reconciliation result stand on screen.
+export function checkedTieOut(report: LotTieOutReport, stage: LotExchangeStage, holdingsId: string, basis: ExchangeIdentityBasis) {
+  if (!describesStage(report, stage, basis) || report.lotStageId !== stage.stageId || report.holdingsStageId !== holdingsId
+    || report.accountId !== stage.accountId || report.lines.some(line => !whole(line.lots) || !decimal(line.lotQuantity)
+      || !decimal(line.holdingQuantity) || ![line.lotCost, line.holdingCost].every(value => value === null || decimal(value))
+      || ![line.quantityStatus, line.costStatus].every(status => Object.hasOwn(LINE_STATUS, status)
+        && (report.status !== "Reconciled" || status === "Matched")))
+    || report.lines.reduce((count, line) => count + line.lots, 0) !== stage.controlTotals.lots) {
+    throw new Error("Meridian could not verify the tie-out for the selected files. Check the files and try again.");
+  }
+  return report;
+}
+
+export function checkedLotComparison(report: LotComparisonReport, stage: LotExchangeStage, destinationId: string,
+  basis: ExchangeIdentityBasis, pairing: LotMatchBasis) {
+  if (!describesStage(report, stage, basis) || report.sourceStageId !== stage.stageId || report.destinationStageId !== destinationId
+    || report.matchBasis !== pairing || report.lines.some(line => !present(line.lot) || !Object.hasOwn(LINE_STATUS, line.status)
+      || !whole(line.sourceLots) || !whole(line.destinationLots)
+      || ![line.sourceCost, line.destinationCost, line.sourceQuantity, line.destinationQuantity].every(value => value === null || decimal(value))
+      || (line.sourceLots > 0 && line.sourceQuantity === null) || (line.destinationLots > 0 && line.destinationQuantity === null))
+    || report.matchedLines !== report.lines.filter(line => line.status === "Matched").length
+    || (report.status === "Reconciled" && report.matchedLines !== report.lines.length)
+    || report.lines.reduce((count, line) => count + line.sourceLots, 0) !== stage.controlTotals.lots
+    || !report.lines.some(line => line.destinationLots > 0)) {
+    throw new Error("Meridian could not verify the comparison for the selected files. Check the files and try again.");
+  }
+  return report;
+}
+
+const difference = (value: LotDecimal | null, render: (value: LotDecimal) => string) => value === null ? "Not computed" : render(value);
 
 export function buildTieOutView(report: LotTieOutReport) {
   const breaks = report.lines.filter((line) => line.quantityStatus === "Break" || line.costStatus === "Break").length;

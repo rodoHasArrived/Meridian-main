@@ -38,6 +38,7 @@ public sealed class BackfillJobManager : IDisposable
 
     internal Action<BackfillJob, DateTimeOffset, BackfillRoutingSnapshot?>? CaptureReceipt { get; set; }
     internal Func<BackfillJob, CancellationToken, Task>? RetainReceiptAsync { get; init; }
+    internal Action<BackfillJob, BackfillRoutingSnapshot?, CancellationToken>? ValidateGapJob { get; init; }
 
     /// <summary>
     /// Event raised when a job's status changes.
@@ -224,6 +225,7 @@ public sealed class BackfillJobManager : IDisposable
             throw new InvalidOperationException($"Job {jobId} cannot be started (status: {job.Status})");
 
         var routing = _captureRouting?.Invoke();
+        job.Options.ValidateArchiveReuse();
         var startSnapshot = BackfillJobStartSnapshot.Capture(job);
         var previousStatus = startSnapshot.Status;
         IReadOnlyList<BackfillRequest> admittedRequests = Array.Empty<BackfillRequest>();
@@ -238,6 +240,7 @@ public sealed class BackfillJobManager : IDisposable
             // Analyze gaps if not already done or if resuming
             if (job.Options.SkipExistingData || job.Options.FillGapsOnly)
             {
+                ValidateGapJob?.Invoke(job, routing, ct);
                 _log.Information("Analyzing data gaps for job {JobId}...", jobId);
 
                 var gapAnalysis = await _gapAnalyzer.AnalyzeAsync(
@@ -528,7 +531,11 @@ public sealed class BackfillJobManager : IDisposable
             if (job.SymbolProgress.TryGetValue(request.Symbol, out var progress))
             {
                 var hasRoutingEvidence = request.RoutingSnapshot is not null || request.RoutingAttempts.Count > 0;
-                if (request.RoutingSnapshot is not null)
+                var hasSessionEvidence = request.RoutingSnapshot is not null || request.OpenSessions.Count != 0;
+                progress.RequiresFullDailyRefresh |= request.RequiresFullDailyRefresh;
+                if (request.OpenSessions.Count > 0)
+                    (progress.OpenSessions ??= []).UnionWith(request.OpenSessions);
+                if (hasSessionEvidence)
                 {
                     foreach (var session in request.RetainedSessions)
                     {
@@ -563,7 +570,7 @@ public sealed class BackfillJobManager : IDisposable
 
                     // Older in-process callers can provide a completed request without
                     // retained-session detail. Preserve that completion contract for them.
-                    if (request.RoutingSnapshot is null)
+                    if (!hasSessionEvidence)
                     {
                         var current = request.FromDate;
                         while (current <= request.ToDate)
@@ -597,6 +604,9 @@ public sealed class BackfillJobManager : IDisposable
                     job.Statistics.FailedRequests++;
                 }
 
+                progress.OpenSessions?.ExceptWith(progress.FilledDates);
+                if (progress.OpenSessions is { Count: 0 })
+                    progress.OpenSessions = null;
                 job.Statistics.TotalRequestsMade++;
 
                 // Check if symbol is complete
@@ -623,7 +633,12 @@ public sealed class BackfillJobManager : IDisposable
                 job.CompletedAt = DateTimeOffset.UtcNow;
                 CaptureReceipt?.Invoke(job, job.CompletedAt.Value, request.RoutingSnapshot);
                 job.Status = hasFailures ? BackfillJobStatus.Failed : BackfillJobStatus.Completed;
-                job.StatusReason = hasFailures ? "Completed with errors" : "All symbols backfilled successfully";
+                job.StatusReason = hasFailures ? "Completed with errors"
+                    : job.SymbolProgress.Values.Any(static progress => progress.RequiresFullDailyRefresh)
+                        ? "Adjusted prices remain unconfirmed. Request a full daily refresh through the latest closed session."
+                    : job.SymbolProgress.Values.Any(static progress => progress.OpenSessions is { Count: > 0 })
+                        ? "Downloads completed with open daily sessions. Request those dates again after the windows close."
+                        : "All symbols backfilled successfully";
             }
         }
 
@@ -895,6 +910,8 @@ public sealed class BackfillJobManager : IDisposable
             {
                 Symbol = source.Symbol,
                 DatesToFill = [.. source.DatesToFill],
+                OpenSessions = source.OpenSessions is null ? null : [.. source.OpenSessions],
+                RequiresFullDailyRefresh = source.RequiresFullDailyRefresh,
                 TotalRequests = source.TotalRequests,
                 CompletedRequests = source.CompletedRequests,
                 FailedRequests = source.FailedRequests,

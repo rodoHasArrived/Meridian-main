@@ -9,6 +9,11 @@ export type LotMatchBasis = "LotId" | "AcquisitionDate";
 
 export type LotStageExport = "rejections" | "csv" | "xlsx";
 
+/** LotExchangeService and HoldingsMigrationService both require a single lower-case stage ID. */
+export function isExchangeStageId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+}
+
 export function lotExchangeProfilesEndpoint(): string {
   return UI_API_ROUTES.PortfolioLotExchangeProfiles;
 }

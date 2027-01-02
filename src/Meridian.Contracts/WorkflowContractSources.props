@@ -40,6 +40,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionBondValuationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/AssetPositionMarketValuationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/BookReceiptDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)AssetOperations/PreferredDistributionClaims.cs" />
   </ItemGroup>
   <ItemGroup Label="DirectLending">
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)DirectLending/DirectLendingCommandResults.cs" />
@@ -70,6 +71,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyFeeAccrualDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyRateFixingDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/IntercompanyStructuredTermsJsonContext.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/PhysicalAccountProfileDto.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)FundStructure/SleeveTargetRebalancePlanner.cs" />
   </ItemGroup>
   <ItemGroup Label="Ledger">
@@ -102,11 +104,14 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/IntercompanySettlementDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/JournalFileImportRegistryDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerAccountOpeningDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerStatementTradesDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerAccountingArrangementDimensions.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBasisReconciliationDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerBookIdentityRevisionDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDimensionTags.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerDisposalTaxDtos.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerYearTaxRecordDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LedgerEconomicEventCoverageDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/LegacyIntercompanyAttributionDtos.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)Ledger/PostedBalanceExplanationDtos.cs" />
@@ -142,6 +147,7 @@
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/ISecurityMasterService.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/IStructuredCashFlowProvider.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/PreferredDividendDimensions.cs" />
+    <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/EquityContractFeatureSet.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityAssetTermFormModel.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityCashFlowRowValidation.cs" />
     <WorkflowContractSource Include="$(MSBuildThisFileDirectory)SecurityMaster/SecurityFactorDrift.cs" />

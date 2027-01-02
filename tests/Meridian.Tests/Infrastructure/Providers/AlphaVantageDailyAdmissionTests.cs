@@ -121,6 +121,17 @@ public sealed class AlphaVantageDailyAdmissionTests
     }
 
     [Fact]
+    public async Task CurrentDailyResponseCannotSealTheSession()
+    {
+        // The fixture budget starts at 2026-11-11 00:00 UTC.
+        using var provider = Provider(Valid.Replace("2024-02-29", "2026-11-10", StringComparison.Ordinal));
+        var day = new DateOnly(2026, 11, 10);
+        var result = await Meridian.Infrastructure.Adapters.Core.HistoricalAcquisitionEvidence.AcquireAsync(provider, "ABC", day, day);
+        Assert.True(Assert.Single(result.Bars).AggregateWindow!.IsPartial);
+        Assert.Equal(Meridian.ProviderSdk.HistoricalAcquisitionCompleteness.Partial, result.Attestation.Completeness);
+    }
+
+    [Fact]
     public async Task ValidFullResponseCanHaveNoRowsInWindow()
     {
         using var provider = Provider(Valid);

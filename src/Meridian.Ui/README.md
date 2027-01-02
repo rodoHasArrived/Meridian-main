@@ -6,7 +6,7 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-14
+last_reviewed: 2027-01-01
 ---
 
 # src/Meridian.Ui
@@ -38,6 +38,11 @@ Trading → Orders uses the shared execution journal to reconcile retained fill 
 and inspect an exact run against an optional cost budget. The browser shows the covered
 population separately from all priced orders. See the
 [operator workflow](../../docs/engineering/execution-workflows.md#execution-quality).
+
+Use [Strategy → Strategy library](dashboard/README.md#follow-a-strategy) to reopen
+a revision, inspect its hypothesis, configure an experiment or review an existing run.
+The browser keeps research windows separate from the operating period and carries
+selected record IDs through tool visits. The host still owns all deployment decisions.
 
 The [browser Strategy Builder](dashboard/README.md#strategy-builder) displays the same
 server-measured walk-forward evidence in current studies and saved revision details.

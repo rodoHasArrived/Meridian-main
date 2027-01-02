@@ -204,6 +204,9 @@ type TradeValidator private () =
     static member IsValid(trade: TradeEvent) : bool =
         Validation.TradeValidator.isValidTrade trade
 
+    static member ValidateAt(now: DateTimeOffset, trade: TradeEvent, config: Validation.TradeValidator.TradeValidationConfig) =
+        ValidationResultWrapper(Validation.TradeValidator.validateTradeAt now config trade)
+
     static member ValidateWithConfig(trade: TradeEvent, config: Validation.TradeValidator.TradeValidationConfig) =
         ValidationResultWrapper(Validation.TradeValidator.validateTrade config trade)
 
@@ -214,6 +217,9 @@ type TradeValidator private () =
 [<Sealed>]
 type QuoteValidator private () =
 
+    static member ValidateTimestampAt(now: DateTimeOffset, age: TimeSpan, timestamp: DateTimeOffset) =
+        ValidationResultWrapper(Validate.timestampAt now age timestamp)
+
     static member Validate(quote: QuoteEvent) : ValidationResultWrapper<QuoteEvent> =
         ValidationResultWrapper(Validation.QuoteValidator.validateQuoteDefault quote)
 
@@ -222,6 +228,9 @@ type QuoteValidator private () =
 
     static member HasValidSpread(quote: QuoteEvent) : bool =
         Validation.QuoteValidator.hasValidSpread quote
+
+    static member ValidateAt(now: DateTimeOffset, quote: QuoteEvent, config: Validation.QuoteValidator.QuoteValidationConfig) =
+        ValidationResultWrapper(Validation.QuoteValidator.validateQuoteAt now config quote)
 
     static member ValidateWithConfig(quote: QuoteEvent, config: Validation.QuoteValidator.QuoteValidationConfig) =
         ValidationResultWrapper(Validation.QuoteValidator.validateQuote config quote)

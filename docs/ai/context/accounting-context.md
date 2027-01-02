@@ -40,6 +40,15 @@
 
 - [Measured activity](../../reference/account-activity-exchange.md#measured-activity-preview) retains source parts and proposes one journal. Use source cash, preserve missing amounts, and route changed splits through adjustment review.
 
+- [Locked month evidence](../../operators/monthly-close.md#inspect-a-locked-month) uses the exact version of the
+  selected hard close. Other periods in the snapshot can overlap the selected month. Current posted evidence
+  and retained close evidence have different cutoffs.
+
+- For [opening balances](../../operators/account-opening.md#review-and-post), keep draft subtotals and
+  possible attestation separate from the posted receipt. The retained lot file has its own access check.
+  The receipt identifies the opening journal. A posted lot can link to its own acquisition in the
+  same period. The lot order and the opening journal alone cannot identify every acquisition.
+
 ## AI Usage
 
 External GL provider work also follows [External GL Providers](../../operators/external-gl-providers.md).

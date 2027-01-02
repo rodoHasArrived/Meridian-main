@@ -1,3 +1,4 @@
+import { withAttestation } from "@/lib/self-attested";
 import {
   formatCount,
   formatDateOnly,
@@ -598,7 +599,7 @@ export function buildCloseTaskSignOffDetail(task: CloseTask): string | null {
   const actor = latest.actor?.trim() || "unassigned reviewer";
   const signedAt = latest.signedAtUtc ? ` on ${formatDateTimeLabel(latest.signedAtUtc)}` : "";
   const notes = latest.notes?.trim();
-  return `${latest.approvalState} by ${actor}${signedAt}${notes ? ` | ${notes}` : ""}`;
+  return `${latest.approvalState} by ${withAttestation(actor, latest)}${signedAt}${notes ? ` | ${notes}` : ""}`;
 }
 
 export function buildClosePlanTaskRow(task: CloseTask): AccountingClosePlanTaskRowViewModel {

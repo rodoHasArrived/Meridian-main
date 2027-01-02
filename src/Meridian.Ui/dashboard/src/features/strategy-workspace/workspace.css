@@ -1,0 +1,69 @@
+.strategy-workspace {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: hsl(var(--foreground));
+}
+.strategy-toolbar, .strategy-body, .strategy-sections {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  min-width: 0;
+}
+.strategy-body { align-items: start; margin-top: .75rem; flex-wrap: nowrap; }
+.strategy-header, .strategy-surface {
+  min-width: 0;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+}
+.strategy-header { padding: .75rem 1rem 0; }
+.strategy-header h2 { max-width: 38ch; }
+.strategy-header select { max-width: 15rem; }
+.strategy-sections { margin-top: .625rem; border-top: 1px solid hsl(var(--border)); gap: 0; }
+.strategy-sections a {
+  padding: .5rem .75rem;
+  font-size: .875rem;
+  color: hsl(var(--muted-foreground));
+  border-bottom: 2px solid transparent;
+}
+.strategy-sections a:hover { background: hsl(var(--secondary)); }
+.strategy-sections a[aria-current] {
+  color: hsl(var(--foreground));
+  border-color: hsl(var(--primary));
+  font-weight: 600;
+}
+/* The muted label token falls below 4.5:1 against a tinted callout in the light theme. */
+.strategy-workspace [role="note"] .text-muted-foreground { color: hsl(var(--foreground)); }
+.strategy-link { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: .18em; }
+.strategy-workspace :is(button, a, summary):focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+.strategy-workspace summary { cursor: pointer; }
+.strategy-workspace h3 { font-weight: 600; margin-bottom: .5rem; }
+.strategy-facts { font-size: .8125rem; }
+.strategy-facts > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 35%) minmax(0, 1fr);
+  gap: .5rem;
+  padding-block: .35rem;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.strategy-facts dt { color: hsl(var(--muted-foreground)); }
+.strategy-facts dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.strategy-split { display: grid; grid-template-columns: minmax(15rem, 26%) minmax(0, 1fr); gap: .75rem; }
+.strategy-run-facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0 1rem; }
+.strategy-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(6rem,1fr)); gap: .75rem; }
+.strategy-metrics dd { font-size: 1.125rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.strategy-metrics dt { color: hsl(var(--muted-foreground)); font-size: .8125rem; }
+@media (max-width: 1279px) {
+  .strategy-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+.strategy-switcher label { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.strategy-switcher label > * { min-width: 0; }
+.strategy-switcher label select { height: 2rem; max-width: 19rem; }
+.strategy-switcher label:last-of-type select { max-width: min(23rem, 36vw); }
+.strategy-body > aside { position: sticky; top: 12rem; max-height: calc(100vh - 20rem); overflow: auto; }
+.strategy-workspace .strategy-surface { background-color: var(--ws-surface, hsl(var(--card))); }
+@media (min-height: 720px) and (min-width: 1280px) {
+  .strategy-header { position: sticky; top: calc(-1 * var(--shell-content-inset)); z-index: 12; }
+  .workbench-scroll:has(.strategy-header) { scroll-padding-top: 12rem; }
+}

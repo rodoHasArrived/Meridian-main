@@ -288,6 +288,10 @@ public sealed partial class JsonCanonicalStatementStore : ICanonicalStatementSto
             ct.ThrowIfCancellationRequested();
             if (File.Exists(targetPath))
                 return false;
+            // Publish the scoped locator before the immutable import. An orphan cannot become
+            // authoritative because every discovery candidate is verified against the import.
+            if (sourceEvidenceVersion == 1)
+                await IndexForDiscoveryAsync(import, ct).ConfigureAwait(false);
             try
             {
                 File.Move(temporaryPath, targetPath, overwrite: false);

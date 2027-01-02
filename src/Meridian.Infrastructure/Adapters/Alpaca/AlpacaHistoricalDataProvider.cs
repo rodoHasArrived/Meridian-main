@@ -11,6 +11,7 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
+using Meridian.ProviderSdk;
 using Serilog;
 
 namespace Meridian.Infrastructure.Adapters.Alpaca;
@@ -38,23 +39,29 @@ namespace Meridian.Infrastructure.Adapters.Alpaca;
     EnvironmentVariables = new[] { "ALPACA_SECRET_KEY", "APCA_API_SECRET_KEY", "ALPACA__SECRETKEY" },
     DisplayName = "API Secret Key",
     Description = "Alpaca API secret key from https://app.alpaca.markets/brokerage/papers")]
-public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataProvider
+public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalAcquisitionEvidenceProvider
 {
     private const string BaseUrl = "https://data.alpaca.markets/v2/stocks";
     // Largest page Alpaca serves for quotes and trades.
     private const int MaxPageSize = 10000;
     private const string EnvKeyId = "ALPACA_KEY_ID";
     private const string EnvSecretKey = "ALPACA_SECRET_KEY";
+    private static readonly TimeSpan SipDelay = TimeSpan.FromMinutes(15);
 
     private readonly string? _keyId;
     private readonly string? _secretKey;
     private readonly string _feed;
+    private readonly TimeProvider _observationClock;
     private readonly string _adjustment;
     private readonly int _priority;
     private readonly int _maxRequestsPerWindow = 200; // default; overridden by constructor parameter
 
 
     public override string Name => "alpaca";
+
+    // Only an admitted response establishes access. An HTTP 200 error envelope,
+    // a missing page or a rejected row must not clear an earlier refusal.
+    protected override bool RefusesInResponseBody => true;
 
     /// <summary>Bars differ by feed (IEX vs SIP) and by adjustment, so both identify the dataset.</summary>
     public override string CoverageFeed => $"{_feed}:{_adjustment}";
@@ -67,7 +74,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     public override int Priority => RuntimeOptions?.Priority ?? _priority;
     public override TimeSpan RateLimitDelay => TimeSpan.FromMinutes(1) / (RuntimeOptions?.Requests ?? _maxRequestsPerWindow);
     public override int MaxRequestsPerWindow => RuntimeOptions?.Requests ?? _maxRequestsPerWindow;
-    internal string HistoricalFeed => _feed;
+    /// <summary>The configured historical feed, independent of streaming entitlements.</summary>
+    public string HistoricalFeed => _feed;
     internal string HistoricalAdjustment => _adjustment;
     public override TimeSpan RateLimitWindow => TimeSpan.FromMinutes(1);
 
@@ -99,10 +107,18 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         int rateLimitPerMinute = 200,
         HttpClient? httpClient = null,
         ILogger? log = null)
-        : base(httpClient, log, runtimeOptions: new BackfillProviderRuntimeOptions(priority, rateLimitPerMinute, TimeSpan.FromMinutes(1)))
+        : this(keyId, secretKey, feed, adjustment, priority, rateLimitPerMinute, httpClient, log, TimeProvider.System)
+    {
+    }
+
+    internal AlpacaHistoricalDataProvider(string? keyId, string? secretKey, string feed, string adjustment,
+        int priority, int rateLimitPerMinute, HttpClient? httpClient, ILogger? log, TimeProvider clock)
+        : base(httpClient, log, timeProvider: clock,
+            runtimeOptions: new BackfillProviderRuntimeOptions(priority, rateLimitPerMinute, TimeSpan.FromMinutes(1)))
     {
         _keyId = keyId ?? Environment.GetEnvironmentVariable(EnvKeyId);
         _secretKey = secretKey ?? Environment.GetEnvironmentVariable(EnvSecretKey);
+        _observationClock = clock;
         _feed = ValidateFeed(feed);
         Capabilities = AlpacaBackfillConfig.SupportsRange(_feed)
             ? HistoricalDataCapabilities.FullFeatured
@@ -161,7 +177,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         };
     }
 
-    private HistoricalPriceBasis RequestedPriceBasis => _adjustment switch
+    internal HistoricalPriceBasis RequestedPriceBasis => _adjustment switch
     {
         "raw" => HistoricalPriceBasis.Raw,
         "split" => HistoricalPriceBasis.SplitAdjusted,
@@ -200,8 +216,22 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         {
             // Quick health check with a known symbol
             var url = $"{BaseUrl}/AAPL/bars?timeframe=1Day&start=2024-01-02&end=2024-01-03&limit=1&feed={_feed}";
-            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct).ConfigureAwait(false);
-            return response.IsSuccessStatusCode;
+            using var response = await ExecuteGetAsync(url, "AAPL", "availability", ct,
+                maxResponseBytes: 1024 * 1024).ConfigureAwait(false);
+            if (response.StatusCode != System.Net.HttpStatusCode.OK)
+                return false;
+
+            using var document = await ReadAdmittedPageAsync(response, DailyBarsDataset, "AAPL", firstPage: true, ct)
+                .ConfigureAwait(false);
+            if (document is null)
+                return false;
+            var (bars, _) = AdmitBarsEnvelope(document.RootElement, "AAPL", DailyBarsDataset);
+            if (bars is { } records)
+            {
+                foreach (var row in records.EnumerateArray())
+                    AdmitDailyBar(row, "AAPL", new(2024, 1, 2), new(2024, 1, 3), DailyBarsDataset);
+            }
+            return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -216,9 +246,20 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     }
 
     public override async Task<IReadOnlyList<HistoricalBar>> GetDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await AcquireDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    /// <inheritdoc />
+    public async Task<HistoricalDailyBarAcquisition> AcquireDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
-        return adjustedBars.Select(b => b.ToHistoricalBar(preferAdjusted: true)).ToList();
+        var (source, received) = await ReadDailyAsync(symbol, from, to, ct).ConfigureAwait(false);
+        var bars = source.Select(static b => b.ToHistoricalBar(preferAdjusted: true)).ToArray();
+        var evidence = HistoricalAcquisitionEvidence.WithOpenDays(
+            HistoricalAcquisitionAttestation.Unattested(Name, bars.Length),
+            bars.Where(static b => b.AggregateWindow is { IsPartial: true }).Select(static b => b.SessionDate));
+        if (evidence.Completeness == HistoricalAcquisitionCompleteness.Partial)
+            evidence = evidence with { RowsReceived = received, DuplicateRowsCollapsed = received - bars.Length };
+        return new(bars, evidence);
     }
 
     /// <summary>
@@ -228,6 +269,10 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     /// <see cref="AlpacaHistoricalAdmissionException"/> instead of returning the pages that did load.
     /// </summary>
     public override async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
+        => (await ReadDailyAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    private async Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, int RowsReceived)> ReadDailyAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfDisposed();
@@ -235,8 +280,15 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         ValidateCredentials();
         RequireRangeFeed();
 
+        if (from > to)
+            throw new ArgumentException("Daily bar dates require an ordered session window.", nameof(to));
+
         var normalizedSymbol = NormalizeSymbol(symbol);
-        var sessions = new Dictionary<DateOnly, AdmittedDailyBar>();
+        var sessions = new Dictionary<DateOnly, AdmittedBar>();
+        var window = new DailyRequestWindow();
+        var rowsReceived = 0;
+        var end = DailyEnd(to);
+        (string Request, DateTimeOffset At)? answer = null;
         string? nextPageToken = null;
         var pagination = new PaginationCursorGuard("Alpaca");
         var pages = 0;
@@ -254,14 +306,23 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             var url = BuildUrl(normalizedSymbol, from, to, nextPageToken);
             Log.Information("Requesting Alpaca history for {Symbol} ({Url})", SanitizeLogText(normalizedSymbol), SanitizeLogText(url));
 
-            using var response = await ExecuteGetAsync(url, normalizedSymbol, "history", ct).ConfigureAwait(false);
+            var page = await ExecuteObservedGetAsync(url, normalizedSymbol, "history", ct,
+                classify: (sent, received) =>
+                {
+                    // Without an explicit end Alpaca can cap the response at 15 minutes
+                    // ago. A successful answer alone does not establish real-time SIP.
+                    window.ObservePage(_feed == "sip" && end is null ? sent - SipDelay : sent);
+                    return AccessRequest(DailyBarsDataset, end, sent, received);
+                }).ConfigureAwait(false);
+            using var response = page.Response;
             await HandleHttpResponseOrThrowAsync(response, normalizedSymbol, "bars", ct).ConfigureAwait(false);
             using var document = await ReadAdmittedPageAsync(response, DailyBarsDataset, normalizedSymbol, firstPage: pages == 1, ct)
                 .ConfigureAwait(false);
             if (document is null)
-                break; // Alpaca has no data for the instrument.
+                break; // A first-page 404 says nothing about this feed's permissions.
 
             var (bars, token) = AdmitBarsEnvelope(document.RootElement, normalizedSymbol, DailyBarsDataset);
+            answer = (page.Request, page.ReceivedAt);
             nextPageToken = token;
             if (bars is not { } records)
                 continue;
@@ -270,6 +331,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             {
                 ct.ThrowIfCancellationRequested();
                 var bar = AdmitDailyBar(record, normalizedSymbol, from, to, DailyBarsDataset);
+                rowsReceived++;
                 if (sessions.TryGetValue(bar.SessionDate, out var existing) && existing != bar)
                 {
                     throw Reject(AlpacaHistoricalRejection.ConflictingObservation, DailyBarsDataset, normalizedSymbol,
@@ -305,10 +367,23 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             DividendAmount: null,
             PriceBasis: RequestedPriceBasis,
             AdjustedPriceBasis: isAdjusted ? RequestedPriceBasis : HistoricalPriceBasis.Unknown
-        )).ToList();
+        )
+        {
+            // A nominal interval. The response does not declare which
+            // sessions contribute to each measurement.
+            AggregateWindow = new(bar.StartUtc, "1Day", TimeSpan.FromDays(1), "daily", false)
+            {
+                Feed = _feed,
+                TradeCount = bar.TradeCount,
+                Vwap = bar.Vwap,
+                IsPartial = window.IsOpen(bar.SessionDate)
+            }
+        }).ToList();
 
         Log.Information("Fetched {Count} bars for {Symbol} from Alpaca", allBars.Count, SanitizeLogText(normalizedSymbol));
-        return allBars;
+        if (answer is { } last)
+            RecordHistoricalAccess(last.Request, refusal: null, last.At);
+        return (allBars, rowsReceived);
     }
 
 
@@ -339,11 +414,10 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         CancellationToken ct = default)
     {
         var (quotes, nextPageToken, symbolList) = await FetchKeyedObservationsAsync(
-            symbols, QuotesDataset, "quotes", limit,
-            (list, remaining, token) => BuildQuotesUrl(list, start, end, remaining, token),
-            AdmitQuote, ct).ConfigureAwait(false);
+            symbols, QuotesDataset, start, end, limit,
+            (row, symbol, sequence) => AdmitQuote(row, symbol, sequence, start, end), ct).ConfigureAwait(false);
 
-        var ordered = quotes.OrderBy(q => q.Timestamp).ToList();
+        var ordered = quotes.OrderBy(q => q.Timestamp).ThenBy(q => q.NanosecondRemainder).ToList();
         var trimmed = limit is > 0 && ordered.Count > limit.Value;
         if (trimmed)
             ordered.RemoveRange(limit!.Value, ordered.Count - limit.Value);
@@ -353,7 +427,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         return new HistoricalQuotesResult(ordered, nextPageToken, ordered.Count, coverage);
     }
 
-    private string BuildQuotesUrl(IReadOnlyList<string> symbols, DateTimeOffset start, DateTimeOffset end, int? limit, string? pageToken)
+    private string BuildTicksUrl(string route, IReadOnlyList<string> symbols, DateTimeOffset start, DateTimeOffset end, int? limit, string? pageToken)
     {
         var symbolsParam = string.Join(",", symbols);
         var startStr = FormatUtcInstant(start);
@@ -361,7 +435,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
         // Always the multi-symbol route: it keys its results by symbol, while the single-symbol
         // route returns a bare array that the keyed response model cannot read.
-        var url = $"{BaseUrl}/quotes?symbols={Uri.EscapeDataString(symbolsParam)}&start={startStr}&end={endStr}&feed={Uri.EscapeDataString(_feed)}";
+        var url = $"{BaseUrl}/{route}?symbols={Uri.EscapeDataString(symbolsParam)}&start={startStr}&end={endStr}&feed={Uri.EscapeDataString(_feed)}";
 
         if (limit is > 0)
             url += $"&limit={Math.Min(limit.Value, MaxPageSize)}";
@@ -389,7 +463,8 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
     /// <summary>
     /// Fetch historical trades for multiple symbols. Trades are admitted only with a timestamp,
-    /// a positive price and a positive size, and only for requested instruments. A trade without
+    /// a positive price and a positive size, and only for requested instruments. Official prices
+    /// on the same route count against the row limit and are retained separately. A trade without
     /// Alpaca's own identifier is marked <see cref="HistoricalTradeIdSource.RetrievalLocal"/>.
     /// <see cref="HistoricalTradesResult.Coverage"/> says which instruments were examined completely.
     /// </summary>
@@ -401,18 +476,17 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         CancellationToken ct = default)
     {
         var (trades, nextPageToken, symbolList) = await FetchKeyedObservationsAsync(
-            symbols, TradesDataset, "trades", limit,
-            (list, remaining, token) => BuildTradesUrl(list, start, end, remaining, token),
-            AdmitTrade, ct).ConfigureAwait(false);
+            symbols, TradesDataset, start, end, limit,
+            (row, symbol, sequence) => AdmitTrade(row, symbol, sequence, start, end), ct).ConfigureAwait(false);
 
-        var ordered = trades.OrderBy(t => t.Timestamp).ToList();
+        var ordered = trades.OrderBy(t => t.Timestamp).ThenBy(t => t.NanosecondRemainder).ToList();
         var trimmed = limit is > 0 && ordered.Count > limit.Value;
         if (trimmed)
             ordered.RemoveRange(limit!.Value, ordered.Count - limit.Value);
         // A remaining page token tells the caller the window holds more than was returned.
         var coverage = DescribeCoverage(symbolList, ordered.Select(static t => t.Symbol),
             truncated: trimmed || !string.IsNullOrEmpty(nextPageToken));
-        return new HistoricalTradesResult(ordered, nextPageToken, ordered.Count, coverage);
+        return HistoricalTradeRow.Split(ordered, nextPageToken, coverage);
     }
 
     /// <summary>
@@ -423,14 +497,15 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
     private async Task<(List<T> Observations, string? NextPageToken, IReadOnlyList<string> Symbols)> FetchKeyedObservationsAsync<T>(
         IEnumerable<string> symbols,
         string dataset,
-        string groupProperty,
+        DateTimeOffset start,
+        DateTimeOffset end,
         int? limit,
-        Func<IReadOnlyList<string>, int?, string?, string> buildUrl,
         Func<JsonElement, string, long, T> admit,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         ThrowIfDisposed();
+        ArgumentOutOfRangeException.ThrowIfLessThan(end, start);
         ValidateCredentials();
         RequireRangeFeed();
         ArgumentNullException.ThrowIfNull(symbols);
@@ -440,6 +515,7 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
         var scope = string.Join(",", symbolList);
 
         var observations = new List<T>();
+        (string Request, DateTimeOffset At) answer;
         string? nextPageToken = null;
         var pagination = new PaginationCursorGuard("Alpaca");
         long sequenceNumber = 0;
@@ -452,17 +528,17 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
             // Each page asks only for what the limit still allows, so nothing fetched is discarded
             // and the page token returned to the caller continues exactly where the result ends.
-            var url = buildUrl(symbolList, RemainingLimit(observations.Count, limit), nextPageToken);
+            var url = BuildTicksUrl(dataset, symbolList, start, end, RemainingLimit(observations.Count, limit), nextPageToken);
             Log.Information("Requesting Alpaca {Dataset} for {Symbols} ({Url})", dataset, SanitizeLogText(scope), SanitizeLogText(url));
 
-            using var response = await ExecuteGetAsync(url, symbolList[0], dataset, ct).ConfigureAwait(false);
+            var page = await ExecuteObservedGetAsync(url, symbolList[0], dataset, ct,
+                classify: (sent, received) => AccessRequest(dataset, end, sent, received)).ConfigureAwait(false);
+            using var response = page.Response;
+            answer = (page.Request, page.ReceivedAt);
             await HandleHttpResponseOrThrowAsync(response, symbolList[0], dataset, ct).ConfigureAwait(false);
             using var document = await ReadAdmittedPageAsync(response, dataset, scope, firstPage: ++pages == 1, ct)
-                .ConfigureAwait(false);
-            if (document is null)
-                break; // Alpaca has no data for the request.
-
-            var (groups, token) = AdmitKeyedEnvelope(document.RootElement, groupProperty, dataset, symbolList, scope);
+                .ConfigureAwait(false) ?? throw Reject(AlpacaHistoricalRejection.PartialResponse, dataset, scope, "missing tick page");
+            var (groups, token) = AdmitKeyedEnvelope(document.RootElement, dataset, symbolList, scope);
             nextPageToken = token;
             foreach (var (symbol, records) in groups)
             {
@@ -479,29 +555,9 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
         ct.ThrowIfCancellationRequested();
         Log.Information("Fetched {Count} {Dataset} for {Symbols} from Alpaca", observations.Count, dataset, SanitizeLogText(scope));
+        RecordHistoricalAccess(answer.Request, refusal: null, answer.At);
         return (observations, nextPageToken, symbolList);
     }
-
-    private string BuildTradesUrl(IReadOnlyList<string> symbols, DateTimeOffset start, DateTimeOffset end, int? limit, string? pageToken)
-    {
-        var symbolsParam = string.Join(",", symbols);
-        var startStr = FormatUtcInstant(start);
-        var endStr = FormatUtcInstant(end);
-
-        // Always the multi-symbol route: it keys its results by symbol, while the single-symbol
-        // route returns a bare array that the keyed response model cannot read.
-        var url = $"{BaseUrl}/trades?symbols={Uri.EscapeDataString(symbolsParam)}&start={startStr}&end={endStr}&feed={Uri.EscapeDataString(_feed)}";
-
-        if (limit is > 0)
-            url += $"&limit={Math.Min(limit.Value, MaxPageSize)}";
-
-        if (!string.IsNullOrEmpty(pageToken))
-            url += $"&page_token={Uri.EscapeDataString(pageToken)}";
-
-        return url;
-    }
-
-
 
     /// <summary>
     /// Fetch historical auction data for a single symbol.
@@ -643,10 +699,10 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
 
     private static int? RemainingLimit(int count, int? limit) => limit is > 0 ? Math.Max(limit.Value - count, 1) : null;
 
-    // The trailing Z is a literal, so the instant must be converted to UTC first: formatting a
-    // value that carries another offset would send its local clock time labelled as UTC.
+    // Dropping fractional seconds can turn a populated tick window into an empty one.
+    // Optional digits keep whole-second requests unchanged.
     private static string FormatUtcInstant(DateTimeOffset instant) =>
-        instant.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        instant.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);
 
     private void ValidateCredentials()
     {
@@ -654,13 +710,47 @@ public sealed partial class AlpacaHistoricalDataProvider : BaseHistoricalDataPro
             throw new InvalidOperationException("Alpaca API credentials are required. Set ALPACA_KEY_ID and ALPACA_SECRET_KEY environment variables or provide them in configuration.");
     }
 
+    private static readonly DateOnly DefaultFirstSession = new(2000, 1, 1);
+
+    // Alpaca labels the day at New York midnight. A continuation may reflect
+    // the first page's state even if the chain finishes after midnight.
+    private sealed class DailyRequestWindow
+    {
+        private DateOnly? _firstPage;
+
+        public void ObservePage(DateTimeOffset cutoff) => _firstPage ??= UsEquityTradeDate.CalendarDate(cutoff);
+
+        public bool IsOpen(DateOnly session) => _firstPage is null || session >= _firstPage.Value;
+    }
+
+    // Keep a bounded vocabulary. Only validated feed names and adapter constants
+    // reach the access report. The age of the requested end does not identify a
+    // plan or authorize a stream. Keep in-flight boundary crossings separate.
+    internal string AccessRequest(string dataset, DateTimeOffset? end, DateTimeOffset sent, DateTimeOffset received)
+    {
+        if (_feed != "sip")
+            return $"{_feed.ToUpperInvariant()} {dataset}";
+
+        var scope = end is null ? "provider cutoff"
+            : (sent - end >= SipDelay) != (received - end >= SipDelay) ? "crossed the 15-minute boundary"
+            : sent - end >= SipDelay ? "end at least 15 minutes before request"
+            : "end within the last 15 minutes or later";
+        return $"SIP ({scope}) {dataset}";
+    }
+
+    private static DateTimeOffset? DailyEnd(DateOnly? to) => to is { } last && last < DateOnly.MaxValue
+        ? UsEquityTradeDate.CalendarStartUtc(last.AddDays(1)).AddTicks(-1) : null;
+
     private string BuildUrl(string symbol, DateOnly? from, DateOnly? to, string? pageToken, string? adjustment = null)
     {
-        var startDate = from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "2000-01-01";
-        var endDate = to?.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            ?? DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-        var url = $"{BaseUrl}/{symbol}/bars?timeframe=1Day&start={startDate}&end={endDate}&limit=10000&feed={Uri.EscapeDataString(_feed)}&adjustment={Uri.EscapeDataString(adjustment ?? _adjustment)}";
+        // Both limits are inclusive. Resolve each midnight independently for
+        // DST and stop before the following bar. With no end, Alpaca applies
+        // the requesting feed's own cutoff.
+        var start = UsEquityTradeDate.CalendarStartUtc(from ?? DefaultFirstSession);
+        var url = $"{BaseUrl}/{symbol}/bars?timeframe=1Day&start={FormatUtcInstant(start)}";
+        if (DailyEnd(to) is { } end)
+            url += $"&end={FormatUtcInstant(end)}";
+        url += $"&limit=10000&feed={Uri.EscapeDataString(_feed)}&adjustment={Uri.EscapeDataString(adjustment ?? _adjustment)}";
 
         if (!string.IsNullOrEmpty(pageToken))
         {

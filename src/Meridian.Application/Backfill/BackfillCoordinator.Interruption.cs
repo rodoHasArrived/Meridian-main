@@ -6,8 +6,8 @@ namespace Meridian.Application.Backfill;
 public sealed partial class BackfillCoordinator
 {
     /// <summary>
-    /// The dates of <paramref name="request"/> that stored coverage does not contain, matched by the same
-    /// provider, dataset and interval rules a resumed run uses. Contacts no provider.
+    /// The dates a resumed run needs, including any overlapping adjusted prices that must be
+    /// acquired together. Contacts no provider.
     /// </summary>
     /// <exception cref="InvalidOperationException">The provider or date range can no longer be resolved.</exception>
     /// <exception cref="InvalidDataException">Stored coverage exists but could not be understood.</exception>
@@ -21,11 +21,11 @@ public sealed partial class BackfillCoordinator
         var cfg = LoadOperationConfig();
         var operation = await CreateOperationServiceAsync(cfg, tenantId, ct).ConfigureAwait(false);
         using var service = operation.Service;
-        var provider = FindProvider(request.Provider, service.Providers);
-        var coverage = new BackfillStatusStore(_store.GetDataRoot(cfg)).ReadSymbolCoverage(request.Granularity, provider.Name,
-            IntradayBackfillCoverage.CheckpointFeed(request.Granularity, provider.CoverageFeed));
+        var route = service.ResolveRunProvider(request);
+        var status = new BackfillStatusStore(_store.GetDataRoot(cfg));
+        var coverage = new BackfillResumeCoverage(request with { ResumeFromCheckpoint = true }, route, status, strict: true);
         return BackfillSymbolNormalizer.Normalize(request.Symbols)
-            .SelectMany(symbol => BackfillCoverageMath.Missing(from, to, coverage.GetValueOrDefault(symbol) ?? [])
+            .SelectMany(symbol => coverage.ForSymbol(symbol, ct).Ranges
                 .Select(range => new BackfillUncoveredRange(symbol, range.From ?? from, range.To ?? to)))
             .ToArray();
     }

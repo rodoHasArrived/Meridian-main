@@ -5,11 +5,15 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>One stored daily bar as a screen reads it.</summary>
 /// <param name="Date">Session date.</param>
 /// <param name="Close">Close.</param>
-/// <param name="Volume">Shares traded; 0 when the session printed nothing.</param>
+/// <param name="Volume">The whole-share field retained for existing callers.</param>
 public readonly record struct StrategyBuilderDiscoveryBar(DateOnly Date, double Close, long Volume)
 {
     public VolumeAvailability VolumeStatus { get; init; }
-    internal decimal? ExactVolume { get; init; }
+
+    /// <summary>Volume reported with finer precision, when available.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
     internal decimal Quantity => ExactVolume ?? Volume;
 }
 

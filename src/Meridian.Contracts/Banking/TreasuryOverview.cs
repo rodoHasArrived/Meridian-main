@@ -16,6 +16,7 @@ public sealed record TreasuryAccountReview(Guid AccountId, string Name, string A
     DateTimeOffset? ReportedAt, string? MarginExcluded, IReadOnlyList<TreasuryHolding> Holdings, string? HoldingsNote)
 {
     public bool IsBank { get; init; }
+    public bool SupportsPhysicalProfile { get; init; }
 }
 
 public sealed record TreasuryFacilityReview(Guid FacilityId, string SubjectVersion);

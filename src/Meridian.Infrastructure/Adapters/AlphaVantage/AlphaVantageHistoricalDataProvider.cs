@@ -150,10 +150,11 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
 
         try
         {
+            var requestedAt = _rateLimiterRegistry.TimeProvider.GetUtcNow();
             var json = await ReadDailyResponseAsync(url, symbol, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var bars = ParseDailyResponse(document.RootElement, symbol, from, to, ct);
+            var bars = ParseDailyResponse(document.RootElement, symbol, from, to, requestedAt, ct);
             bars.Sort((a, b) => a.SessionDate.CompareTo(b.SessionDate));
             ct.ThrowIfCancellationRequested();
             RecordHistoricalAccess("daily bars", refusal: null);
@@ -204,7 +205,7 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         => text.Contains("premium endpoint", StringComparison.OrdinalIgnoreCase);
 
     private List<AdjustedHistoricalBar> ParseDailyResponse(
-        JsonElement root, string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
+        JsonElement root, string symbol, DateOnly? from, DateOnly? to, DateTimeOffset requestedAt, CancellationToken ct)
     {
         DataProviderException Invalid(string reason) => new($"Alpha Vantage daily: {reason}.", Name, symbol);
 
@@ -233,6 +234,12 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
         if (!root.TryGetProperty("Time Series (Daily)", out var series) || series.ValueKind != JsonValueKind.Object)
             throw Invalid("missing or malformed daily series");
 
+        // Without a resolvable exchange zone, wait until the day has
+        // ended even at UTC-12 before treating a date as closed.
+        var zone = Field(meta, "5. Time Zone");
+        var today = DateOnly.FromDateTime(zone is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var exchange)
+            ? TimeZoneInfo.ConvertTime(requestedAt, exchange).DateTime
+            : requestedAt.AddHours(-12).UtcDateTime);
         DateOnly? latest = null;
         var bars = new List<AdjustedHistoricalBar>();
         foreach (var row in series.EnumerateObject())
@@ -291,7 +298,11 @@ public sealed partial class AlphaVantageHistoricalDataProvider : BaseHistoricalD
                 DividendAmount: dividend > 0 ? dividend : null,
                 PriceBasis: HistoricalPriceBasis.Raw,
                 AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
-            { VolumeStatus = hasVolume ? VolumeAvailability.Available : VolumeAvailability.Unavailable });
+            {
+                VolumeStatus = hasVolume ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+                AggregateWindow = new(sessionDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), "1d", TimeSpan.FromDays(1), "daily", false)
+                { IsPartial = sessionDate >= today }
+            });
         }
 
         if (latest is null)

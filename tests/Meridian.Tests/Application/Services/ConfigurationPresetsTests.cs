@@ -81,11 +81,12 @@ public sealed class ConfigurationPresetsTests
     }
 
     [Fact]
-    public void ApplyPreset_DayTrader_EnablesL2Depth()
+    public void ApplyPreset_DayTrader_EnablesBestQuotes()
     {
         var result = ConfigurationPresets.ApplyPreset("daytrader", EmptyConfig());
         result.Symbols.Should().NotBeNullOrEmpty();
-        result.Symbols!.All(s => s.SubscribeDepth == true).Should().BeTrue();
+        result.Alpaca!.SubscribeQuotes.Should().BeTrue();
+        result.Symbols!.All(s => s.SubscribeDepth && s.DepthLevels == 1).Should().BeTrue();
     }
 
     [Fact]

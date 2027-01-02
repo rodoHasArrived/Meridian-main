@@ -216,3 +216,73 @@ describe("Accounting reconciliation tie-out proof", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 });
+
+describe("External GL offset review", () => {
+  function fixture(): AccountingSystemReconciliationSummary {
+    const run = systemReconciliation([
+      row("100", "Cash", "Variance", 1125, 1000),
+      row("200", "Payable", "Variance", -1125, -1000),
+      { ...row("300", "Clearing", "Matched", 0, 0), externalDebit: 50, externalCredit: 50,
+        meridianDebit: 10, meridianCredit: 10, externalEvidenceReferences: ["import:300"],
+        meridianEvidenceReferences: ["entry:300"] }
+    ], 2);
+    return { ...run, totalExternalDebitsExact: "1175", totalExternalCreditsExact: "1175",
+      totalMeridianDebitsExact: "1010", totalMeridianCreditsExact: "1010",
+      rows: run.rows.map(r => ({ ...r, externalCurrency: "USD", meridianCurrency: "USD",
+        externalDebitExact: String(r.externalDebit), externalCreditExact: String(r.externalCredit),
+        meridianDebitExact: String(r.meridianDebit), meridianCreditExact: String(r.meridianCredit),
+        varianceExact: String(r.variance) })) };
+  }
+
+  it("walks a zero net to both layers and source references without changing the run", async () => {
+    const run = fixture();
+    const before = structuredClone(run);
+    const { container, view } = renderMount(run);
+    expect(view.glOffsets).toMatchObject({ positive: "125", negative: "-125", across: "125", within: "40", net: "0" });
+    expect(view.openCount).toBe(2);
+    await userEvent.click(screen.getByText(/GL offsets.*Across accounts 125/));
+    await userEvent.click(screen.getByText(/300 · Clearing · Matched · Net 0 · Within 40/));
+    expect(screen.getByText(/import:300/)).toBeVisible();
+    expect(screen.getByText(/entry:300/)).toBeVisible();
+    expect(screen.getByText(/quickbooks-fixture · fund-alpha · gl-import-proof/)).toBeVisible();
+    expect((await axe(container)).violations).toEqual([]);
+    expect(run).toEqual(before);
+  });
+
+  it("keeps a subcent residual above safe integer precision even on a source match", () => {
+    const run = fixture();
+    const large = "9007199254740993.0000000000000000000000000001";
+    Object.assign(run.rows[0]!, { externalDebitExact: large, meridianDebitExact: "9007199254740993",
+      status: "Matched", varianceExact: "0.0000000000000000000000000001" });
+    Object.assign(run, { totalExternalDebitsExact: "9007199254741043.0000000000000000000000000001",
+      totalMeridianDebitsExact: "9007199254741003", matchedCount: 2, breakCount: 1 });
+    const { view } = renderMount(run);
+    expect(view.glOffsets).toMatchObject({ across: "0.0000000000000000000000000001",
+      net: "-124.9999999999999999999999999999" });
+  });
+
+  it.each([
+    { externalCurrency: null }, { meridianCurrency: "EUR" }, { externalDebitExact: null },
+    { varianceExact: "124.999" }, { accountCode: "200" }, { rowId: "300" },
+    { status: "MissingExternal" }, { meridianCreditExact: "NaN" }
+  ])("withholds offsets with incomplete or conflicting evidence %j", patch => {
+    const run = fixture();
+    Object.assign(run.rows[0]!, patch);
+    expect(renderMount(run).view.glOffsets?.kind).toBe("unavailable");
+    expect(screen.queryByText(/Across accounts/)).toBeNull();
+  });
+
+  it("reports all gross gaps even if a total omission nets to zero", () => {
+    const run = fixture();
+    run.totalExternalDebitsExact = run.totalExternalCreditsExact = "1200";
+    renderMount(run);
+    expect(screen.getByText(/in USD: 25, 25, 0, 0/)).toBeVisible();
+  });
+
+  it("does not infer exact zeros from legacy numeric fields", () => {
+    const run = fixture();
+    delete run.totalExternalCreditsExact;
+    renderMount(run);
+    expect(screen.getByText(/in USD: 0, unknown, 0, 0/)).toBeVisible();
+  });
+});

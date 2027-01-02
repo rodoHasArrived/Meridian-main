@@ -49,6 +49,10 @@ async function installTradingScenario({ page, routes, loadModule, intercept, rep
         return { status: 200, body: workspace };
       }
       if (path === controlsPath) return { status: 200, body: executionControls() };
+      if (path === "/api/execution/journal/orders/PO-0/timeline") {
+        assert.equal(url.searchParams.get("accountId"), order.fundAccountId);
+        return { status: 503, body: { detail: "Synthetic journal outage" } };
+      }
       if (path === "/api/execution/order-terms") return { status: 200, body: paperOrderTerms() };
       if (/^\/api\/execution\/(journal\/(execution-quality|orders|summary)|notifications(\/stream)?)$/.test(path)) {
         return { status: 503, body: { detail: "Synthetic journal or notification outage" } };

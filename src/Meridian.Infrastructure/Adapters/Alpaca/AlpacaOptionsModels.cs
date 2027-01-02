@@ -79,8 +79,7 @@ internal sealed class AlpacaOptionQuote
 
 internal sealed class AlpacaOptionTrade
 {
-    // Options use a string condition, stocks a string array. Retain the native shape for
-    // conflict detection without coercing either transport into the other one's schema.
+    // Option conditions are scalar. Keep native fields for conflict detection.
     [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalFields { get; set; }
     [JsonPropertyName("p")] public decimal? Price { get; set; }
     [JsonPropertyName("s")] public long? Size { get; set; }
@@ -98,9 +97,21 @@ internal sealed class AlpacaGreeks
 
 internal sealed class AlpacaLatestTradeResponse
 {
+    [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalFields { get; set; }
     [JsonPropertyName("symbol")] public string? Symbol { get; set; }
-    [JsonPropertyName("trade")] public AlpacaOptionTrade? Trade { get; set; }
-    [JsonPropertyName("feed")] public string? Feed { get; set; }
+    [JsonPropertyName("trade")] public AlpacaStockTrade? Trade { get; set; }
+    [JsonPropertyName("feed")] public JsonElement Feed { get; set; }
+}
+
+// Only the option API documents numeric strings for contract economics.
+// The underlying comes from the stock API, which requires JSON numbers.
+[JsonNumberHandling(JsonNumberHandling.Strict)]
+internal sealed class AlpacaStockTrade
+{
+    [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalFields { get; set; }
+    [JsonPropertyName("p")] public decimal? Price { get; set; }
+    [JsonPropertyName("s")] public long? Size { get; set; }
+    [JsonPropertyName("t")] public string? Timestamp { get; set; }
 }
 
 internal sealed record AlpacaObserved<T>(T Value, DateTimeOffset ReceivedAt);

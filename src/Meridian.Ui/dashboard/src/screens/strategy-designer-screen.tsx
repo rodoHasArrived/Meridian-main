@@ -15,6 +15,8 @@ import { TextArea } from "@/components/ui/text-area";
 import { formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Link, useSearchParams } from "react-router-dom";
+import { openStrategy } from "@/features/strategy-workspace/navigation";
+import { WORKSTATION_ROUTE_CATALOG as routes } from "@/lib/workspace";
 import { Select } from "@/components/ui/select";
 import { evidenceWorkbenchPath } from "@/lib/workspace";
 import { requestConfirmation } from "@/lib/request-confirmation";
@@ -293,6 +295,10 @@ function WorkbenchHero({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewModel; 
         </div>
         <div className="flex flex-col items-start gap-2">
           <div className="flex flex-wrap items-end gap-2">
+            <Button asChild size="sm" variant="outline">
+              <Link to={vm.document.revision ? openStrategy({ source: "designer", strategyId: vm.document.documentId, revision: vm.document.revision })
+                : routes.strategyLibrary}>{vm.document.revision ? "Open saved design" : "Strategy library"}</Link>
+            </Button>
             <Button type="button" variant="outline" aria-label="Save strategy design draft"
               disabled={hosted.busy !== null} onClick={hosted.save}>
               <Save className="h-4 w-4" aria-hidden="true" />

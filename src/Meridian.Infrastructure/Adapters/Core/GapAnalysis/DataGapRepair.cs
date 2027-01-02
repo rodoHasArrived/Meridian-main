@@ -363,7 +363,7 @@ public sealed class DataGapRepairService
             {
                 var bars = await provider.GetDailyBarsAsync(symbol, gap.StartDate, gap.EndDate, ct).ConfigureAwait(false);
 
-                if (bars.Count > 0)
+                if (bars.Count > 0 && bars.All(static bar => bar.AggregateWindow is not { IsPartial: true }))
                 {
                     // Store the data
                     await StoreBarsAsync(bars, ct).ConfigureAwait(false);

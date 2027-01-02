@@ -97,6 +97,28 @@ public sealed class AlpacaOptionsSimulationTests
             .Outcome.Should().Be(CertificationOutcome.Passed);
     }
 
+    [Fact]
+    public async Task WireMock_OfficialCloseWithRepeatedAuctionSizeCannotBecomeAnUnderlyingSale()
+    {
+        const string report = """
+            {"symbol":"ZZSYNA","trade":{"p":105,"s":1500,"x":"V","z":"C","c":["@","M"],
+            "i":321,"t":"2026-11-04T21:00:00.123456Z"}}
+            """;
+        using var data = DataSimulation("alpaca-price-report-data", SnapshotBody, underlying: report);
+        using var trading = TradingSimulation("alpaca-price-report-contract", ContractBody);
+        using var routing = new OriginRoutingHandler(data, trading);
+        using var client = new HttpClient(routing, disposeHandler: false);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+        Func<Task> read = () => Create(client).GetChainSnapshotAsync(Underlying, Expiration,
+            strikeRange: 0, ct: deadline.Token);
+
+        var error = (await read.Should().ThrowAsync<OptionsDataUnavailableException>()).Which;
+        error.ReasonCode.Should().Be("underlying-price-report");
+        OfflineProviderCertification.CheckGroup("alpaca-price-report", [data, trading], true)
+            .Outcome.Should().Be(CertificationOutcome.Passed);
+    }
+
     // Verify the precise rejection and all requests expected before admission stops.
     internal static async Task<CertificationEvidence> ContractTermsAdmissionProbe(
         string name, string defect, CancellationToken ct, string? unmatchedOrigin = null)
@@ -225,11 +247,16 @@ public sealed class AlpacaOptionsSimulationTests
             HeaderValue = mismatchTranscript ? "unfulfilled" : null
         }, AssetStep()], ClockUtc: SimulationClock));
 
-    private static ProviderSimulation DataSimulation(string id, string body, bool mismatchTranscript = false) => new(new(id, 1, "data.alpaca.markets", [
+    private static ProviderSimulation DataSimulation(string id, string body, bool mismatchTranscript = false,
+        string? underlying = null) => new(new(id, 1, "data.alpaca.markets", [
         new("GET", SnapshotPath, 200, body, Query: new Dictionary<string, string>
         { ["expiration_date"] = "2026-11-20", ["feed"] = "indicative", ["limit"] = "1000" }, Headers: Authentication()),
         new("GET", "/v2/stocks/ZZSYNA/trades/latest", 200,
-            """{"symbol":"ZZSYNA","trade":{"p":100,"s":10,"t":"2026-11-05T15:30:00Z"}}""", Query: new Dictionary<string, string> { ["feed"] = "iex" }, Headers: Authentication(),
+            underlying ?? """
+                {"symbol":"ZZSYNA","trade":{"p":100,"s":10,"t":"2026-11-05T15:30:00Z",
+                "x":"V","i":123,"c":["@"],"z":"C"}}
+                """,
+            Query: new Dictionary<string, string> { ["feed"] = "iex" }, Headers: Authentication(),
             HeaderName: mismatchTranscript ? "X-Synthetic-Required-Transcript" : null,
             HeaderValue: mismatchTranscript ? "unfulfilled" : null)
     ], ClockUtc: SimulationClock));

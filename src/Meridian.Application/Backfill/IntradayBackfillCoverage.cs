@@ -9,8 +9,10 @@ namespace Meridian.Application.Backfill;
 internal static class IntradayBackfillCoverage
 {
     // Date-only intraday checkpoints predate interval proofs and cannot satisfy resume.
-    public static string CheckpointFeed(DataGranularity granularity, string feed)
-        => granularity.IsIntraday() ? $"verified-intraday-v1:{feed}" : feed;
+    public static string CheckpointFeed(DataGranularity granularity, IHistoricalDataProvider provider)
+        => granularity.IsIntraday() ? $"verified-intraday-v1:{provider.CoverageFeed}"
+            : granularity == DataGranularity.Daily ? HistoricalAcquisitionEvidence.DailyCheckpointFeed(provider)
+            : provider.CoverageFeed;
 
     public static BackfillIntradayCoverage Assess(
         DataGranularity granularity,

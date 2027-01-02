@@ -6,10 +6,49 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-12-26
+last_reviewed: 2027-01-01
 ---
 
 # src/Meridian.Ui/dashboard
+
+Accounting → Close → Check the month opens the [monthly close review](../../../docs/operators/monthly-close.md#inspect-a-locked-month).
+The Close hub passes the canonical ledger period for a locked workflow to `/accounting/workflow#month-lock`.
+The read-only inspector uses the selected lock version and keeps the current posted journal in a separate tab.
+`AccountingMonthRoute` mounts the ledger review independently of the strategy and reconciliation overview.
+The `#month-close` checklist withholds preparation commands until that overview loads. `#month-lock` always
+shows just the selected lock and its return links. An unresolved workflow period or a book change requires
+a fresh read of the selected period before preparation commands appear.
+A bookmark carries only `ledgerBookId`, `periodId` and `lockVersion` on that route. Version digits stay
+as text. A changed lock requires explicit review. Existing links without a version follow the current lock.
+The lock actor identifies who closed the period. Check the [book approval policy](../../../docs/operators/one-person-approval.md)
+and the server's self-attestation labels separately before describing a review as independent.
+
+Run `MERIDIAN_DEV_MODE=fixture-only VITE_MERIDIAN_DEV_MODE=fixture-only npm run dev -- --port 5164 --strictPort`
+from this package. In another terminal run `node scripts/e2e-month-lock.mjs 5164` with Playwright Chromium
+installed or `MERIDIAN_CHROMIUM_PATH` pointing to a local Chromium. Set `MERIDIAN_EVIDENCE_DIR` to an existing
+directory to capture the expanded synthetic journal. The browser test supplies synthetic HTTP responses.
+It also checks that applying a suggested subject and reloading a bookmark preserves the book, period
+and lock version without filtering the retained journals. Changing only the subject leaves an expanded
+journal and draft reference in place. Changing the account, book, period or version resets the review.
+`LedgerPeriodCloseSnapshotTests` covers the server, including a PostgreSQL restart scenario when configured.
+
+In [Opening balances](../../../docs/operators/account-opening.md#review-and-post), the link to Tax lots
+uses the stage confirmed by the ledger reader. It carries only the retained ID to a separate tab.
+For a ready review or a receipt, the client checks the effective date and compares the server's
+lot costs, position costs, cash and total in exact decimal text. Missing parts can invalidate a
+review even when the source lot count still agrees. Only the service calculates the posting.
+On a posted opening, each linked lot uses its own acquisition journal ID in the receipt's period.
+The Tax lots route reloads a different stage on navigation and keeps each download tied to that stage.
+The review checks the returned file, profile revision and row counts. Quantities and costs keep
+their decimal text from the HTTP response. Browsers without JSON source text support display a
+rounding warning and point to the CSV. Posted holdings use journal quantities, with the original
+statement comparison available during review.
+Tie-outs and lot comparisons check the returned source and destination IDs, basis, as-of date and
+population against the operator's choices. A retry requests only the comparison.
+Run `node scripts/e2e-retained-lot-file.mjs 5164` on the same fixture server to check the opening,
+pin one lot file, open another, return through the palette and verify the downloaded CSV contents.
+It also checks an older file from a saved link and separate cash and acquisition journals from a posted receipt.
+The test uses synthetic HTTP responses and refuses writes on the ledger and lot routes.
 
 Use Accounting → Security Master for duplicate review, file preview, independent batch
 decisions and restatement cases. The reference tab on a pool shows its factor history.
@@ -32,6 +71,33 @@ withdraws proof for the previous request.
 The hosted Strategy Designer validates the trend rotation draft before saving.
 Changing starting cash clears the prior run evidence. The order list shows
 submissions from the saved revision. See [execution semantics](../../../docs/architecture/strategy-builder-integration.md#executable-rules).
+
+## Follow a strategy
+
+Open **Strategy → Strategy library** at `/workstation/strategy/library`. Search or combine
+field filters and select a saved definition, Designer draft, registry entry or run history.
+For a Builder definition choose the revision, project and experiment in the header. Use
+**History** to inspect retained inputs and **Experiments** to inspect the exact attempt
+and its lineage. An interactive run uses editor inputs. A saved experiment uses frozen
+inputs. Use **Run and record evidence** on matching saved parameters without a benchmark
+to request a new Builder history record. The ordinary experiment action keeps results
+with the project. **Deploy** shows the technical boundary or opens an existing run's preparation.
+
+The [workspace feature](src/features/strategy-workspace/) owns selection and read models.
+The shell provides the existing Builder, deployment and monitoring panels. Legacy links
+continue to open the native tools. Keep the portable selector list in
+[strategy-investigation.ts](src/lib/strategy-investigation.ts) free of account details,
+credentials and notes. Research dates have their own keys to preserve the global period.
+
+Run `npm run dev` and then `npm run verify:strategy-workspace` with Playwright Chromium
+available. See the [validation record](../../../docs/engineering/plans/research-execution-validation.md)
+for the synthetic boundary and the other workstation checks.
+
+Import the [research project client](src/lib/api/research-projects.api.ts) directly for
+[Strategy Builder project operations](../../../docs/engineering/plans/research-execution-modernization.md#workstation-operations).
+Reuse a submission UUID after a network failure. Aborting an HTTP request does not cancel
+a stored job. Use `cancelResearchAttempt` for that. Read `sourceEvidenceId` separately from
+output evidence and keep unknown progress and deployment links nullable.
 
 ## Investigate a financial result
 
@@ -231,6 +297,12 @@ The browser provides read-only investigation views alongside existing records an
   quote while the underlying subscription is still unconfirmed.
   Live Quotes preserves pair separators and displays fractional base-asset sizes or contract
   counts when supplied. A fractional quote can have a whole-unit projection of zero.
+  Recent trades and the price chart distinguish FINRA reports by the supplied sub-market
+  or, when absent, the finer source clock. In Alpaca SIP reports the single-space facility
+  code denotes the ADF. A missing facility leaves only the participant. The reporter does
+  not identify the execution venue. Select a print to inspect its native ID and source time.
+  An amendment can change the ID while retaining the original sequence. When a sequence
+  exceeds JavaScript's safe integer range, the API also sends its exact digits as text.
   Session statistics use the observed trades for the displayed trading date. The last sale can
   predate that session. Historical charts apply known corrections and cancellations to stored
   trades. Provider bars can use different populations for prices and volume. For example,
@@ -782,7 +854,13 @@ Portfolio Cash Ladder adds account/book/date income planning, separate native-cu
 collection/watch history, reviewed-staging holdings acceptance and portfolio risk coverage.
 Missing opening cash and FX remain explicit. US GAAP income previews read the server-owned
 lot and book election; previews, imports and saved comparisons create no journals or payments.
-Receipt corrections retain the original plan and prior snapshot with new immutable identities.
+In Bond income, load collection and watch history for the account and ledger book. Select a
+coupon to see gross collections, deductions, net receipts, outstanding cash and payment versions.
+Use Compare with to check a correction against an earlier snapshot. Enter the version and
+allocation IDs from accepted source documents. Advanced JSON import replaces only the selected
+arrays. Review the proposed evidence and rationale before confirming. A newer parent blocks
+retention and leaves the draft available for comparison. After a lost response, check scoped
+history for the run before retrying. Monitoring creates no accounting journal or bank receipt.
 Historical performance keeps observed mark/cash changes, model attribution and accounting
 income separate, with missing transaction coverage and unexplained residuals visible.
 Coupon recognition keeps retry-stable requests and reviewed fingerprints; preparing a canonical
@@ -1679,7 +1757,14 @@ originating workflow is shown as such until replaced. The bar prints the window 
 `Period 2026-11-01 to 2026-11-14` (a same-day range prints the day once).
 Navigating to another workflow disposes nested view-control dialogs and their keyboard listeners
 before the disclosure closes; screen-local table URL updates retain the current control session.
+The scope picker and command palette share `searchSymbolsQuery`. The picker starts after two characters.
+`GET /api/symbols/search` takes `q` and returns the query and configured matches in `results`.
+The reader also accepts the legacy list. Suggestions require `ViewMarketData`. They show exchange
+and currency when supplied. Selecting a subject leaves Provider unchanged. Apply and Save as my
+default reject identifiers that would lose characters during normalization.
 Symbol suggestions support arrow keys, Enter, Escape, search progress, no matches and Retry.
+Retry returns focus to the input. The fields scroll separately so Apply stays visible. A late route
+target or workbench fallback cannot take keyboard focus from an active modal dialog.
 Escape dismisses suggestions before closing the dialog. Navigation reveals the active destination
 after route changes while respecting manual collapse until the next navigation. Applying a scope
 replaces the route's scope query parameters (`appendOperatingScopeToRoute`), so the URL, Copy link
@@ -1787,8 +1872,10 @@ case disposition and sign-off have separate labels.
 Waive, supersede, sign-off and reopen bind the reviewed case version. After a conflict, reload the case and
 review a new preview. The browser tab retains unconfirmed command IDs for audit lookup. Statement
 decisions also require the paired handoff event. After checking the outcome, the operator can resume
-the exact reviewed request while it is available in workbench memory. The bulk bar shows a sample of
-eligible cases, blocked cases and per-case queue receipts. It reports any outstanding statement handoff
+the exact reviewed request while it is available in workbench memory. Filters leave checked breaks selected. **Review selected** shows each visible
+and hidden break. Remove individual breaks, remove all hidden breaks, or clear the selection.
+The toolbar and palette check the same selection. Confirmation lists every eligible and excluded
+case and checks again before submission. The bulk bar retains per-case queue receipts. It reports any outstanding statement handoff
 alongside the retained batch result. Match allocations, full run-diff classifications and atomic binding
 to the bulk preview versions depend on further service contracts.
 
@@ -2602,6 +2689,7 @@ instead of introducing one-off screen styling.
 - `src/app-shell.command-palette.ts` - app-shell command-palette trigger and keyboard shortcut view models.
 - `src/app-shell.development-fixture-notice.ts` - app-shell no-host demo-data notice and evidence path view models.
 - `src/app-shell.route-focus.ts` - app-shell route announcement, document title, and hash-target focus view models.
+- `src/app-shell.route-target.ts` - focus and scroll for direct links, late destinations and the workbench fallback.
 - `src/app-shell.status-panel.ts` - app-shell bootstrap, degraded workspace, and recovery status view models.
 - `src/app-shell.trust-strip.ts` - app-shell environment badge plus build, mode, source, and provider posture view models.
 - `src/app-shell.attention.ts` - the single shell attention state behind the masthead pill, page status rows, Today, and the status bar.
@@ -4164,8 +4252,11 @@ loaded fonts, workspace navigation, proof-dialog keyboard behavior, density,
 native Accounting borders/selection, the populated Cash Ladder and Portfolio tools
 in light and dark, a forced Cash Ladder failure, and fresh accessibility scans.
 Requests the fixture server leaves unanswered are listed in `knownFixtureGaps` with
-the reason for each; any other unanswered request fails the run. The signed-in
-operator is synthetic and has no permissions. None of this is backend validation.
+the reason for each. Any other unanswered request fails the run. The keyboard check
+keeps the command palette open until both searches for `portfolio` return. Its
+read-only fixture supplies empty results for the exact symbol and record queries.
+The signed-in operator is synthetic and has no permissions. These checks establish
+navigation and request behavior. They do not verify the backend or any provider.
 
 The full PR #3501 adoption review is recorded in
 `Meridian Design System/api/project-compatibility.json`. It covers every browser

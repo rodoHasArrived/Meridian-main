@@ -24,6 +24,39 @@ public sealed class SequenceErrorTrackerTests : IDisposable
 
     public void Dispose() => _sut.Dispose();
 
+    [Fact]
+    public void CheckSequence_ThresholdsAndHistory_PreserveClassificationAndCursor()
+    {
+        using var tracker = new SequenceErrorTracker(new SequenceErrorConfig
+        {
+            GapThreshold = 3,
+            ResetThreshold = 5
+        });
+        SequenceError? Check(long sequence) =>
+            tracker.CheckSequence("SPY", "trade", sequence, DateTimeOffset.UnixEpoch);
+
+        Check(10).Should().BeNull();
+        Check(13).Should().BeNull();
+        var gap = Check(17)!;
+        gap.ErrorType.Should().Be(SequenceErrorType.Gap);
+        gap.ExpectedSequence.Should().Be(14);
+        gap.GapSize.Should().Be(3);
+
+        // A known sequence wins over a reset, even beyond the reset threshold.
+        Check(10)!.ErrorType.Should().Be(SequenceErrorType.Duplicate);
+        var late = Check(12)!;
+        late.ErrorType.Should().Be(SequenceErrorType.OutOfOrder);
+        late.ExpectedSequence.Should().Be(18);
+        late.GapSize.Should().Be(5);
+
+        var reset = Check(11)!;
+        reset.ErrorType.Should().Be(SequenceErrorType.Reset);
+        reset.ExpectedSequence.Should().Be(18);
+        reset.GapSize.Should().Be(6);
+        Check(12).Should().BeNull(); // Reset cleared the previous history.
+        Check(12)!.ErrorType.Should().Be(SequenceErrorType.Duplicate);
+    }
+
     #region CheckSequence - No Errors
 
     [Fact]

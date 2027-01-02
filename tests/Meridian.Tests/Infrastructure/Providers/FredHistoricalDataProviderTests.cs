@@ -94,6 +94,10 @@ public sealed class FredHistoricalDataProviderTests
         bars.Select(b => b.Source).Should().OnlyContain(source => source == "fred");
         bars.Select(b => b.Volume).Should().OnlyContain(volume => volume == 0);
 
+        bars.Should().OnlyContain(bar => bar.VolumeStatus == VolumeAvailability.NotApplicable && bar.TradedQuantity == null);
+        var adjusted = Meridian.Infrastructure.Adapters.Core.IHistoricalDataProvider.ProjectPrimaryBars(bars);
+        adjusted.Should().OnlyContain(bar => bar.VolumeStatus == VolumeAvailability.NotApplicable && bar.TradedQuantity == null);
+
         bars[0].SessionDate.Should().Be(from);
         bars[0].Open.Should().Be(3.9m);
         bars[0].High.Should().Be(3.9m);

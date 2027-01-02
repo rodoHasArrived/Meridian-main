@@ -12,7 +12,8 @@ const repairPath = `/api/quality/gaps/${gap.symbol}`;
 const optionalReads = new Set([
   "/api/config/changes", "/api/providers/catalog", "/api/providers/rate-limits", "/api/providers/health",
   "/api/symbols/registry", "/api/providers/activation", "/api/config/alpaca/feed",
-  "/api/providers/capabilities", "/api/security-master/corporate-actions/calendar"
+  "/api/providers/capabilities", "/api/security-master/corporate-actions/calendar",
+  "/api/resilience/circuit-breakers", "/api/financial-sync/connections"
 ]);
 
 function dashboard(version, observedAt) {

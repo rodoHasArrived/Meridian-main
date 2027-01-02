@@ -14,3 +14,38 @@ classDiagram
         +long ExpectedWorkflowVersion
         +bool PrepareClosingEntriesOnly
     }
+    class Meridian_Contracts_Ledger_LockedJournalCurrencyDto["LockedJournalCurrencyDto"] {
+        +string FunctionalCurrency
+        +string FxRateToFunctional
+        +string TransactionCredit
+        +string TransactionCurrency
+        +string TransactionDebit
+    }
+    class Meridian_Contracts_Ledger_LockedJournalDto["LockedJournalDto"] {
+        +string AccountingBasis
+        +DateOnly AccountingDate
+        +string AccountingPolicyId
+        +string AccountingPolicyVersion
+        +string Description
+        +Guid JournalEntryId
+        +IReadOnlyList~LockedJournalLineDto~ Lines
+        +Guid PeriodId
+        +string PostingKind
+        +DateTimeOffset RecordedAt
+        +Guid? SecurityId
+        +Guid? SourceEventId
+    }
+    class Meridian_Contracts_Ledger_LockedJournalLineDto["LockedJournalLineDto"] {
+        +string Account
+        +string AccountType
+        +string Credit
+        +LockedJournalCurrencyDto? Currency
+        +string Debit
+        +Guid EntryId
+        +string? FinancialAccountId
+        +Guid? InstrumentId
+        +Guid? SecurityId
+        +string? Symbol
+    }
+    Meridian_Contracts_Ledger_LockedJournalDto --> Meridian_Contracts_Ledger_LockedJournalLineDto
+    Meridian_Contracts_Ledger_LockedJournalLineDto --> Meridian_Contracts_Ledger_LockedJournalCurrencyDto

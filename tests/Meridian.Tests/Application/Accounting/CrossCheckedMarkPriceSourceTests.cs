@@ -16,6 +16,21 @@ public sealed class CrossCheckedMarkPriceSourceTests
 {
     private static readonly DateOnly Session = new(2026, 7, 2);
 
+    [Fact]
+    public async Task MatchingIntradayPrice_CannotConfirmAnAccountingClose()
+    {
+        var open = RawBar("polygon", 100m) with
+        {
+            AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(Session), "1/day",
+                TimeSpan.FromDays(1), "daily", false)
+            { IsPartial = true }
+        };
+        var quote = await Create(Quote(100m), new BarProvider("polygon", [open])).GetMarkPriceAsync("AAPL", Session);
+
+        quote!.Confidence.Should().Be(DailyPortfolioPriceConfidence.Medium);
+        quote.EvidenceReference.Should().Be("ref-1&crossCheck=unavailable");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]

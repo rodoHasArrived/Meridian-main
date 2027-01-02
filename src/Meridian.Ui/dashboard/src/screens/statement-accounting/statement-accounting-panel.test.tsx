@@ -50,6 +50,29 @@ describe("statement accounting journal workbench", () => {
       outcomes: [{ economicId: "interest-1", journalEntryId: "draft-1", status: "Draft", message: "Prepared only" }] }));
   });
 
+  it.each([false, true])("lets the requester approve their own exclusion only in a one-person book: %s", async singlePerson => {
+    get.mockResolvedValue({ ...workspace, singlePerson, rows: [{ ...transaction, status: "ExclusionPending", reviewer: "Alice" }] });
+    render(panel());
+    await screen.findByText(exact + " KWD");
+    evidence();
+    const approve = screen.getByRole("button", { name: "Approve exclusion" });
+    if (singlePerson) {
+      expect(approve).toBeEnabled();
+      expect(screen.getByText(/Your own approval is labeled self-attested/)).toBeInTheDocument();
+    } else {
+      expect(approve).toBeDisabled();
+      expect(screen.getByText(/A second reviewer must verify/)).toBeInTheDocument();
+    }
+  });
+
+  it("names a self-attested decision in the history", async () => {
+    get.mockResolvedValue({ ...workspace, audit: [{ commandId: "c", at: "2026-03-31", actor: "Alice", action: "ApproveExclusion",
+      rationale: "Checked", evidenceId: "doc", selfAttested: true }] });
+    render(panel());
+    fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    expect(screen.getByText("Alice · Self-attested, not independently reviewed")).toBeInTheDocument();
+  });
+
   it("routes exact evidence through preview and draft intake, preserving the return to Close", async () => {
     render(panel());
     expect(await screen.findByText(exact + " KWD")).toBeInTheDocument();

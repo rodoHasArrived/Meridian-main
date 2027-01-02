@@ -89,7 +89,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
         command.Parameters.AddWithValue("book", ledgerBookId);
         command.Parameters.AddWithValue("asof", asOfUtc.ToUniversalTime());
         command.Parameters.AddWithValue("sequence", sourceSequence);
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         if (checkpoint is not null)
         {
             command.CommandText += " and (je.global_sequence > @checkpoint_sequence or je.occurred_at > @checkpoint_asof)";
@@ -122,7 +122,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
                 reader.IsDBNull(2) ? null : reader.GetString(2),
                 reader.IsDBNull(3) ? null : reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4),
-                reader.GetDecimal(5), reader.GetDecimal(6), reader.GetInt64(7),
+                reader.ReadLedgerDecimal(5), reader.ReadLedgerDecimal(6), reader.GetInt64(7),
                 reader.IsDBNull(8) ? null : reader.GetGuid(8)));
         return rows;
     }
@@ -152,7 +152,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
         count.Parameters.AddWithValue("book", bookId);
         count.Parameters.AddWithValue("asof", cutoff);
         count.Parameters.AddWithValue("sequence", watermark);
-        ApplyTenantReadFilter(count, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(count, "p", ResolveCallerTenant());
         var journalCount = Convert.ToInt64(await count.ExecuteScalarAsync(ct).ConfigureAwait(false));
         // Retain the persisted owner, including a compatibility writer operating without an
         // ambient tenant over an already attributed book.
@@ -184,7 +184,7 @@ public sealed partial class PostgresLedgerJournalStore : ILedgerBalanceSnapshotS
         command.Parameters.AddWithValue("book", bookId);
         command.Parameters.AddWithValue("cutoff", cutoff);
         command.Parameters.AddWithValue("watermark", watermark);
-        ApplyTenantReadFilter(command, "p.tenant_id", ResolveCallerTenant());
+        ApplyBookScopedReadFilter(command, "p", ResolveCallerTenant());
         var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
         return value is null or DBNull ? null : Convert.ToInt64(value);
     }

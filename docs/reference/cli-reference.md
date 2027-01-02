@@ -67,12 +67,12 @@ Topic help: `--help demo`.
 
 | Flag | Effect |
 | --- | --- |
-| `--quickstart` (aliases `--setup`, `--first-run`) | Detect provider credentials in the environment, generate a starter configuration, validate credentials that are present, back up and write `config/appsettings.json` under the current directory. Ignores `--config` and `MDC_CONFIG_PATH`. |
-| `--wizard` | Interactive configuration wizard. |
-| `--auto-config` | Configure from environment variables without prompts. |
+| `--quickstart` (aliases `--setup`, `--first-run`) | Detect environment settings, check configured market-data endpoints, back up the selected file and replace it with a starter configuration. |
+| `--wizard` | Configure the selected installation interactively. Declining an overwrite saves an alternate file alongside the original. |
+| `--auto-config` | Back up the selected file and replace it with defaults derived from the environment, without prompts. |
 | `--generate-config [--template <name>] [--output <path>]` | Write a template (`minimal`, `full`, `alpaca`, `backfill`, `production`, `docker`); default output `config/appsettings.generated.json`. |
 | `--generate-config-schema [--output <path>]` | Write a JSON Schema for the configuration file. |
-| `--list-presets`, `--preset <name>` | List or apply configuration presets. A preset backs up the existing file first. |
+| `--list-presets`, `--preset <name>` | List presets or apply one to the selected file. Add `--output <path>` to generate a preset from defaults. Both write modes back up an existing destination first. |
 | `--show-config` | Print the effective configuration summary. |
 | `--validate-config [--config <path>]` | Validate configuration without starting. |
 | `--setup-readiness [--setup-profile <id>] [--setup-capabilities <id,id>] [--setup-page <path>] [--json]` | The [Setup Assistant](../operators/setup-assistant.md) plan for this installation, evaluated from its configuration without starting the host: capability statuses, ordered setup steps with the setting and guide for each, and the goals and capabilities you can add. Read-only; it never writes configuration or personal setup progress and never connects to a database or provider. Exit `0` when nothing selected is blocked by configuration (runtime checks may still be unverified), `3` when a selected capability needs configuration or, for backtesting, has no stored price history, `2` for an unknown profile or capability id, or a page with no declared requirement. |
@@ -80,7 +80,16 @@ Topic help: `--help demo`.
 | `--dry-run [--offline]` | Startup validation without starting collection. `--offline` disables provider connectivity checks. See [Dry-run precedence](#dry-run-precedence) for commands with their own preview. |
 | `--check-config` | Alias for `--dry-run --offline`: configuration validation with no provider connectivity checks. |
 
-Topic help: `--help config`. Variable names and precedence: [Environment Variables](environment-variables.md).
+**Quickstart and automatic setup now honor `--config <path>` and `MDC_CONFIG_PATH`.**
+The command-line path wins. Check the environment before rerunning setup.
+A fresh setup with neither selection writes `config/appsettings.json` under the
+working directory. When discovery finds an ancestor's configuration or a separate
+local `appsettings.json`, select the intended file explicitly.
+
+The starter file uses `Synthetic` with its dataset disabled. Choose a source before
+validating with `--check-config`. For stock-feed permissions, see the
+[read-only streaming check](../development/provider-implementation.md#check-a-stock-stream-without-trading).
+For help run `--help config` or read [Environment Variables](environment-variables.md).
 
 ## Providers and diagnostics
 
@@ -161,6 +170,7 @@ Topic help: `--help package`.
 | `--security-master-ingest <file>` | **Stops with `ConfigurationInvalid` from this host; see [Security Master from the command line](#security-master-from-the-command-line).** Intended to import securities from CSV or JSON with `MERIDIAN_SECURITY_MASTER_CONNECTION_STRING`. With `--provider nasdaq-trader` (`--scope preferred\|equity`, default `preferred`; see [Nasdaq Trader symbol directory](nasdaq-trader-symbol-directory.md)), `--provider edgar` (`--scope`, `--cik`, `--include-xbrl`, `--include-filing-documents`, `--max-filers`), `--provider polygon` (`--exchange`, `--type`) or `--provider corporate-actions` (`--symbols`, `--minimum-sources`) it ingests from that source instead. |
 | `--security-master-normalize-corporate-actions [--apply]` | Normalize stored corporate-action event types; reports without `--apply`, rewrites with it. Also stops with `ConfigurationInvalid` from this host (see below). |
 | `--statement-validate` / `--statement-import` with `--statement-source-path` and `--statement-broker`, `--statement-date` or `--statement-selector` | Connector-backed validation or import. Validation reports available statement choices. Importing a selected statement requires the external and fund account IDs. `--statement-tolerance-profile-id` applies to import. |
+| `--statement-validate --statement-compare-cash --statement-source-path <file>` | [Read-only camt.053 or BAI2 closing cash comparison](../operators/reconciliation-operations.md#compare-a-banks-booked-and-available-cash-at-close). Prints sensitive amounts. Returns nonzero if the file is invalid or the two bases cannot be compared. |
 | `--statement-validate` / `--statement-import` with only the source kind and path, or `--statement-reconcile --statement-source-kind <kind> --statement-source-path <file>` | File-based path. Supported kinds include `local`, `broker`, `custodian`, `sample-broker` and `ib-flex`. Reconcile prints match and unresolved counts. Use the governed statement procedure for canonical queue publication. |
 | `--statement-orchestrate --statement-account-id <guid> --statement-source-kind <kind> --statement-source-path <path> [--statement-resume]` | Run intake through reconciliation for one account. Supply the source kind and path when starting or resuming from its checkpoint. |
 | `ledger -f <journal> balance\|register\|print\|accounts` | Read a Ledger-compatible text journal and report in memory; the file is never rewritten. |

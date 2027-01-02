@@ -516,6 +516,9 @@ public sealed class ChartingPageViewModel : BindableBase
         ];
     }
 
+    private static string FormatVolume(decimal? quantity) =>
+        quantity?.ToString("#,0.############################") ?? "Unavailable";
+
     private void RenderVolumeChart()
     {
         if (_chartData == null || _chartData.Candles.Count == 0)
@@ -531,7 +534,7 @@ public sealed class ChartingPageViewModel : BindableBase
             {
                 Height = c.Volume is { } volume ? Math.Max(1, (double)(volume / max) * VolumeChartHeight) : 0,
                 BarBrush = c.Close >= c.Open ? BullishVolumeBrush : BearishVolumeBrush,
-                Tooltip = c.Volume.HasValue ? $"{c.Timestamp:yyyy-MM-dd}: {c.Volume:N0}" : "Volume unavailable"
+                Tooltip = c.Volume.HasValue ? $"{c.Timestamp:yyyy-MM-dd}: {FormatVolume(c.Volume)}" : "Volume unavailable"
             });
         }
     }
@@ -552,7 +555,7 @@ public sealed class ChartingPageViewModel : BindableBase
         OpenPrice = $"{last.Open:F2}";
         HighPrice = $"{last.High:F2}";
         LowPrice = $"{last.Low:F2}";
-        Volume = last.Volume.HasValue ? $"{last.Volume:N0}" : "Unavailable";
+        Volume = FormatVolume(last.Volume);
     }
 
     private void UpdateVolumeProfile()
@@ -603,7 +606,12 @@ public sealed class ChartingPageViewModel : BindableBase
                     AddSimple(values, _chartingClient.CalculateEma(_chartData, 20), "EMA(20)", PrimaryIndicatorBrush);
                     break;
                 case "vwap":
-                    AddSimple(values, _chartingClient.CalculateVwap(_chartData), "VWAP", SecondaryIndicatorBrush);
+                    var vwap = _chartingClient.CalculateVwap(_chartData);
+                    if (_chartData.Candles.Count > 0 && vwap.Values.Count > 0 &&
+                        vwap.Values[^1].Timestamp == _chartData.Candles[^1].Timestamp)
+                        AddSimple(values, vwap, "VWAP", SecondaryIndicatorBrush);
+                    else
+                        values.Add(new WpfIndicatorValueVm { Name = "VWAP", Value = "Unavailable", ValueBrush = SecondaryIndicatorBrush });
                     break;
                 case "atr":
                     AddSimple(values, _chartingClient.CalculateAtr(_chartData, 14), "ATR(14)", WarningIndicatorBrush);
@@ -661,7 +669,7 @@ public sealed class ChartingPageViewModel : BindableBase
             return;
         PeriodHigh = $"{_chartData.HighestPrice:F2}";
         PeriodLow = $"{_chartData.LowestPrice:F2}";
-        PeriodVolume = _chartData.TotalVolume.HasValue ? $"{_chartData.TotalVolume:N0}" : "Unavailable";
+        PeriodVolume = FormatVolume(_chartData.TotalVolume);
         CandleCount = $"{_chartData.Candles.Count}";
     }
 }

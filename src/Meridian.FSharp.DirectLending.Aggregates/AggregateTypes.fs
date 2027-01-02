@@ -80,3 +80,7 @@ type ScheduledFixing =
       SourceRef: string
       FixingId: Nullable<Guid>
       FixingRevision: Nullable<int> }
+
+type PenaltyError =
+    | PrepaymentForbidden
+    | NegativePrincipal

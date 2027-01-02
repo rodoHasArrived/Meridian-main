@@ -48,6 +48,7 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
     private bool _disposed;
 
     public string Name => "ibkr";
+    public HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
     public string DisplayName => "Interactive Brokers";
     public string Description => "Historical OHLCV data via TWS API. Requires active streaming subscription for US equities.";
 
@@ -59,13 +60,13 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
     public TimeSpan RateLimitWindow => IBApiLimits.HistoricalRequestWindow;
 
     /// <summary>
-    /// IB supports adjusted bars with intraday data for global markets.
+    /// Daily ADJUSTED_LAST is restricted to SMART/USD stocks.
     /// </summary>
     public HistoricalDataCapabilities Capabilities { get; } = (HistoricalDataCapabilities.BarsOnly with
     {
         Intraday = true,
         Measurements = MeasurementRoutes
-    }).WithMarkets("US", "EU", "APAC");
+    }).WithMarkets("US");
 
     /// <summary>
     /// Event raised when the provider hits a rate limit (pacing violation).
@@ -156,7 +157,8 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
             result.Count + duplicates, result.Count, 0, duplicates,
             new Dictionary<string, int>(), [], HistoricalEvidenceRetention.NotRetained);
         ct.ThrowIfCancellationRequested();
-        return new(result, evidence);
+        return new(result, HistoricalAcquisitionEvidence.WithOpenDays(evidence,
+            result.Where(static bar => bar.AggregateWindow is { IsPartial: true }).Select(static bar => bar.SessionDate)));
     }
 
     public async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(
@@ -178,7 +180,9 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
         if (!_connectionManager.IsConnected)
             throw new InvalidOperationException("Not connected to IB Gateway/TWS. Call ConnectAsync first.");
 
-        var today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
+        var requestedAt = Clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(requestedAt.UtcDateTime);
+        var easternToday = UsEquityTradeDate.CalendarDate(requestedAt);
         var end = to ?? today;
         var start = from ?? today.AddYears(-1).AddDays(1);
         var window = IBHistoricalWindow.Daily(start, end, today);
@@ -193,7 +197,6 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
         // response. Never manufacture a price or certify a missing closed session.
         if (Calendar is { } calendar)
         {
-            var easternToday = UsEquityTradeDate.CalendarDate(Clock.GetUtcNow());
             for (var day = start; day <= end && day < easternToday; day = day.AddDays(1))
             {
                 ct.ThrowIfCancellationRequested();
@@ -219,7 +222,9 @@ public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidencePro
             {
                 // ADJUSTED_LAST supplies one observation for both price sets.
                 ExactVolume = exact,
-                ExactAdjustedVolume = exact
+                ExactAdjustedVolume = exact,
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(date), "1 day", TimeSpan.FromDays(1), "RTH", false)
+                { IsPartial = date >= easternToday }
             });
         }
         ct.ThrowIfCancellationRequested();

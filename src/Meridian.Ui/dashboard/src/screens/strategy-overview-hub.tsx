@@ -128,6 +128,7 @@ export function StrategyOverviewHub({ vm }: { vm: StrategyRunLibraryState }) {
   });
   return (
     <section className="space-y-3" aria-label="Strategy run workbench">
+      <Link className="inline-flex items-center font-semibold text-primary underline" to="/strategy/library">Open strategy library</Link>
       <RunLeaderboard runs={vm.runs} />
       <div className="flex flex-wrap items-center gap-3">
         <label>Run mode <Select value={mode ?? ""} onChange={event => {

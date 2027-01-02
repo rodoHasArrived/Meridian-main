@@ -27,7 +27,9 @@ internal sealed class PolygonContractReference
     [JsonPropertyName("metric")] public string? Metric { get; set; }
     [JsonPropertyName("reporting_period")] public string? ReportingPeriod { get; set; }
     [JsonPropertyName("report_time")] public string? ReportTime { get; set; }
-    [JsonPropertyName("scale")] public decimal? Scale { get; set; }
+    // Massive specifies a signed integer. Parsing as decimal first can round a
+    // fractional wire value into an apparently valid integer.
+    [JsonPropertyName("scale")] public long? Scale { get; set; }
     [JsonPropertyName("primary_exchange")] public string? PrimaryExchange { get; set; }
     [JsonPropertyName("correction")] public int? Correction { get; set; }
 }

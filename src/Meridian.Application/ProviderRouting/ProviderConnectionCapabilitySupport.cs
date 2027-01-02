@@ -112,18 +112,6 @@ public static class ProviderConnectionCapabilitySupport
             ProviderConnectionType.Brokerage or ProviderConnectionType.Bank or ProviderConnectionType.Custodian;
         var isAccountCapability = ProviderAccountCapabilityCatalog.Covers(capability);
 
-        // What the connection's type allows is a ceiling for account capabilities whoever declares
-        // them: market-data keys reach no account, a bank sends no orders, and a custodian reports
-        // no cash transactions.
-        if (isAccountCapability && adapter?.SupportsCapability(capability) == true && !TypeAllows(connection.ConnectionType, capability))
-        {
-            return (ProviderCapabilitySupportBasis.NotSupported,
-                $"A {connection.ConnectionType} connection does not offer capability '{capability}'.");
-        }
-
-        if (adapter?.SupportsCapability(capability) == true)
-            return (ProviderCapabilitySupportBasis.DeclaredByAdapter, null);
-
         // A family whose account adapters are declared is described completely: what it does not
         // declare it does not offer, whatever the connection's type suggests.
         if (isAccountCapability && ProviderAccountCapabilityCatalog.Describes(connection.ProviderFamilyId))
@@ -138,6 +126,17 @@ public static class ProviderConnectionCapabilitySupport
                 ? (ProviderCapabilitySupportBasis.DeclaredByAdapter, null)
                 : (ProviderCapabilitySupportBasis.NotSupported,
                     $"Provider family '{connection.ProviderFamilyId}' declares its account capabilities, and '{capability}' is not one of them.");
+        }
+
+        // A registry adapter may describe a custom family, but cannot override a known
+        // reader's missing declaration or expand a connection's financial scope.
+        if (adapter?.SupportsCapability(capability) == true)
+        {
+            if (isAccountCapability && !TypeAllows(connection.ConnectionType, capability))
+                return (ProviderCapabilitySupportBasis.NotSupported,
+                    $"A {connection.ConnectionType} connection does not offer capability '{capability}'.");
+
+            return (ProviderCapabilitySupportBasis.DeclaredByAdapter, null);
         }
 
         // Legacy family catalogs describe market-data capabilities, not account relationships.

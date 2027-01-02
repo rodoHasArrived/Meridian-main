@@ -31,9 +31,35 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         var row = Assert.Single(result.Discrepancies);
         Assert.Equal(missing ? "VolumeMissingEvidence" : "VolumeDrift", row.Kind);
         Assert.Equal(0.75m, row.BaselineVolume);
+        Assert.Equal(missing ? (decimal?)null : 0m, row.ComparisonVolume);
+        var priceOnly = await service.ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"], CompareVolume: false));
+        Assert.True(priceOnly.IsSlaClosed);
         Assert.Equal(missing ? (decimal?)null : 1m, row.VolumeDifferenceRatio);
         Assert.Equal(missing ? CrossSourceBackfillClosureStatus.BlockedByMissingEvidence
             : CrossSourceBackfillClosureStatus.BlockedByDiscrepancy, result.ClosureDecision.Status);
+    }
+
+    [Theory]
+    [InlineData(true, "BaselineOpenSession")]
+    [InlineData(false, "ComparisonOpenSession")]
+    public async Task IdenticalValuesBeforeClose_DoNotReconcile(bool baselineOpen, string expected)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        HistoricalBar Observation(string source, bool open) =>
+            Bar("SPY", date, 100m, 1000, source, HistoricalPriceBasis.Raw) with
+            {
+                ExactVolume = 1000.75m,
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(date), "1Day",
+                    TimeSpan.FromDays(1), "daily", false)
+                { IsPartial = open }
+            };
+        var baseline = new FakeHistoricalDataProvider("alpaca", [Observation("alpaca", baselineOpen)]);
+        var comparison = new FakeHistoricalDataProvider("polygon", [Observation("polygon", !baselineOpen)]);
+        var result = await CreateService([baseline, comparison]).ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
+        result.IsClean.Should().BeFalse();
+        result.IsSlaClosed.Should().BeFalse();
+        var provisional = Assert.Single(result.Discrepancies, item => item.Kind == expected);
+        Assert.Equal(1000.75m, baselineOpen ? provisional.BaselineVolume : provisional.ComparisonVolume);
     }
 
     [Theory]
@@ -86,6 +112,62 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         discrepancy.ComparisonClose.Should().Be(103m);
         discrepancy.CloseDifferenceRatio.Should().Be(0.03m);
         discrepancy.VolumeDifferenceRatio.Should().Be(0.2m);
+    }
+
+    [Fact]
+    public async Task FractionsWithTheSameWholeVolume_CannotCloseOnAgreement()
+    {
+        var result = await ReconcileVolumeAsync(0.1m, 0.9m, 0.05m);
+
+        result.IsSlaClosed.Should().BeFalse();
+        var difference = result.Discrepancies.Should().ContainSingle().Which;
+        difference.Kind.Should().Be("VolumeDrift");
+        difference.BaselineVolume.Should().Be(0.1m);
+        difference.ComparisonVolume.Should().Be(0.9m);
+        difference.VolumeDifferenceRatio.Should().Be(8m);
+        difference.Message.Should().Contain("0.1 (alpaca)").And.Contain("0.9 (polygon)");
+    }
+
+    [Fact]
+    public async Task FractionalTolerance_IsInclusiveAndUsesTheUnroundedDifference()
+    {
+        (await ReconcileVolumeAsync(1.5m, 1.5m, 0m)).IsSlaClosed.Should().BeTrue();
+        (await ReconcileVolumeAsync(6m, 6.3m, 0.05m)).IsSlaClosed.Should().BeTrue();
+        (await ReconcileVolumeAsync(6m, 6.3000000000000000000000000001m, 0.05m)).IsSlaClosed.Should().BeFalse();
+        (await ReconcileVolumeAsync(6m, 6.0000000000000000000000000001m, 0m)).IsSlaClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ZeroAndTinyBaselineVolumes_RetainDiscrepancyEvidence()
+    {
+        var zero = await ReconcileVolumeAsync(0m, 0.1m, 0.05m);
+        zero.Discrepancies.Should().ContainSingle().Which.VolumeDifferenceRatio.Should().Be(1m);
+        var overflow = await ReconcileVolumeAsync(1e-28m, 10.25m, 0.05m);
+        var drift = Assert.Single(overflow.Discrepancies);
+        Assert.Equal("VolumeDrift", drift.Kind);
+        Assert.Null(drift.VolumeDifferenceRatio);
+        var tiny = await ReconcileVolumeAsync(1e-28m, 1000m, decimal.MaxValue);
+        tiny.IsSlaClosed.Should().BeFalse();
+        var difference = tiny.Discrepancies.Should().ContainSingle().Which;
+        difference.VolumeDifferenceRatio.Should().BeNull();
+        difference.Message.Should().Contain("outside the decimal range");
+
+        // The exact ratio is less than MaxValue by 4/14. Rounding the numerator
+        // before dividing would push it over MaxValue and produce a false alert.
+        var within = await ReconcileVolumeAsync(1.4e-27m, 110.91942751997007263096153047m, decimal.MaxValue);
+        within.IsSlaClosed.Should().BeTrue();
+    }
+
+    private static Task<CrossSourceBackfillReconciliationResult> ReconcileVolumeAsync(decimal first, decimal second, decimal tolerance)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        var baseline = new FakeHistoricalDataProvider("alpaca", [Observation(first, "alpaca")]);
+        var comparison = new FakeHistoricalDataProvider("polygon", [Observation(second, "polygon")]);
+        return CreateService([baseline, comparison]).ReconcileDailyAsync(
+            new("SPY", date, date, "alpaca", ["polygon"], VolumeToleranceRatio: tolerance));
+
+        HistoricalBar Observation(decimal value, string source) =>
+            Bar("SPY", date, 100m, (long)value, source) with { ExactVolume = value == (long)value ? null : value };
     }
 
     [Fact]

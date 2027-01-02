@@ -136,7 +136,8 @@ public sealed partial class PostgresLedgerJournalStore
                    m.quantity_before, m.quantity_delta, m.quantity_after,
                    m.expected_version, m.result_version, j.metadata ->> 'effectiveDate',
                    m.security_id, m.book_position_id, b.ledger_book_id, p.ledger_book_id,
-                   (m.lot_snapshot_after ->> 'currentFactor')::numeric
+                   (m.lot_snapshot_after ->> 'currentFactor')::numeric,
+                   j.rule_id = @opening_rule
             from {Qualified("tax_lot_mutations")} m
             left join {Qualified("atomic_tax_lot_posting_batches")} b on b.mutation_batch_id = m.mutation_batch_id
             left join {Qualified("journal_entries")} j on j.journal_entry_id = m.journal_entry_id
@@ -145,6 +146,7 @@ public sealed partial class PostgresLedgerJournalStore
             order by m.tax_lot_record_id, m.result_version;
             """;
         command.Parameters.AddWithValue("lot_ids", lotIds);
+        command.Parameters.AddWithValue("opening_rule", LedgerAccountOpeningMetadata.RuleId);
         var mutations = new List<DatedTaxLotQuantityMutation>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -158,9 +160,10 @@ public sealed partial class PostgresLedgerJournalStore
             // Snapshots are web JSON (camelCase); a row written before the factor existed, or for a
             // lot still at its booked factor, carries no currentFactor and reads null.
             mutations.Add(new(reader.GetGuid(0), reader.GetGuid(1), kind,
-                reader.GetDecimal(3), reader.GetDecimal(4), reader.GetDecimal(5),
+                reader.ReadLedgerDecimal(3), reader.ReadLedgerDecimal(4), reader.ReadLedgerDecimal(5),
                 reader.GetInt64(6), reader.GetInt64(7), effectiveDate, reader.GetGuid(9), reader.GetGuid(10),
-                reader.IsDBNull(13) ? null : reader.GetDecimal(13)));
+                reader.IsDBNull(13) ? null : reader.ReadLedgerDecimal(13),
+                !reader.IsDBNull(14) && reader.GetBoolean(14)));
         }
         return mutations;
     }

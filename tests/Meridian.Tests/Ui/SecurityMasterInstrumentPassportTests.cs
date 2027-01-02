@@ -444,7 +444,10 @@ public sealed class SecurityMasterInstrumentPassportTests
                 false,
                 0,
                 [new SecurityComparisonPriceDto("bloomberg", 150.10m, now.AddHours(-3), -0.0998m)],
-                SecurityPriceUnit.CurrencyPerUnit, now, now, now)));
+                SecurityPriceUnit.CurrencyPerUnit, now, now, now)
+            {
+                QualityEvidence = new PriceSelectionEvidenceDto(1, "Accepted", "Moderate", 1m, 150.175m, 2, [])
+            }));
         pricingService.GetPricingHierarchyAsync(securityId, null, Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<SecurityPricingHierarchyDto?>(new SecurityPricingHierarchyDto(
                 securityId,
@@ -514,7 +517,8 @@ public sealed class SecurityMasterInstrumentPassportTests
                 "data-quality-controls",
                 "manual-change-review"
             ]);
-        sections["pricing-hierarchy"].Summary.Should().Contain("Golden-copy price");
+        sections["pricing-hierarchy"].Summary.Should().Contain("Golden-copy price")
+            .And.Contain("Moderate confidence from 2 comparable source(s)");
         sections["cash-flow-source-governance"].Summary.Should().Contain("ClientProvided");
         sections["vendor-entitlements"].Summary.Should().Contain("direct-client contract");
         sections["data-quality-controls"].Status.Should().Be("Ready");

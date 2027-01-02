@@ -11,6 +11,25 @@ last_reviewed: 2026-12-10
 
 # src/Meridian.Application
 
+### Month close
+
+`Accounting/MonthClose/MonthCloseReadService` returns the authoritative version of each ledger period as
+invariant integer text. Current checks can still need attention in a hard-closed month. The [month
+inspector](../../docs/operators/monthly-close.md#inspect-a-locked-month) uses the selected version to
+retrieve the retained journal population independently of those checks.
+
+### Opening balances
+
+`Accounting/AccountOpening/AccountOpeningService` separates the [opening review](../../docs/operators/account-opening.md#review-and-post)
+from the retained posting. A blocked review can contain incomplete lot subtotals. Only the posted view
+reads the journal attestation and receipt. Reviewing a staged file never posts an opening.
+The reader carries each posted lot's own journal ID from the receipt period, even for split costs.
+It refuses inconsistent journal sets and reports only the posted quantities. A same-date repeat
+identifies the original opening. A new opening needs evidence for self-attestation or separate users.
+The review reports an incomplete file list and includes a verified older selection. Both a repeat
+upload and a direct lot read verify that the retained file belongs to the requested scope and stage.
+The reports from `LotReconciler` carry the ordered IDs of the verified files alongside the display labels.
+
 ### Security Master consumer safeguards
 
 The [operator guide](../../docs/operators/security-master-repairs-and-evidence.md) covers
@@ -386,7 +405,8 @@ See [bond import and account workflows](../../docs/operators/bond-workflows.md).
 
 `StatementHoldingPromotionService` turns one complete, reviewed statement import into custodian position
 lines and one balance snapshot. Both identities derive from the import, so a retry finishes an
-interrupted accept. It changes no lot, journal or period.
+interrupted accept. It changes no lot, journal or period. `StatementHoldingValuation` checks options by contract
+size and bonds as a percentage of face, and keeps accrued interest apart from the value.
 
 `StatementTieOutService` compares an account with its accepted statement for a declared date, using a balance recorded
 separately for that date. Reviewing records nothing; recording keeps each difference as an open break.
@@ -1846,6 +1866,15 @@ Core workstation host. Do not introduce a second listener or independent monitor
   credential-gated data providers resolvable in composition slices.
 
 ## Important workflows
+
+`Accounting/AccountOpening/AccountOpeningService` starts one account's books (`W15-BOOKS-001`). It compares an
+accepted statement with a retained lot file, names every difference, and posts exactly the reviewed cash and lots
+through `ILedgerAccountOpeningStore`. `PostedAccountOpeningReader` reads a posted opening back from its journals.
+
+`Accounting/StatementTrades/StatementTradeService` posts the purchases and sales of accepted statements.
+`StatementTradePlanner` decides in date order which trades can post, which lots a sale takes and why a trade waits.
+`StatementTradeLedger` in `Meridian.FinancialOperations` owns the matching to posted journals and order fills, which
+the period close reads too. Operators use [Purchases and sales](../../docs/operators/statement-trades.md).
 
 `HistoricalBackfillService.ReconcilePolygonMinutesAsync` compares a bounded equity session to
 unadjusted provider acquisition evidence and retains a digest-addressed report. It never promotes

@@ -220,6 +220,14 @@ public sealed class SecurityMasterPricingServiceTests
         result.IsStaleFallback.Should().BeFalse();
         result.ComparisonPrices.Should().HaveCount(1);
         result.ComparisonPrices[0].SourceId.Should().Be("bloomberg");
+        result.QualityEvidence.Should().NotBeNull();
+        result.QualityEvidence!.MedianPrice.Should().Be(150.225m);
+        result.QualityEvidence.ComparableCount.Should().Be(2);
+        result.QualityEvidence.Confidence.Should().Be("Moderate");
+        var json = System.Text.Json.JsonSerializer.Serialize(result);
+        var replay = System.Text.Json.JsonSerializer.Deserialize<SecurityPriceGoldenCopyDto>(json);
+        replay!.QualityEvidence.Should().BeEquivalentTo(result.QualityEvidence);
+        await store.Received(1).RetainPriceSelectionAsync(result, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -248,6 +256,9 @@ public sealed class SecurityMasterPricingServiceTests
         result.Should().NotBeNull();
         result!.IsStaleFallback.Should().BeTrue();
         result.DaysStale.Should().BeGreaterThan(1);
+        result.QualityEvidence!.Decision.Should().Be("RequiresReview");
+        result.QualityEvidence.MedianPrice.Should().BeNull();
+        result.QualityEvidence.Sources.Single().Reason.Should().Be("StaleFallback");
     }
 
     [Fact]

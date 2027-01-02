@@ -43,12 +43,12 @@ module FillLiquidity =
                 let whole = coefficient volume * coefficient capped / System.Numerics.BigInteger.Pow(10I, scale)
                 int64 (min (bigint Int64.MaxValue) whole)
 
-    /// A zero rate removes the volume cap but still needs a bar that traded:
-    /// a bar with no volume fills nothing, capped or not (backtesting-009).
+    /// The simulator can only book whole units. Even uncapped orders
+    /// need at least one whole unit to trade (backtesting-009).
     /// The shared volume budget still applies.
     let BarQuantityExact (remaining: int64, volume: decimal, available: int64, rate, allowPartial) =
         let capacity =
-            if volume <= 0m then 0L
+            if volume < 1m then 0L
             elif rate <= 0m then remaining
             else ParticipationCapacity(volume, rate)
         let proposed = min remaining (min capacity available)

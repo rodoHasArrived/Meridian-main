@@ -225,3 +225,10 @@ it("binds trade differences to one statement selection and clears stale rows", a
   await userEvent.click(screen.getByRole("button", { name: "Read evidence" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Evidence unavailable");
 });
+
+it("does not report an active engine from a different run ID", async () => {
+  respondWith(monitoring({ runId: "paper-2" }));
+  render(<StrategyRunMonitoringPanel runId="paper-1" />);
+  expect(await screen.findByText(/could not be read/)).toBeInTheDocument();
+  expect(screen.queryByText("Engine running it")).not.toBeInTheDocument();
+});

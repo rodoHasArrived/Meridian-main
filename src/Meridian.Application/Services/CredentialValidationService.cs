@@ -1,8 +1,8 @@
-using System.Net.Http.Headers;
 using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Core.Diagnostics;
 using Meridian.Core.Logging;
+using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Infrastructure.Http;
 using Serilog;
 
@@ -19,9 +19,11 @@ public sealed class CredentialValidationService : IAsyncDisposable
     private bool _disposed;
 
     public CredentialValidationService()
+        : this(HttpClientFactoryProvider.CreateClient(HttpClientNames.CredentialValidation)) { }
+
+    internal CredentialValidationService(HttpClient httpClient)
     {
-        // TD-10: Use HttpClientFactory instead of creating new HttpClient instances
-        _httpClient = HttpClientFactoryProvider.CreateClient(HttpClientNames.CredentialValidation);
+        _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     }
 
     /// <summary>
@@ -47,7 +49,14 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates all configured credentials.
     /// </summary>
-    public async Task<ValidationSummary> ValidateAllAsync(AppConfig config, CancellationToken ct = default)
+    public Task<ValidationSummary> ValidateAllAsync(AppConfig config, CancellationToken ct = default) =>
+        ValidateConfiguredAsync(config, marketDataOnly: false, ct);
+
+    /// <summary>Check data endpoints for setup without sending keys to the brokerage API.</summary>
+    internal Task<ValidationSummary> ValidateMarketDataAsync(AppConfig config, CancellationToken ct) =>
+        ValidateConfiguredAsync(config, marketDataOnly: true, ct);
+
+    private async Task<ValidationSummary> ValidateConfiguredAsync(AppConfig config, bool marketDataOnly, CancellationToken ct)
     {
         var results = new List<ValidationResult>();
         var warnings = new List<string>();
@@ -55,7 +64,7 @@ public sealed class CredentialValidationService : IAsyncDisposable
         var tasks = new List<Task<ValidationResult>>();
 
         // Validate based on data source
-        if (config.DataSource == DataSourceKind.Alpaca || config.Alpaca != null)
+        if (!marketDataOnly && (config.DataSource == DataSourceKind.Alpaca || config.Alpaca != null))
         {
             if (config.Alpaca != null &&
                 !string.IsNullOrEmpty(config.Alpaca.KeyId) &&
@@ -97,7 +106,10 @@ public sealed class CredentialValidationService : IAsyncDisposable
                 tasks.Add(ValidateFinnhubAsync(providers.Finnhub, ct));
             }
 
-            if (providers.Polygon?.Enabled == true && !string.IsNullOrEmpty(providers.Polygon.ApiKey))
+            // Both Polygon checks call the same ticker endpoint. A single setup
+            // request covers that endpoint when the credentials are identical.
+            if (providers.Polygon?.Enabled == true && !string.IsNullOrEmpty(providers.Polygon.ApiKey)
+                && (!marketDataOnly || providers.Polygon.ApiKey != config.Polygon?.ApiKey))
             {
                 tasks.Add(ValidatePolygonBackfillAsync(providers.Polygon, ct));
             }
@@ -117,7 +129,16 @@ public sealed class CredentialValidationService : IAsyncDisposable
         if (tasks.Count > 0)
         {
             var completed = await Task.WhenAll(tasks);
-            results.AddRange(completed);
+            // Request errors may include private response text or URLs. Setup needs
+            // just the result of each request, including in diagnostic logs.
+            foreach (var result in completed)
+            {
+                results.Add(!marketDataOnly ? result : result with
+                {
+                    Message = result.IsValid ? "Endpoint accepted the request" : "Could not verify access",
+                    AccountInfo = null
+                });
+            }
         }
 
         // Log results
@@ -218,57 +239,30 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates Polygon credentials by calling the ticker details endpoint.
     /// </summary>
-    public async Task<ValidationResult> ValidatePolygonAsync(PolygonOptions options, CancellationToken ct = default)
+    public Task<ValidationResult> ValidatePolygonAsync(PolygonOptions options, CancellationToken ct = default)
+        => CheckPolygonReferenceAsync(options.ApiKey, "Polygon", ct);
+
+    private async Task<ValidationResult> CheckPolygonReferenceAsync(string? key, string provider, CancellationToken ct)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (string.IsNullOrWhiteSpace(key))
+            return new(provider, false, "API key missing", null, sw.Elapsed);
 
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.polygon.io/v3/reference/tickers/AAPL");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", options.ApiKey);
-
-            using var response = await _httpClient.SendAsync(request, ct);
-            sw.Stop();
-
-            if (response.IsSuccessStatusCode)
-            {
-                return new ValidationResult(
-                    Provider: "Polygon",
-                    IsValid: true,
-                    Message: "API key valid",
-                    AccountInfo: null,
-                    ResponseTime: sw.Elapsed
-                );
-            }
-
-            var errorContent = await response.Content.ReadAsStringAsync(ct);
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: $"HTTP {(int)response.StatusCode}: {GetErrorMessage(errorContent)}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            var (valid, status) = await PolygonTickerProbe.CheckAsync(_httpClient, key, ct);
+            var message = valid ? "Ticker reference request succeeded. Streaming access remains unverified."
+                : (int)status is >= 200 and < 300 ? "Invalid ticker reference response" : $"HTTP {(int)status}";
+            return new(provider, valid, message, null, sw.Elapsed);
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: "Request timeout",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            return new(provider, false, "Request timeout", null, sw.Elapsed);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new ValidationResult(
-                Provider: "Polygon",
-                IsValid: false,
-                Message: $"Error: {ex.Message}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
+            // Provider responses and transport exceptions can contain private text.
+            return new(provider, false, "Could not verify ticker reference access", null, sw.Elapsed);
         }
     }
 
@@ -392,58 +386,8 @@ public sealed class CredentialValidationService : IAsyncDisposable
     /// <summary>
     /// Validates Polygon backfill credentials.
     /// </summary>
-    public async Task<ValidationResult> ValidatePolygonBackfillAsync(PolygonConfig options, CancellationToken ct = default)
-    {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.polygon.io/v3/reference/tickers/AAPL");
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", options.ApiKey);
-
-            using var response = await _httpClient.SendAsync(request, ct);
-            sw.Stop();
-
-            if (response.IsSuccessStatusCode)
-            {
-                return new ValidationResult(
-                    Provider: "Polygon (Backfill)",
-                    IsValid: true,
-                    Message: "API key valid",
-                    AccountInfo: null,
-                    ResponseTime: sw.Elapsed
-                );
-            }
-
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: $"HTTP {(int)response.StatusCode}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-        catch (TaskCanceledException)
-        {
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: "Request timeout",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-        catch (Exception ex)
-        {
-            return new ValidationResult(
-                Provider: "Polygon (Backfill)",
-                IsValid: false,
-                Message: $"Error: {ex.Message}",
-                AccountInfo: null,
-                ResponseTime: sw.Elapsed
-            );
-        }
-    }
+    public Task<ValidationResult> ValidatePolygonBackfillAsync(PolygonConfig options, CancellationToken ct = default)
+        => CheckPolygonReferenceAsync(options.ApiKey, "Polygon (Backfill)", ct);
 
     /// <summary>
     /// Validates Alpha Vantage credentials.

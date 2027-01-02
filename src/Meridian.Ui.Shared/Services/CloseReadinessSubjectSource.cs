@@ -1,4 +1,5 @@
 using System.Globalization;
+using Meridian.Application.Accounting.MonthClose;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
@@ -38,9 +39,7 @@ public sealed class CloseReadinessSubjectSource(
         // Include effective former members so that deactivation cannot silently remove an obligation.
         var roster = await accounts.ListAccountsAsync(null, null, null, ct).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
-        var included = roster.Where(a => BelongsToBook(book, a) &&
-            DateOnly.FromDateTime(a.EffectiveFrom.UtcDateTime) <= period.EndDate &&
-            (a.EffectiveTo is null || a.EffectiveTo.Value > new DateTimeOffset(period.StartDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero)))
+        var included = roster.Where(a => LedgerBookPeriodRules.IsMember(book, period, a))
             .OrderBy(a => a.AccountId).ToArray();
         if (included.Length == 0 || included.Any(a => a.AccountId == Guid.Empty) ||
             included.DistinctBy(a => a.AccountId).Count() != included.Length)
@@ -81,16 +80,5 @@ public sealed class CloseReadinessSubjectSource(
             [book.LedgerBookId.ToString("D"), account.AccountId.ToString("D"), account.EntityId?.ToString("D") ?? "entity:missing"]);
     }
 
-    internal static bool BelongsToBook(LedgerBookDto book, AccountSummaryDto account)
-        => book.FundStructureNodeId != Guid.Empty
-            && (!Guid.TryParse(book.FundProfileId, out var fund) || fund != Guid.Empty && account.FundId == fund)
-            && (book.FundStructureNodeKind switch
-            {
-                FundStructureNodeKindDto.Account => book.FundStructureNodeId == account.AccountId,
-                FundStructureNodeKindDto.Entity => book.FundStructureNodeId == account.EntityId,
-                FundStructureNodeKindDto.Fund => book.FundStructureNodeId == account.FundId,
-                FundStructureNodeKindDto.Sleeve => book.FundStructureNodeId == account.SleeveId,
-                FundStructureNodeKindDto.Vehicle => book.FundStructureNodeId == account.VehicleId,
-                _ => false
-            });
+    internal static bool BelongsToBook(LedgerBookDto book, AccountSummaryDto account) => LedgerBookPeriodRules.BelongsToBook(book, account);
 }

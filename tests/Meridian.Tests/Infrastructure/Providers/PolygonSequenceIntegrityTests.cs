@@ -21,12 +21,13 @@ public class PolygonSequenceIntegrityTests
 {
     private readonly TestMarketEventPublisher _publisher = new();
     private readonly TradeDataCollector _tradeCollector;
+    private readonly SessionStatsCollector _stats = new();
     private readonly QuoteCollector _quoteCollector;
     private IReadOnlyList<MarketEvent> _publishedEvents => _publisher.PublishedEvents;
 
     public PolygonSequenceIntegrityTests()
     {
-        _tradeCollector = new TradeDataCollector(_publisher);
+        _tradeCollector = new TradeDataCollector(_publisher, sessionStats: _stats);
         _quoteCollector = new QuoteCollector(_publisher);
     }
 
@@ -151,6 +152,108 @@ public class PolygonSequenceIntegrityTests
             evt.SequenceNumber == 1
             && evt.StreamId == "trade-2"
             && evt.Description.Contains("last 100, received 1", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StockFeeds_KeepBothPublicationsAndPreferLiveOnAClockTie(bool delayedFirst)
+    {
+        await using var first = CreateClient(new(UseDelayed: delayedFirst));
+        await using var second = CreateClient(new(UseDelayed: !delayedFirst));
+        const string frame = """
+            [{"ev":"T","sym":"PREF","x":12,"i":"a","q":5,"z":3,"p":24,"s":20,"ds":"20.875","c":[8,9],"t":1796653800100},
+             {"ev":"T","sym":"PREF","x":12,"i":"b","q":8,"z":3,"p":24,"s":20,"ds":"20.875","c":[15],"t":1796653800100}]
+            """;
+        foreach (var client in new[] { first, second })
+        {
+            client.SubscribeTrades(new("PREF"));
+            client.ProcessTestMessage(frame);
+        }
+
+        _publishedEvents.Should().NotContain(e => e.Type == MarketEventType.Integrity);
+        var trades = _publishedEvents.Select(e => e.Payload).OfType<Trade>().ToArray();
+        trades.Select(t => t.Origin!.Feed).Should().BeEquivalentTo("stocks:live", "stocks:delayed");
+        trades.Select(t => t.NativeIdentity()).Distinct().Should().HaveCount(2);
+        var reports = _publishedEvents.Select(e => e.Payload).OfType<EquityPriceReport>().ToArray();
+        reports.Select(r => r.Feed).Should().BeEquivalentTo("stocks:live", "stocks:delayed");
+        reports.Select(r => r.Identity()).Distinct().Should().HaveCount(2);
+        _tradeCollector.GetRecentTrades("PREF").Should().ContainSingle().Which.Origin!.Feed.Should().Be("stocks:live");
+        _stats.TryGet("PREF")!.Volume.Should().Be(20.875m);
+
+        // Both feeds must reject a different trade at the already admitted official price sequence.
+        _publisher.Clear();
+        foreach (var client in new[] { first, second })
+            client.ProcessTestMessage("""
+                [{"ev":"T","sym":"PREF","x":1,"i":"x","q":8,"z":3,"p":25,"s":1,"t":1796653800200}]
+                """);
+        _publishedEvents.Should().HaveCount(2).And.OnlyContain(e => e.Type == MarketEventType.Integrity);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StockFeeds_HandoffStartsFreshOrderFlowWithoutForgettingSequences(bool delayedFirst)
+    {
+        await using var first = CreateClient(new(UseDelayed: delayedFirst));
+        await using var second = CreateClient(new(UseDelayed: !delayedFirst));
+        first.SubscribeTrades(new("PREF"));
+        second.SubscribeTrades(new("PREF"));
+        const string original = """
+            [{"ev":"T","sym":"PREF","x":12,"i":"a","q":5,"z":3,"p":24,"s":20,"ds":"20.875","t":1796653800100}]
+            """;
+        first.ProcessTestMessage(original);
+        second.ProcessTestMessage("""
+            [{"ev":"T","sym":"PREF","x":1,"i":"b","q":8,"z":3,"p":25,"s":80,"ds":"80.125","t":1796653800200}]
+            """);
+        AssertCurrent(80.125m, 25m);
+        first.ProcessTestMessage(original);
+        first.ProcessTestMessage("""
+            [{"ev":"T","sym":"PREF","x":4,"i":"c","q":12,"z":3,"p":26,"s":0,"ds":"0.375","t":1796653800300}]
+            """);
+        _publishedEvents.Should().ContainSingle(e => e.Type == MarketEventType.Integrity);
+        _publishedEvents.Select(e => e.Payload).OfType<Trade>().Select(t => t.SequenceNumber).Should().Equal(5, 8, 12);
+        AssertCurrent(0.375m, 26m);
+
+        void AssertCurrent(decimal shares, decimal price)
+        {
+            _tradeCollector.GetRecentTrades("PREF").Should().ContainSingle().Which.Quantity.Should().Be(shares);
+            _stats.TryGet("PREF")!.Volume.Should().Be(shares);
+            var flow = _publishedEvents.Select(e => e.Payload).OfType<OrderFlowStatistics>().Last();
+            flow.TradeCount.Should().Be(1);
+            flow.UnknownVolume.Should().Be(shares);
+            flow.VWAP.Should().Be(price);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StockFeeds_OlderPublicationsCanRetryAfterRefusalWithoutRewindingTheLiveView(bool report)
+    {
+        await using var live = CreateClient(new(UseDelayed: false));
+        await using var delayed = CreateClient(new(UseDelayed: true));
+        live.SubscribeTrades(new("PREF"));
+        delayed.SubscribeTrades(new("PREF"));
+        var earlier = report
+            ? """[{"ev":"T","sym":"PREF","x":12,"i":"a","q":3,"z":3,"p":24,"s":100,"c":[16],"t":1796653800100}]"""
+            : """[{"ev":"T","sym":"PREF","x":4,"i":"a","q":3,"z":3,"p":24,"s":100,"t":1796653800100}]""";
+        _publisher.SetReturnValue(false);
+        delayed.ProcessTestMessage(earlier);
+        _publisher.SetReturnValue(true);
+        _publisher.Clear();
+        live.ProcessTestMessage("""
+            [{"ev":"T","sym":"PREF","x":12,"i":"c","q":6,"z":3,"p":26,"s":10,"t":1796653800300}]
+            """);
+        delayed.ProcessTestMessage(earlier);
+
+        _publishedEvents.Should().NotContain(e => e.Type == MarketEventType.Integrity);
+        var tape = _publishedEvents.Where(e => e.Type is MarketEventType.Trade or MarketEventType.EquityPriceReport).ToArray();
+        tape.Select(e => e.Sequence).Should().Equal(6, 3);
+        tape[1].Type.Should().Be(report ? MarketEventType.EquityPriceReport : MarketEventType.Trade);
+        _publishedEvents.Should().ContainSingle(e => e.Type == MarketEventType.OrderFlow);
+        _tradeCollector.GetRecentTrades("PREF").Should().ContainSingle().Which.Origin!.Feed.Should().Be("stocks:live");
+        _stats.TryGet("PREF")!.Volume.Should().Be(10m);
     }
 
     [Fact]

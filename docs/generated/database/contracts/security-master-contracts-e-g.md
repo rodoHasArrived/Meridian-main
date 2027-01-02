@@ -187,6 +187,13 @@ classDiagram
         +string? RawValue
         +string? SourceLocation
     }
+    class Meridian_Contracts_SecurityMaster_EquityContractFeatureSet["EquityContractFeatureSet"] {
+        +ConvertibleEquityTermsDto? Conversion
+        +PreferredDividendDimensions Dividend
+        +PreferredEquityTermsDto Preferred
+        +Guid SecurityId
+        +long Version
+    }
     class Meridian_Contracts_SecurityMaster_ExchangeCorporateActionTerms["ExchangeCorporateActionTerms"] {
         +decimal? CashPerUnit
         +string EventType

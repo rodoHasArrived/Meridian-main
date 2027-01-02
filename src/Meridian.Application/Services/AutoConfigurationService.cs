@@ -2,6 +2,7 @@ using System.Text.Json;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Application.Config;
+using Meridian.Application.Subscriptions;
 using Meridian.Application.Wizard.Metadata;
 using Meridian.Storage;
 using Serilog;
@@ -72,9 +73,11 @@ public sealed class AutoConfigurationService
     /// <summary>
     /// Auto-configures the application based on detected providers and environment.
     /// </summary>
-    public AutoConfigResult AutoConfigure(AppConfig? existingConfig = null)
+    public AutoConfigResult AutoConfigure(AppConfig? existingConfig = null) =>
+        AutoConfigure(existingConfig ?? new AppConfig(), existingConfig?.DataSource == DataSourceKind.IB && IsIBGatewayAvailable());
+
+    internal AutoConfigResult AutoConfigure(AppConfig config, bool ibGatewayAvailable)
     {
-        var config = existingConfig ?? new AppConfig();
         var appliedFixes = new List<string>();
         var recommendations = new List<string>();
         var warnings = new List<string>();
@@ -91,16 +94,13 @@ public sealed class AutoConfigurationService
             availableRealTime.Count, availableHistorical.Count);
 
         // Auto-configure real-time data source
-        if (config.DataSource == DataSourceKind.IB && !IsIBGatewayAvailable())
+        if (config.DataSource == DataSourceKind.IB && !ibGatewayAvailable)
         {
-            if (availableRealTime.Any())
+            if (availableRealTime.FirstOrDefault(p => p.Name != "IB") is { } bestProvider &&
+                Enum.TryParse<DataSourceKind>(bestProvider.Name, out var dataSourceKind))
             {
-                var bestProvider = availableRealTime.First();
-                if (Enum.TryParse<DataSourceKind>(bestProvider.Name, out var dataSourceKind))
-                {
-                    config = config with { DataSource = dataSourceKind };
-                    appliedFixes.Add($"Switched from IB to {bestProvider.DisplayName} (IB Gateway not detected)");
-                }
+                config = config with { DataSource = dataSourceKind };
+                appliedFixes.Add($"Switched from IB to {bestProvider.DisplayName} (IB Gateway not detected)");
             }
             else
             {
@@ -127,7 +127,7 @@ public sealed class AutoConfigurationService
         GenerateRecommendations(config, detectedProviders, recommendations);
 
         return new AutoConfigResult(
-            Success: true,
+            Success: StreamingSymbolDefaults.ConfigurationError(config) is null,
             Config: config,
             DetectedProviders: detectedProviders,
             AppliedFixes: appliedFixes,
@@ -139,44 +139,54 @@ public sealed class AutoConfigurationService
     /// <summary>
     /// Generates configuration for first-time users with interactive defaults.
     /// </summary>
-    public AppConfig GenerateFirstTimeConfig(FirstTimeConfigOptions options)
+    public AppConfig GenerateFirstTimeConfig(FirstTimeConfigOptions options) =>
+        GenerateFirstTimeConfig(options, options.UseCase == UseCase.RealTimeTrading &&
+            options.SymbolPreset != SymbolPreset.Crypto && IsIBGatewayAvailable());
+
+    internal AppConfig GenerateFirstTimeConfig(FirstTimeConfigOptions options, bool ibGatewayAvailable)
     {
-        var config = new AppConfig();
+        var crypto = options.SymbolPreset == SymbolPreset.Crypto;
+        var symbols = GetDefaultSymbols(options.SymbolPreset);
+        var config = new AppConfig(Symbols: symbols);
         var detectedProviders = DetectAvailableProviders();
 
-        // Select data source
+        // IB has no required key variables. An empty credential list does not establish that
+        // its local gateway is running. Do not route a crypto preset to a stock-only feed.
         if (options.UseCase == UseCase.RealTimeTrading)
         {
             var realTimeProvider = detectedProviders
-                .FirstOrDefault(p => p.HasCredentials && p.Capabilities.Contains("RealTime"));
+                .FirstOrDefault(p => p.HasCredentials && p.Capabilities.Contains("RealTime") &&
+                    (p.Name != "IB" || ibGatewayAvailable) && (!crypto || p.Name is "Alpaca" or "Polygon"));
 
             if (realTimeProvider != null && Enum.TryParse<DataSourceKind>(realTimeProvider.Name, out var kind))
             {
-                config = config with { DataSource = kind };
+                config = config with { DataSource = kind, IB = kind == DataSourceKind.IB ? new IBOptions() : null };
             }
         }
 
-        // Configure Alpaca if credentials are available
-        var alpacaKeyId = GetEnvVar("ALPACA_KEY_ID", "MDC_ALPACA_KEY_ID");
-        var alpacaSecret = GetEnvVar("ALPACA_SECRET_KEY", "MDC_ALPACA_SECRET_KEY");
-        if (!string.IsNullOrEmpty(alpacaKeyId) && !string.IsNullOrEmpty(alpacaSecret))
+        config = AutoConfigureAlpaca(config, []);
+        if (options.UseCase == UseCase.Development && config.Alpaca is { } sandbox)
+            config = config with { Alpaca = sandbox with { UseSandbox = true } };
+        if (config.DataSource is DataSourceKind.Alpaca or DataSourceKind.Polygon)
         {
+            var quotes = symbols.Any(s => s.SubscribeDepth);
+            if (config.DataSource == DataSourceKind.Alpaca)
+            {
+                quotes &= GetFlag("MDC_ALPACA_QUOTES") ?? true;
+                config = config with { Alpaca = (config.Alpaca ?? new()) with { SubscribeQuotes = quotes } };
+            }
+            else
+            {
+                config = config with
+                {
+                    Polygon = new PolygonOptions(Feed: crypto ? "crypto" : "stocks", SubscribeQuotes: quotes)
+                };
+            }
             config = config with
             {
-                Alpaca = new AlpacaOptions(
-                    KeyId: alpacaKeyId,
-                    SecretKey: alpacaSecret,
-                    Feed: options.UseCase == UseCase.RealTimeTrading ? "sip" : "iex",
-                    UseSandbox: options.UseCase == UseCase.Development
-                )
+                Symbols = symbols.Select(s => s with { SubscribeDepth = quotes && s.SubscribeDepth, DepthLevels = 1 }).ToArray()
             };
         }
-
-        // Set up symbols based on use case
-        config = config with
-        {
-            Symbols = GetDefaultSymbols(options.SymbolPreset)
-        };
 
         // Configure storage using profiles based on use case
         var storageProfile = options.UseCase switch
@@ -211,8 +221,8 @@ public sealed class AutoConfigurationService
 
     private AppConfig AutoConfigureAlpaca(AppConfig config, List<string> appliedFixes)
     {
-        var keyId = GetEnvVar("ALPACA_KEY_ID", "MDC_ALPACA_KEY_ID");
-        var secretKey = GetEnvVar("ALPACA_SECRET_KEY", "MDC_ALPACA_SECRET_KEY");
+        var keyId = GetEnvVar(ProviderRegistry.AlpacaKeyNames);
+        var secretKey = GetEnvVar(ProviderRegistry.AlpacaSecretNames);
 
         if (string.IsNullOrEmpty(keyId) || string.IsNullOrEmpty(secretKey))
             return config;
@@ -223,17 +233,14 @@ public sealed class AutoConfigurationService
             config.Alpaca.KeyId.StartsWith("YOUR_") ||
             config.Alpaca.KeyId.StartsWith("${"))
         {
-            var feed = GetEnvVar("ALPACA_FEED", "MDC_ALPACA_FEED") ?? "iex";
-            var sandbox = GetEnvVar("ALPACA_SANDBOX", "MDC_ALPACA_SANDBOX");
-
+            var settings = config.Alpaca ?? new AlpacaOptions();
             config = config with
             {
-                Alpaca = new AlpacaOptions(
-                    KeyId: keyId,
-                    SecretKey: secretKey,
-                    Feed: feed,
-                    UseSandbox: sandbox?.Equals("true", StringComparison.OrdinalIgnoreCase) ?? false
-                )
+                Alpaca = ApplyAlpacaSettings(settings) with
+                {
+                    KeyId = keyId,
+                    SecretKey = secretKey
+                }
             };
             appliedFixes.Add("Auto-configured Alpaca credentials from environment variables");
         }
@@ -243,7 +250,7 @@ public sealed class AutoConfigurationService
 
     private AppConfig AutoConfigurePolygon(AppConfig config, List<string> appliedFixes)
     {
-        var apiKey = GetEnvVar("POLYGON_API_KEY", "MDC_POLYGON_API_KEY");
+        var apiKey = GetEnvVar(ProviderRegistry.PolygonKeyNames);
 
         if (string.IsNullOrEmpty(apiKey))
             return config;
@@ -252,11 +259,7 @@ public sealed class AutoConfigurationService
         {
             config = config with
             {
-                Polygon = new PolygonOptions(
-                    ApiKey: apiKey,
-                    Feed: "stocks",
-                    SubscribeTrades: true
-                )
+                Polygon = (config.Polygon ?? new PolygonOptions()) with { ApiKey = apiKey }
             };
             appliedFixes.Add("Auto-configured Polygon credentials from environment variables");
         }
@@ -278,8 +281,8 @@ public sealed class AutoConfigurationService
             switch (provider.Name)
             {
                 case "Alpaca":
-                    var alpacaKey = GetEnvVar("ALPACA_KEY_ID", "MDC_ALPACA_KEY_ID");
-                    var alpacaSecret = GetEnvVar("ALPACA_SECRET_KEY", "MDC_ALPACA_SECRET_KEY");
+                    var alpacaKey = GetEnvVar(ProviderRegistry.AlpacaKeyNames);
+                    var alpacaSecret = GetEnvVar(ProviderRegistry.AlpacaSecretNames);
                     providers = providers with
                     {
                         Alpaca = new AlpacaBackfillConfig(
@@ -293,7 +296,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "Tiingo":
-                    var tiingoToken = GetEnvVar("TIINGO_API_TOKEN", "TIINGO_TOKEN", "MDC_TIINGO_TOKEN");
+                    var tiingoToken = HistoricalToken(provider.Name);
                     providers = providers with
                     {
                         Tiingo = new TiingoConfig(
@@ -306,7 +309,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "Polygon":
-                    var polygonKey = GetEnvVar("POLYGON_API_KEY", "MDC_POLYGON_API_KEY");
+                    var polygonKey = GetEnvVar(ProviderRegistry.PolygonKeyNames);
                     providers = providers with
                     {
                         Polygon = new PolygonConfig(
@@ -319,7 +322,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "Finnhub":
-                    var finnhubKey = GetEnvVar("FINNHUB_API_KEY", "MDC_FINNHUB_API_KEY");
+                    var finnhubKey = HistoricalToken(provider.Name);
                     providers = providers with
                     {
                         Finnhub = new FinnhubConfig(
@@ -332,7 +335,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "AlphaVantage":
-                    var avKey = GetEnvVar("ALPHA_VANTAGE_API_KEY", "ALPHAVANTAGE_API_KEY", "MDC_ALPHA_VANTAGE_API_KEY");
+                    var avKey = HistoricalToken(provider.Name);
                     providers = providers with
                     {
                         AlphaVantage = new AlphaVantageConfig(
@@ -345,7 +348,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "FRED":
-                    var fredKey = GetEnvVar("FRED_API_KEY", "FRED__APIKEY", "MDC_FRED_API_KEY");
+                    var fredKey = HistoricalToken(provider.Name);
                     providers = providers with
                     {
                         Fred = new FredConfig(
@@ -374,7 +377,7 @@ public sealed class AutoConfigurationService
                     break;
 
                 case "NasdaqDataLink":
-                    var nasdaqKey = GetEnvVar("NASDAQ_API_KEY", "MDC_NASDAQ_API_KEY", "QUANDL_API_KEY");
+                    var nasdaqKey = HistoricalToken(provider.Name);
                     providers = providers with
                     {
                         Nasdaq = new NasdaqDataLinkConfig(
@@ -470,8 +473,8 @@ public sealed class AutoConfigurationService
             if (config.Alpaca == null || string.IsNullOrEmpty(config.Alpaca.KeyId))
             {
                 // Try to get from environment
-                var keyId = GetEnvVar("ALPACA_KEY_ID", "MDC_ALPACA_KEY_ID");
-                var secretKey = GetEnvVar("ALPACA_SECRET_KEY", "MDC_ALPACA_SECRET_KEY");
+                var keyId = GetEnvVar(ProviderRegistry.AlpacaKeyNames);
+                var secretKey = GetEnvVar(ProviderRegistry.AlpacaSecretNames);
 
                 if (!string.IsNullOrEmpty(keyId) && !string.IsNullOrEmpty(secretKey))
                 {
@@ -515,15 +518,11 @@ public sealed class AutoConfigurationService
         }
 
         // Fix: Empty symbols list
-        if (config.Symbols == null || config.Symbols.Length == 0)
+        if (StreamingSymbolDefaults.ConfigurationError(config) is { } error)
+            warnings.Add(error);
+        else if (config.Symbols == null || config.Symbols.Length == 0)
         {
-            config = config with
-            {
-                Symbols = new[]
-                {
-                    new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10)
-                }
-            };
+            config = config with { Symbols = [StreamingSymbolDefaults.Stock(config)] };
             appliedFixes.Add("Fixed: Added default symbol (SPY) since none were configured");
         }
 
@@ -607,9 +606,10 @@ public sealed class AutoConfigurationService
         }
 
         // Provider-specific recommendations
-        if (config.DataSource == DataSourceKind.Alpaca && config.Alpaca?.Feed == "iex")
+        if (config.DataSource == DataSourceKind.Alpaca && config.Alpaca?.Feed == "iex" &&
+            config.Symbols?.Any(s => s.InstrumentType == InstrumentType.Crypto) != true)
         {
-            recommendations.Add("You're using the IEX feed (free). Consider upgrading to 'sip' for consolidated market data.");
+            recommendations.Add("IEX covers one venue. Verify SIP access before selecting consolidated real-time data.");
         }
     }
 
@@ -676,12 +676,7 @@ public sealed class AutoConfigurationService
                 new SymbolConfig("LLY", SubscribeTrades: true, SubscribeDepth: false),
                 new SymbolConfig("PEP", SubscribeTrades: true, SubscribeDepth: false)
             },
-            SymbolPreset.Crypto => new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            SymbolPreset.Crypto => StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD"),
             SymbolPreset.Custom or _ => new[]
             {
                 new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10)
@@ -694,8 +689,7 @@ public sealed class AutoConfigurationService
 
     /// <summary>
     /// A required variable is satisfied by its own value or by an alternative name for it. When a
-    /// provider needs several variables (Alpaca's key id and secret), an alternative only stands in
-    /// for the variable whose name it ends with, so one alternative cannot satisfy both.
+    /// provider needs several variables, a key ID alias must never stand in for the secret.
     /// </summary>
     internal static (bool HasCredentials, string[] Missing) CheckCredentials(
         ProviderDescriptor descriptor,
@@ -708,28 +702,69 @@ public sealed class AutoConfigurationService
 
         foreach (var envVar in descriptor.RequiredEnvVars)
         {
-            if (!string.IsNullOrEmpty(readEnvironment(envVar)))
+            if (!string.IsNullOrWhiteSpace(readEnvironment(envVar)))
                 continue;
 
             var alternatives = descriptor.RequiredEnvVars.Length == 1
                 ? descriptor.AlternativeEnvVars
                 : descriptor.AlternativeEnvVars
-                    .Where(alt => alt.EndsWith(envVar, StringComparison.OrdinalIgnoreCase))
+                    .Where(alt => envVar switch
+                    {
+                        AlpacaCredentialEnvironment.KeyIdName => ProviderRegistry.AlpacaKeyNames.Contains(alt),
+                        AlpacaCredentialEnvironment.SecretKeyName => ProviderRegistry.AlpacaSecretNames.Contains(alt),
+                        _ => alt.EndsWith(envVar, StringComparison.OrdinalIgnoreCase)
+                    })
                     .ToArray();
 
-            if (!alternatives.Any(alt => !string.IsNullOrEmpty(readEnvironment(alt))))
+            if (!alternatives.Any(alt => !string.IsNullOrWhiteSpace(readEnvironment(alt))))
                 missing.Add(envVar);
         }
 
         return (missing.Count == 0, missing.ToArray());
     }
 
-    private static string? GetEnvVar(params string[] names)
+    internal static AlpacaOptions ApplyAlpacaSettings(AlpacaOptions options)
+    {
+        var feed = Environment.GetEnvironmentVariable("MDC_ALPACA_FEED");
+        if (string.IsNullOrEmpty(feed))
+            feed = GetEnvVar("ALPACA_FEED");
+        return options with
+        {
+            Feed = feed is null ? options.Feed : ConfigEnvironmentOverride.ParseAlpacaStockFeed(feed),
+            UseSandbox = GetFlag("MDC_ALPACA_SANDBOX", "ALPACA_SANDBOX") ?? options.UseSandbox,
+            SubscribeQuotes = GetFlag("MDC_ALPACA_QUOTES") ?? options.SubscribeQuotes
+        };
+    }
+
+    internal static bool? GetFlag(params string[] names)
     {
         foreach (var name in names)
         {
             var value = Environment.GetEnvironmentVariable(name);
             if (!string.IsNullOrEmpty(value))
+                return ConfigEnvironmentOverride.ParseBooleanOverride(name, value);
+        }
+        return null;
+    }
+
+    // Single-token backfill providers must resolve the same aliases after a
+    // generated file (which intentionally carries no environment keys) is reopened.
+    internal static string? HistoricalToken(string provider, string? configured = null)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+        var descriptor = ProviderRegistry.Get(provider);
+        return descriptor is { RequiredEnvVars.Length: 1 }
+            ? GetEnvVar([.. descriptor.RequiredEnvVars, .. descriptor.AlternativeEnvVars])
+            : null;
+    }
+
+    internal static string? GetEnvVar(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var value = Environment.GetEnvironmentVariable(name);
+            if (!string.IsNullOrWhiteSpace(value))
                 return value;
         }
         return null;
@@ -749,9 +784,9 @@ public sealed class AutoConfigurationService
         return preset switch
         {
             ConfigPreset.Researcher => ApplyResearcherPreset(config, detectedProviders),
-            ConfigPreset.DayTrader => ApplyDayTraderPreset(config, detectedProviders),
+            ConfigPreset.DayTrader => ConfigurationPresets.ApplyQuoteSettings(ApplyDayTraderPreset(config, detectedProviders)),
             ConfigPreset.OptionsTrader => ApplyOptionsTraderPreset(config, detectedProviders),
-            ConfigPreset.Crypto => ApplyCryptoPreset(config, detectedProviders),
+            ConfigPreset.Crypto => ConfigurationPresets.ApplyQuoteSettings(ApplyCryptoPreset(config, detectedProviders)),
             _ => config
         };
     }
@@ -766,9 +801,9 @@ public sealed class AutoConfigurationService
             "BySymbol storage with Parquet export, no real-time streaming.",
             new[] { "Stooq + Yahoo backfill", "BySymbol storage", "Default storage profile", "Parquet export enabled", "No real-time streaming" }),
         new ConfigPresetInfo(ConfigPreset.DayTrader, "Day Trader",
-            "Real-time streaming with L2 depth data. Uses Alpaca streaming, " +
-            "10 depth levels, JSONL hot storage, low-latency profile.",
-            new[] { "Alpaca streaming", "10 depth levels", "LowLatency storage profile", "Trades + Quotes + Depth", "US major indices" }),
+            "Trades and best quotes on the selected Alpaca feed, or market depth with Interactive Brokers. " +
+            "Check access to the selected feed and channels before collecting.",
+            new[] { "Alpaca or Interactive Brokers", "LowLatency storage profile", "Trades and quotes", "US equities" }),
         new ConfigPresetInfo(ConfigPreset.OptionsTrader, "Options Trader",
             "Options chain + Greeks collection. Uses IB streaming, " +
             "derivatives enabled, weekly/monthly expirations.",
@@ -823,20 +858,26 @@ public sealed class AutoConfigurationService
     {
         _log.Information("Applying 'Day Trader' configuration preset");
 
-        var hasAlpaca = providers.Any(p => p.Name == "Alpaca" && p.HasCredentials);
+        var hasAlpaca = providers.Any(p => p.Name == "Alpaca" && p.HasCredentials) ||
+            config.DataSource == DataSourceKind.Alpaca && config.Alpaca is { } existing &&
+            CredentialPlaceholderDetector.LooksLikeRealCredential(existing.KeyId) &&
+            CredentialPlaceholderDetector.LooksLikeRealCredential(existing.SecretKey);
         var dataSource = hasAlpaca ? DataSourceKind.Alpaca : DataSourceKind.IB;
 
         config = AutoConfigureAlpaca(config, new List<string>());
+        var levels = hasAlpaca ? 1 : 10;
 
         return config with
         {
             DataSource = dataSource,
+            IB = hasAlpaca ? config.IB : config.IB ?? new IBOptions(),
+            Alpaca = hasAlpaca ? (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true } : config.Alpaca,
             Symbols = new[]
             {
-                new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("QQQ", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("AAPL", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("MSFT", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10)
+                new SymbolConfig("SPY", DepthLevels: levels),
+                new SymbolConfig("QQQ", DepthLevels: levels),
+                new SymbolConfig("AAPL", DepthLevels: levels),
+                new SymbolConfig("MSFT", DepthLevels: levels)
             },
             Storage = new StorageConfig(
                 NamingConvention: "BySymbol",
@@ -906,17 +947,8 @@ public sealed class AutoConfigurationService
         return config with
         {
             DataSource = DataSourceKind.Alpaca,
-            Alpaca = config.Alpaca != null
-                ? config.Alpaca with { Feed = "crypto" }
-                : null,
-            Symbols = new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("AVAX/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("LINK/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true },
+            Symbols = StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD", "AVAX/USD", "LINK/USD"),
             Storage = new StorageConfig(
                 NamingConvention: "BySymbol",
                 DatePartition: "Daily",
@@ -941,7 +973,7 @@ public enum ConfigPreset : byte
 {
     /// <summary>Historical analysis, daily bars, Parquet export.</summary>
     Researcher,
-    /// <summary>Real-time streaming, L2 depth, low-latency storage.</summary>
+    /// <summary>Trades, best quotes and low-latency storage.</summary>
     DayTrader,
     /// <summary>Options chain + Greeks, IB streaming, derivatives enabled.</summary>
     OptionsTrader,
@@ -1013,7 +1045,7 @@ public static class ConfigurationPresets
     public static IReadOnlyDictionary<string, string> PresetDescriptions => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["researcher"] = "Historical analysis with daily bars, Parquet export, no real-time streaming",
-        ["daytrader"] = "Real-time streaming with L2 data, low-latency JSONL storage",
+        ["daytrader"] = "Alpaca trades and best quotes on the selected feed, low-latency JSONL storage",
         ["options"] = "Options chain + Greeks via IB, derivatives enabled, weekly/monthly expirations",
         ["crypto"] = "24/7 crypto collection via Alpaca, no market hours filter, extended retention"
     };
@@ -1026,10 +1058,26 @@ public static class ConfigurationPresets
         return presetName.ToLowerInvariant() switch
         {
             "researcher" => ApplyResearcherPreset(config),
-            "daytrader" => ApplyDayTraderPreset(config),
+            "daytrader" => ApplyQuoteSettings(ApplyDayTraderPreset(config)),
             "options" => ApplyOptionsPreset(config),
-            "crypto" => ApplyCryptoPreset(config),
+            "crypto" => ApplyQuoteSettings(ApplyCryptoPreset(config)),
             _ => throw new ArgumentException($"Unknown preset: '{presetName}'. Available: {string.Join(", ", AvailablePresets)}")
+        };
+    }
+
+    // Apply the same host overrides in both entry points. A preset cannot advertise a
+    // quote subscription that will be disabled when the collector starts.
+    internal static AppConfig ApplyQuoteSettings(AppConfig config)
+    {
+        if (config.DataSource != DataSourceKind.Alpaca || config.Alpaca is null)
+            return config;
+
+        var options = AutoConfigurationService.ApplyAlpacaSettings(config.Alpaca);
+        return config with
+        {
+            Alpaca = options,
+            Symbols = options.SubscribeQuotes ? config.Symbols :
+                config.Symbols?.Select(s => s with { SubscribeDepth = false }).ToArray()
         };
     }
 
@@ -1066,14 +1114,15 @@ public static class ConfigurationPresets
         return config with
         {
             DataSource = DataSourceKind.Alpaca,
+            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true },
             Symbols = new[]
             {
-                new SymbolConfig("SPY", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("QQQ", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("AAPL", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("MSFT", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("NVDA", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("TSLA", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10)
+                new SymbolConfig("SPY", DepthLevels: 1),
+                new SymbolConfig("QQQ", DepthLevels: 1),
+                new SymbolConfig("AAPL", DepthLevels: 1),
+                new SymbolConfig("MSFT", DepthLevels: 1),
+                new SymbolConfig("NVDA", DepthLevels: 1),
+                new SymbolConfig("TSLA", DepthLevels: 1)
             },
             Storage = new StorageConfig(
                 Profile: "LowLatency",
@@ -1121,14 +1170,7 @@ public static class ConfigurationPresets
         return config with
         {
             DataSource = DataSourceKind.Alpaca,
-            Symbols = new[]
-            {
-                new SymbolConfig("BTC/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("ETH/USD", SubscribeTrades: true, SubscribeDepth: true, DepthLevels: 10),
-                new SymbolConfig("SOL/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("AVAX/USD", SubscribeTrades: true, SubscribeDepth: false),
-                new SymbolConfig("DOGE/USD", SubscribeTrades: true, SubscribeDepth: false)
-            },
+            Symbols = StreamingSymbolDefaults.Crypto("BTC/USD", "ETH/USD", "SOL/USD", "AVAX/USD", "DOGE/USD"),
             Storage = new StorageConfig(
                 Profile: StorageProfilePresets.DefaultProfile,
                 NamingConvention: "BySymbol",
@@ -1136,10 +1178,7 @@ public static class ConfigurationPresets
                 RetentionDays: 90
             ),
             Compress = true,
-            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with
-            {
-                Feed = "crypto"
-            }
+            Alpaca = (config.Alpaca ?? new AlpacaOptions()) with { SubscribeQuotes = true }
         };
     }
 }

@@ -8,11 +8,23 @@ export interface StrategyBuilderBarVersion {
   close: number;
   volume: number;
   volumeStatus?: "Available" | "Unavailable" | "NotApplicable";
+  /** The host sends these decimals as text so distinct revisions stay distinct. */
   exactVolume?: string | null;
+  vwapText?: string | null;
+  aggregateWindow?: {
+    feed?: string | null;
+    delayed?: boolean;
+    tradeCount?: number | null;
+    volumeSession?: string | null;
+    priceSession?: string | null;
+    vwapSession?: string | null;
+  } | null;
   /** Null when the bar was stored without a receipt time. */
   receivedAtUtc: string | null;
   /** Whether a run over the requested days and cutoff reads it. */
   used: boolean;
+  /** A conflict prevents this series selection from being admitted for a run. */
+  selectedWithinSeries?: boolean;
   afterCutoff: boolean;
 }
 
@@ -22,6 +34,8 @@ export interface StrategyBuilderChangedBar {
   session: string;
   source: string;
   priceBasis: string;
+  isAdjusted?: boolean | null;
+  projectionProblem?: string | null;
   /** Oldest first. None is used when the source dropped the session from a later download of the whole series. */
   versions: StrategyBuilderBarVersion[];
 }

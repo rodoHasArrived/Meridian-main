@@ -9,6 +9,7 @@ namespace Meridian.DirectLending.Tests;
 /// Databases that held loan events before migration 005 numbered new events from 1 again, so every
 /// new event collided with a stored one. Migration 014 moves the sequence past the stored events.
 /// </summary>
+[Trait("Category", "Integration")]
 public sealed class LoanEventPositionMigrationTests
 {
     private const string Receipts = "direct_lending_schema_migrations";
@@ -40,6 +41,64 @@ public sealed class LoanEventPositionMigrationTests
         (await AppendEventAsync(db, schema, 5)).Should().Be(5L);
         stored.Should().Be("1,2,3");
         (await PositionsAsync(db, schema)).Should().Be("1,2,3,4,5");
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task RecognizedReceipts_UpgradeBoth005ScriptsBeforeIndexCleanup_AndRefuseUnknownDrift()
+    {
+        await using var db = await OpenDatabaseAsync();
+        var schema = db.Schema;
+        const string operations = "005_direct_lending_operations.sql";
+        const string workflows = "005_direct_lending_workflows.sql";
+        const string projections = "002_direct_lending_projections.sql";
+        var runner = Runner(db, schema);
+        var first = await AppendEventAsync(db, schema, 1);
+        await SqlAsync(db, $"""
+            delete from {schema}.{Receipts} where filename = '015_duplicate_indexes.sql';
+            update {schema}.{Receipts} set checksum = case filename
+                when '{operations}' then '3b0f464594e9417b1e32f70e53554edb6a5992bb2ef63d9d204a97c1dc93cb46'
+                when '{workflows}' then '4cd2963e9351b5a5a8a60636ddb48e69bb47fadc121dadaac2b85f0bff71f269'
+                when '{projections}' then '0056d3a93b49e218818a97eb8fb561c6908ed3ddef6e726f06e970cc83381111'
+                else checksum end;
+            """);
+        var changed = await runner.InspectAsync();
+        changed.ChangedScripts.Should().Equal(projections, operations, workflows);
+        changed.ChangedScriptsBlockStartup.Should().BeFalse();
+        await runner.EnsureMigratedAsync();
+        await runner.EnsureMigratedAsync();
+        (await runner.InspectAsync()).IsCurrent.Should().BeTrue();
+        (await AppendEventAsync(db, schema, 2)).Should().BeGreaterThan(first);
+        (await SqlAsync(db, $"""
+            select to_regclass('{schema}.ix_cash_transaction_loan') is null
+               and to_regclass('{schema}.ux_outbox_message_topic_message_key') is not null
+            """)).Should().Be(true);
+        var before = await PositionsAsync(db, schema);
+
+        await SqlAsync(db, $"update {schema}.{Receipts} set checksum = repeat('0', 64) where filename = '{operations}'");
+        (await runner.InspectAsync()).ChangedScriptsBlockStartup.Should().BeTrue();
+        var start = () => runner.EnsureMigratedAsync();
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{operations}*has changed*new migration*");
+        (await SqlAsync(db, $"select checksum from {schema}.{Receipts} where filename = '{operations}'"))
+            .Should().Be(new string('0', 64));
+        (await PositionsAsync(db, schema)).Should().Be(before);
+    }
+
+    [DirectLendingDatabaseFact]
+    public async Task OperationsAfterIndexCleanup_IsRefusedBeforeAnyReplay()
+    {
+        await using var db = await OpenDatabaseAsync();
+        var runner = Runner(db, db.Schema);
+        const string name = "005_direct_lending_operations.sql";
+        const string earlier = "3b0f464594e9417b1e32f70e53554edb6a5992bb2ef63d9d204a97c1dc93cb46";
+        foreach (var mutation in new[] { $"update {db.Schema}.{Receipts} set checksum = '{earlier}'", $"delete from {db.Schema}.{Receipts}" })
+        {
+            await SqlAsync(db, $"{mutation} where filename = '{name}'");
+            var inspection = await runner.InspectAsync();
+            inspection.OrdinalRefusal.Should().Contain(name).And.Contain("015_duplicate_indexes.sql");
+            var start = () => runner.EnsureMigratedAsync();
+            await start.Should().ThrowAsync<InvalidOperationException>().WithMessage(inspection.OrdinalRefusal!);
+            (await SqlAsync(db, $"select to_regclass('{db.Schema}.ix_cash_transaction_loan') is null")).Should().Be(true);
+        }
     }
 
     [DirectLendingDatabaseFact]

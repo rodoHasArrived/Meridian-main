@@ -1,3 +1,4 @@
+using System.Numerics;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Platform.Scheduling;
@@ -148,7 +149,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 comparisonBars,
                 sessionCoverage?.ExpectedSessions,
                 request.CloseToleranceRatio,
-                request.VolumeToleranceRatio));
+                request.VolumeToleranceRatio,
+                request.CompareVolume));
         }
 
         return CreateResult(
@@ -353,13 +355,23 @@ public sealed class CrossSourceBackfillReconciliationService
 
     private static IReadOnlyList<HistoricalBar> FilterBarsForRequestedRange(
         IReadOnlyList<HistoricalBar> bars, CrossSourceBackfillReconciliationRequest request)
-        => bars.Where(bar => bar.SessionDate >= request.From && bar.SessionDate <= request.To).ToArray();
+        => bars.Where(bar => bar.SessionDate >= request.From && bar.SessionDate <= request.To
+            && bar.AggregateWindow is not { IsPartial: true }).ToArray();
 
     private static IEnumerable<CrossSourceBackfillDiscrepancy> CreateUnexpectedSessionDiscrepancies(
         string baselineProvider, string provider, CrossSourceBackfillReconciliationRequest request,
         IReadOnlyList<HistoricalBar> bars, CrossSourceBackfillSessionCoverage? coverage, bool isBaseline)
     {
         var expected = coverage?.ExpectedSessions.ToHashSet();
+        foreach (var bar in bars.Where(static bar => bar.AggregateWindow is { IsPartial: true }))
+        {
+            yield return new CrossSourceBackfillDiscrepancy(
+                bar.SessionDate, baselineProvider, provider,
+                isBaseline ? "BaselineOpenSession" : "ComparisonOpenSession",
+                isBaseline ? bar.Close : null, isBaseline ? null : bar.Close,
+                isBaseline ? bar.TradedQuantity : null, isBaseline ? null : bar.TradedQuantity, null, null,
+                $"{provider} returned a daily bar while its window was open ({bar.SessionDate}). Check again after the window closes.");
+        }
         foreach (var bar in bars.Where(bar => bar.SessionDate < request.From || bar.SessionDate > request.To ||
                                              expected is not null && !expected.Contains(bar.SessionDate)))
         {
@@ -436,7 +448,8 @@ public sealed class CrossSourceBackfillReconciliationService
         IReadOnlyDictionary<DateOnly, HistoricalBar> comparisonBars,
         IReadOnlyList<DateOnly>? expectedSessions,
         decimal closeToleranceRatio,
-        decimal volumeToleranceRatio)
+        decimal volumeToleranceRatio,
+        bool compareVolume)
     {
         IEnumerable<DateOnly> sessionDates = expectedSessions is null
             ? baselineBars.Keys.Union(comparisonBars.Keys)
@@ -508,10 +521,11 @@ public sealed class CrossSourceBackfillReconciliationService
 
             var closeDifferenceRatio = RelativeDifference(baselineBar.Close, comparisonBar.Close);
             decimal? volumeDifferenceRatio = null;
-            if (volumeToleranceRatio != decimal.MaxValue)
+            var hasVolumeDrift = false;
+            if (compareVolume)
             {
-                if (baselineBar.TradedQuantity is { } left && comparisonBar.TradedQuantity is { } right)
-                    volumeDifferenceRatio = RelativeDifference(left, right);
+                if (baselineBar.TradedQuantity.HasValue && comparisonBar.TradedQuantity.HasValue)
+                    (volumeDifferenceRatio, hasVolumeDrift) = CompareVolume(baselineBar, comparisonBar, volumeToleranceRatio);
                 else
                     yield return new CrossSourceBackfillDiscrepancy(
                         sessionDate, baselineProvider, comparisonProvider, "VolumeMissingEvidence",
@@ -519,7 +533,6 @@ public sealed class CrossSourceBackfillReconciliationService
                         closeDifferenceRatio, null, $"Trade volume could not be compared for {sessionDate}.");
             }
             var hasCloseDrift = closeDifferenceRatio > closeToleranceRatio;
-            var hasVolumeDrift = volumeDifferenceRatio > volumeToleranceRatio;
 
             if (!hasCloseDrift && !hasVolumeDrift)
             {
@@ -532,6 +545,15 @@ public sealed class CrossSourceBackfillReconciliationService
                     ? "ClosePriceDrift"
                     : "VolumeDrift";
 
+            var message = $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.";
+            if (compareVolume && baselineBar.TradedQuantity.HasValue && comparisonBar.TradedQuantity.HasValue &&
+                (baselineBar.ExactVolume.HasValue || comparisonBar.ExactVolume.HasValue))
+            {
+                message += FormattableString.Invariant($" Volumes were {baselineBar.Quantity} ({baselineProvider}) and {comparisonBar.Quantity} ({comparisonProvider}).");
+                if (volumeDifferenceRatio is null)
+                    message += " The relative volume difference is outside the decimal range.";
+            }
+
             yield return new CrossSourceBackfillDiscrepancy(
                 sessionDate,
                 baselineProvider,
@@ -543,7 +565,7 @@ public sealed class CrossSourceBackfillReconciliationService
                 comparisonBar.TradedQuantity,
                 closeDifferenceRatio,
                 volumeDifferenceRatio,
-                $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.");
+                message);
         }
     }
 
@@ -555,6 +577,46 @@ public sealed class CrossSourceBackfillReconciliationService
         }
 
         return Math.Abs(baseline - comparison) / Math.Abs(baseline);
+    }
+
+    private static (decimal? Ratio, bool Drift) CompareVolume(HistoricalBar baseline, HistoricalBar comparison, decimal tolerance)
+    {
+        var first = baseline.Quantity;
+        var second = comparison.Quantity;
+        if (first == second)
+            return (0m, false);
+
+        if (first == 0m || (baseline.ExactVolume is null && comparison.ExactVolume is null))
+        {
+            var ratio = RelativeDifference(first, second);
+            return (ratio, ratio > tolerance);
+        }
+
+        // Compare the source decimals before rounding the display ratio. A tiny
+        // difference can still exceed a zero or exactly matched tolerance.
+        var reference = VolumeUnits(first);
+        var delta = BigInteger.Abs(reference - VolumeUnits(second));
+        var exceeds = delta * BigInteger.Pow(10, 28) > reference * VolumeUnits(tolerance);
+
+        try
+        {
+            var ratio = RelativeDifference(first, second);
+            return (ratio == 0m ? null : ratio, exceeds);
+        }
+        catch (OverflowException)
+        {
+            // Subtraction can round the numerator up before division. Even
+            // overflow in this display value cannot determine the decision.
+            return (null, exceeds);
+        }
+
+        static BigInteger VolumeUnits(decimal value)
+        {
+            Span<int> bits = stackalloc int[4];
+            decimal.GetBits(value, bits);
+            var coefficient = ((BigInteger)(uint)bits[2] << 64) | ((BigInteger)(uint)bits[1] << 32) | (uint)bits[0];
+            return coefficient * BigInteger.Pow(10, 28 - value.Scale);
+        }
     }
 
     private static string NormalizeProviderName(string provider)
@@ -604,7 +666,8 @@ public sealed record CrossSourceBackfillReconciliationRequest(
     string BaselineProvider,
     IReadOnlyList<string> ComparisonProviders,
     decimal CloseToleranceRatio = 0.01m,
-    decimal VolumeToleranceRatio = 0.05m);
+    decimal VolumeToleranceRatio = 0.05m,
+    bool CompareVolume = true);
 
 public sealed record CrossSourceBackfillBatchReconciliationRequest(
     IReadOnlyList<string> Symbols,

@@ -472,6 +472,48 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Merges that re-show cleared lines no longer turn the nightly red — December 29, 2026 (cicd-optimization-030)
+
+**Measured problem.** The nightly `Secret Scan` was red on five of the ten nights from December 20
+to 29 (runs 51226147730, 51489720076, 51707860110, 52208265100 and 52432685723; the December 20
+and 22 failures were `verify-full`). All 58 findings came from the third pass, merges against their
+first parent; the first two passes were clean every night. Each finding re-showed a line that
+`.gitleaksignore` already cleared under the commit that wrote it: the acquisition-register
+`LGPL-3.0-or-later` line (68c3d46f5) under 18 merges, then, on December 28 and 29, the Design
+System `localStorage` key names, the SettingsAdmin fixture `idempotencyKey` and a test variable
+name (bdf83bec5, 186c7fc54) under merge e92c9d9ca. This is the residual risk recorded with
+cicd-optimization-007: clearing by exact fingerprint means every "merge main into a branch" can
+bring the same line back under a new merge SHA. It cost a fix on December 25, a red nightly
+that hid the scan's real signal on the other four nights, and `.gitleaksignore` has grown to
+1,509 lines, most of them merge duplicates.
+
+**Change.** `build/scripts/ci/scan-commit-secrets.py` checks each third-pass finding against
+`.gitleaksignore`. A finding is set aside only when a commit-bound fingerprint there names the same
+path and rule, and that fingerprint's commit holds byte-identical text at its line (read with
+`git cat-file`). Gitleaks decides a finding on the line and the path alone, so such a finding is
+one the owner already cleared. A set-aside finding stays in the SARIF run's
+`meridianReshownClearedFindings` beside the fingerprint that clears it, and the step summary and
+log list it. If no finding is left, the pass counts as clean. Every other finding still fails the
+scan, including the same text at another path (the rename case this pass exists for), another
+rule, changed text, and a fingerprint whose commit git cannot show. The first two passes and the
+pull request and push range scans are unchanged, and `.gitleaksignore` and `.gitleaks.toml` are
+untouched.
+
+**Validated locally.** Applied to the five failed nights' retained SARIF files with the current
+`.gitleaksignore` and full `main` history, the change set aside all 58 findings (14, 18, 18, 4, 4)
+and kept none. Gitleaks 8.25.1 (the pinned checksum), run with the third pass's options on merge
+e92c9d9ca alone, reported the same four findings; all four were set aside, one cleared by a
+fingerprint at a different line number with the same text. `ReshownClearedFindingTests` in
+`tests/scripts/test_scan_commit_secrets.py` builds a real repository whose first-parent pass
+re-shows a cleared line. It covers the set-aside case, each kept case above, a new finding beside
+a re-shown one (the scan fails and reports only the new one) and the first two passes (never set
+aside). Seven of its cases fail against the previous scanner. The complete three-pass history scan
+was not run locally; the next nightly is the hosted check.
+
+**Measure** the next seven nightly runs: `Secret Scan` green unless a finding is new, with the
+re-shown fingerprints listed in the step summary. **Rollback:** revert the commit; the nightly
+then fails on the four e92c9d9ca findings until they are added to `.gitleaksignore`.
+
 ### Failed script tests keep their finding — December 28, 2026 (cicd-optimization-029)
 
 **Measured problem.** Every failed `Run repo script test suite (quarantine-aware)` step in

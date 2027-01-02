@@ -6,7 +6,7 @@ module_id: SRC-STRATEGIES
 path: src/Meridian.Strategies
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-12-24
+last_reviewed: 2026-12-29
 ---
 
 # src/Meridian.Strategies
@@ -662,6 +662,18 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 <!-- source-todos:end -->
 
 ## Validation
+
+Reconciliation security preparation uses per-call lookups over the request-owned retained
+population. Raw symbols and account identifiers retain ordinal-ignore-case equality without
+trimming; null accounts remain distinct from empty accounts. Missing or conflicting retained
+security IDs keep native identity authority and cannot fall back to ticker validation. Every
+existing validation call still executes in its original order. Single-row requests retain a
+direct scan, and sparse portfolio membership stops after finding all requested symbols.
+
+`ReconciliationSecurityPopulationTests` protects these identity rules and bounds population
+enumeration without CI timing thresholds. The production-stage benchmark and raw comparison
+runner are documented in the [December 29 measurement report](../../docs/engineering/runtime-reconciliation-performance-2026-12-29.md).
+Those measurements exclude source I/O, ledger arithmetic, persistence and UI interaction.
 
 ```bash
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integration" --logger "console;verbosity=normal"

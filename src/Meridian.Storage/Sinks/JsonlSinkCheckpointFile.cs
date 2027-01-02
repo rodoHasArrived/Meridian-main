@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
+using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
 
 namespace Meridian.Storage.Sinks;
@@ -38,18 +39,48 @@ internal sealed class JsonlSinkCheckpointFile(string path)
         File.Move(temporary, path, overwrite: true);
     }
 
-    /// <summary>Identities of the events in <paramref name="file"/> that follow the last checkpoint.</summary>
-    public async Task<HashSet<string>> ReadIdentitiesAsync(
-        string file, Func<MarketEvent, string?> identity, CancellationToken ct)
+    internal sealed record RecoveredFile(
+        string Name, JsonlFileIdentity? Id, long Length, DateTime Modified, HashSet<string> Identities)
     {
-        var identities = new HashSet<string>(StringComparer.Ordinal);
+        public long ScanStart { get; init; }
+        public bool CompleteTail { get; init; }
+        public bool Compressed => Name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Identities of the events in <paramref name="file"/> that follow the last checkpoint.</summary>
+    public async Task<RecoveredFile?> ReadIdentitiesAsync(
+        string file, Func<MarketEvent, string?> identity, RecoveredFile? cached,
+        string key, long ownEnd, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         await using var source = Open(file);
         if (source is null)
-            return identities;
+            return null;
 
+        // Never answer a recovery lookup from an unverified earlier incarnation
+        // of this path. This also recognizes a plain-to-archive transition.
+        var id = JsonlFileIdentity.Read(source.SafeFileHandle);
+        var length = source.Length;
+        var modified = File.GetLastWriteTimeUtc(source.SafeFileHandle);
+        if (id.HasValue && cached is not null && cached.Name == source.Name && cached.Id == id)
+        {
+            if (cached.Length == length && cached.Modified == modified)
+                return cached;
+
+            // Recovery may itself append every missing WAL record to this
+            // file. Reuse a negative answer from the pre-recovery window
+            // when our own appends grew the same plain file. Never infer
+            // that a record survived from stale positive evidence.
+            if (cached.CompleteTail && length > cached.Length && length == ownEnd &&
+                !cached.Identities.Contains(key))
+                return cached;
+        }
+
+        var identities = new HashSet<string>(StringComparer.Ordinal);
+        var result = new RecoveredFile(source.Name, id, length, modified, identities);
         Stream content = source;
         var terminated = true;
-        if (source.Name.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
+        if (result.Compressed)
         {
             content = new GZipStream(source, CompressionMode.Decompress);
         }
@@ -65,6 +96,9 @@ internal sealed class JsonlSinkCheckpointFile(string path)
                 source.Position = 0;
         }
 
+        // Bound the physical recovery check by the same verified newline
+        // as the identity scan. Previously committed history is immutable.
+        var scanStart = source.Position;
         using var reader = new StreamReader(content, Encoding.UTF8);
         var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
         while (line is not null)
@@ -77,8 +111,8 @@ internal sealed class JsonlSinkCheckpointFile(string path)
             try
             {
                 if (JsonSerializer.Deserialize(current, MarketDataJsonContext.Default.MarketEvent) is { } stored
-                    && identity(stored) is { } key)
-                    identities.Add(key);
+                    && identity(stored) is { } storedKey)
+                    identities.Add(storedKey);
             }
             catch (JsonException)
             {
@@ -86,7 +120,7 @@ internal sealed class JsonlSinkCheckpointFile(string path)
             }
         }
 
-        return identities;
+        return result with { ScanStart = scanStart, CompleteTail = !result.Compressed && terminated };
     }
 
     private static FileStream? Open(string file)

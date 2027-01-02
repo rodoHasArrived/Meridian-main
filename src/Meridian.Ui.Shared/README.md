@@ -58,6 +58,11 @@ and next-bar costs. Multi-equity runs retain a manifest of ordered per-symbol
 snapshots and report submissions separately from fills. Replay remains simulated. See
 [Designer replay](../../docs/architecture/strategy-builder-integration.md#executable-rules).
 
+The [research project endpoints](../../docs/engineering/plans/research-execution-modernization.md#workstation-operations)
+extend the workstation Strategy Builder group. Read access requires a tenant, a company and
+strategy viewing or management permission. Project changes, submission and cancellation require
+a resolved actor and strategy management permission. Research cannot activate a strategy.
+
 Margin stress execution accepts an optional retained source run and exposes a comparison POST
 through `ReconciliationWorkstationEndpoints.MarginStress.cs`. Both use the existing margin read permissions,
 tenant/company context, current owner registry and calculation rate limit. The Risk service owns
@@ -120,6 +125,11 @@ The statement-run holdings routes preview a statement as an account balance and 
 records it as the account balance. A later sync is again only a comparison. The balance names the checksum of its retained
 read, which is verified before its positions are shown. See the
 [operator procedure](../../docs/operators/brokerage-account-sync.md#accept-a-read-only-balance).
+
+The family-office private asset routes list, add and value assets no institution reports on.
+`PrivateAssetValuationDocuments` keeps each document in the evidence vault, and `FamilyOfficeReadService.PrivateAssets`
+counts a value only while its document still verifies. See the
+[operator procedure](../../docs/operators/reconciliation-operations.md#value-a-private-asset).
 
 The account-scoped execution journal quality GET accepts an optional exact `runId` and
 a `budgetBasisPoints` scenario. Authorization, account access and current worker scope
@@ -773,6 +783,16 @@ immutable close population for the selected version (latest when omitted), after
 permission and exact tenant/company book ownership checks. A failed content hash returns 409;
 missing historical snapshots remain absent.
 
+`GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/month-close/evidence?periodVersion=<version>`
+serves [the locked month inspector](../../docs/operators/monthly-close.md#inspect-a-locked-month) for a
+signed-in operator with ledger read permission and verified book ownership. Use the version string from
+the selected period in `GET /api/ledger/books/{ledgerBookId}/month-close`. It must still be hard closed
+at that version. Changed or invalid locks return 409, absent or foreign records return 404, missing
+snapshot support returns 501 and a transient read failure returns 503. Set `history=true` for other periods through cutoff. The optional `referenceId`
+matches exact journal, line, security, instrument and source IDs. `offset` counts matching journals in
+snapshot order. Advance by the returned journal count until `matchingCount` is reached. A page preserves
+whole journals, decimal strings and the full snapshot digest. The digest binds the complete retained payload across all pages.
+
 `GET /api/ledger/books/{ledgerBookId}/fiscal-years/{fiscalYear}/close-plan` returns the read-only
 fiscal-year close plan (`FiscalYearClosePlanBuilder`) after the same read permission and book
 ownership checks. It is derived from retained hard-close snapshots only; missing, open, stale or
@@ -1406,6 +1426,20 @@ Trading readiness includes every supplied acceptance gate in aggregate status an
 summaries, including broker execution reconciliation and portfolio recovery. Every non-ready
 acceptance gate contributes a live-operation blocker independently of aggregate status, so new
 gate IDs cannot disappear from the shared browser and desktop readiness contract.
+
+`LedgerEndpoints.AccountOpening.cs` reviews and posts an account's opening balances. `BrokerFillLedgerScopeReader` gives
+broker fill posting the lots of a posted opening. See the [operator guide](../../docs/operators/account-opening.md).
+
+`LedgerEndpoints.StatementTrades.cs` reviews and posts purchases and sales from accepted statements. `BrokerFillLedgerScopeReader`
+also holds fills of a security whose statement trades are posted. See the [operator guide](../../docs/operators/statement-trades.md).
+
+`MonthCloseReadService` (`src/Meridian.Application`) lists what one month of a book still needs (`W15-BOOKS-001`). It reads the same controls and close
+decision as the lock and adds the comparison of the books with the month-end statement
+(`StatementAgreementService`). `ExpectedStatementService` lists the statements an account needs. See the
+[operator guide](../../docs/operators/monthly-close.md).
+
+`LedgerYearTaxRecordBuilder` (`src/Meridian.Reporting.ReadModels`) builds the `W15-BOOKS-001` year-to-date tax record from one ledger
+snapshot, reusing the per-journal disposal results below. See the [plan](../../docs/engineering/plans/entity-books-plan.md).
 
 `LedgerDisposalTaxReadService` serves the bounded W10-TAX-001 retained-disposal slice through
 `GET /api/ledger/periods/{periodId}/journal-entries/{journalEntryId}/tax-results`. The existing

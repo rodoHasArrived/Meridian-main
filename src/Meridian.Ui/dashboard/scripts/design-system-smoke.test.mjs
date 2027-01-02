@@ -130,18 +130,57 @@ test("the investigations list the shell reads on every page load is empty and re
   assert.equal(readOnlySmokeResponse(endpoint + "/inv-1", "GET"), null);
 });
 
-test("command-palette symbol support is limited to its exact read-only query", () => {
-  const endpoint = "/api/symbols/search?query=portfolio";
-  const response = readOnlySmokeResponse(endpoint, "GET");
-  assert.equal(response.status, 200);
+test("Strategy overview gets only the exact empty history read, never scoped results or writes", () => {
+  const path = "/api/workstation/runs/history";
+  const response = readOnlySmokeResponse(path + "?limit=500");
   assert.deepEqual(response.body, []);
-  assert.match(response.smokeFixture.limitation, /empty symbol search/);
   assert.equal(response.headers["x-meridian-dev-fixture"], "true");
-  for (const value of ["/api/symbols/search", "/api/symbols/search?query=MSFT", endpoint + "&extra=true", "/api/symbols/search/unknown?query=portfolio"]) {
-    assert.equal(readOnlySmokeResponse(value, "GET"), null);
+  assert.match(response.smokeFixture.limitation, /empty strategy run history/);
+  for (const query of ["", "?limit=50", "?limit=500&strategyId=example", "?limit=500&mode=Live"]) {
+    assert.equal(readOnlySmokeResponse(path + query), null);
   }
+  assert.equal(readOnlySmokeResponse(path + "?limit=500", "POST"), null);
+});
+
+test("reconciliation has no receipt history outside the synthetic book read", () => {
+  const path = "/api/workstation/accounting/receipt-queue/runs";
+  const endpoint = path + "?ledgerBookId=00000000-0000-0000-0000-0000000000aa";
+  assert.deepEqual(readOnlySmokeResponse(endpoint).body, []);
+  assert.equal(readOnlySmokeResponse(path), null);
+  assert.equal(readOnlySmokeResponse(path + "?ledgerBookId=other"), null);
   assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
 });
+
+test("only the controlled interaction profile supplies active choices for the cancelled decision", () => {
+  const path = "/api/workstation/reconciliation/break-queue/taxonomy";
+  const result = supportingSmokeResponse(path);
+  assert(result.body.rootCauses.some(choice => choice.code === "DATA_ERROR" && choice.isActive));
+  assert(result.body.resolutionCodes.some(choice => choice.code === "NO_ACTION" && choice.isActive));
+  assert.equal(supportingSmokeResponse(path, "POST"), null);
+  assert.equal(supportingSmokeResponse(path + "?extra=true"), null);
+  assert.equal(readOnlySmokeResponse(path), null);
+});
+
+test("command-palette symbol support is limited to its exact read-only query", () => {
+  assertPaletteRead("/api/symbols/search", "symbol", { query: "portfolio", results: [] });
+});
+
+test("command-palette record support is limited to its exact read-only query", () => {
+  assertPaletteRead("/api/workstation/search/records", "record", { items: [], isPartial: false });
+});
+
+function assertPaletteRead(path, kind, body) {
+  const endpoint = path + "?q=portfolio";
+  const response = readOnlySmokeResponse(endpoint, "GET");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, body);
+  assert.match(response.smokeFixture.limitation, new RegExp("empty " + kind + " search"));
+  assert.equal(response.headers["x-meridian-dev-fixture"], "true");
+  for (const suffix of ["", "?query=portfolio", "?q=MSFT", "?q=portfolio&extra=true", "/unknown?q=portfolio"]) {
+    assert.equal(readOnlySmokeResponse(path + suffix, "GET"), null);
+  }
+  assert.equal(readOnlySmokeResponse(endpoint, "POST"), null);
+}
 
 test("contrast math covers alpha washes and exposes the original selected-row failure", () => {
   assert.equal(contrastRatio(parseCssColor("#FFFFFF"), parseCssColor("#000000")), 21);

@@ -105,8 +105,10 @@ Meridian refuses the statement and says why when:
 - an amount other than zero is in a currency other than the account's,
 - the amounts are dated on different days or outside the statement period,
 - rows were excluded in review, or the original file no longer reads to the same rows,
-- the parts do not add up to the account value the statement gives, for example because it includes
-  accrued income,
+- the parts do not add up to the account value the statement gives,
+- the value of an option or bond contradicts its quantity and price, or nothing shows whether a bond's value
+  already includes accrued interest,
+- it holds a future or a contract for difference, whose stated value is exposure and not wealth,
 - the account is a bank account, which has its own import.
 
 A statement without an account value can be accepted, with a note that the total could not be checked.
@@ -121,6 +123,16 @@ account, value and share of net worth. Synced accounts list theirs too. If the p
 the account's securities value, the difference has its own line. Check it against the statement; accrued
 interest and holdings the institution could not price are common causes. An account whose positions cannot
 be tied to its current balance shows one summary line instead.
+
+### Options and bonds
+
+- **Options:** the panel shows the contract size. Value is contracts × size × price, and a position you sold is
+  negative. If the size is not stated, a standard contract is taken as 100 and an adjusted one is marked as unchecked.
+- **Bonds:** quantity is the face amount, and the price is a percentage of it. Accrued interest has its own line and
+  counts in the total, never in the bond's value. If the statement gives none, none is counted.
+- When you export an Interactive Brokers Flex query, include asset class, multiplier, expiry, description, CUSIP, ISIN,
+  accrued interest and principal adjust factor for open positions. Statements imported earlier use whatever
+  their original file contains; you do not need to import them again.
 
 Paper brokerage accounts and simulated strategy runs are listed in account coverage and never counted.
 
@@ -141,6 +153,33 @@ its date, and asks for a new check when a balance or statement for that date arr
 GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTrades` and account-scoped
 `ManageDirectLending`, or administrative authority. Recording also needs a named session.
 
+### Value a private asset
+
+Use this for something no institution reports on, such as property or a share in a private company.
+
+1. Open **Portfolio**, then **Family Office**, and find **Private assets**.
+2. If the asset is not listed, enter its name, choose its owner and select **Add asset**.
+3. Select the button in the asset's **Valuations** column.
+4. Enter the valuation date, value, currency and method, and attach the document. Select **Record valuation**.
+
+Enter the value of the owner's own share. For a 40% share of a building worth 1,000,000, enter 400,000: Meridian
+does not apply ownership percentages. The document can be a PDF, PNG, JPEG, Word, Excel, text or CSV file up to 10 MB.
+Meridian refuses a value without one.
+
+| In total | Meaning | What to do |
+| --- | --- | --- |
+| Included | Documented and at most 100 days old | Nothing |
+| Included, out of date | More than 100 days since the valuation date; still counted | Record a newer value |
+| No valuation | The value is unknown and adds nothing | Record the first value |
+| Other currency, not counted | The value is not in the household's currency | Nothing; amounts are not converted |
+| Document unavailable, not counted | The kept document is missing or has changed | Restore it from a backup, or correct the valuation and attach it again |
+
+To fix a mistake, open the valuations, select **Correct**, attach the document and say what was wrong. The replaced value
+stays listed. Recording needs permission to manage private capital records and access to the asset's owner; adding an
+asset also needs permission to manage the fund structure.
+
+A private asset that is also a private fund commitment is counted only from this list.
+
 ### Measure household returns
 
 1. Open **Portfolio → Family office → Returns**. Leave the dates empty for the longest measurable period, or
@@ -158,6 +197,13 @@ GET and POST on `/api/fund-accounts/{accountId}/statement-tie-out` need `ViewTra
 
 `GET /api/workstation/family-office/returns` takes optional `familyOfficeId`, `from` and `to`. It needs a
 family-office read permission plus `ViewTrades` and account access for every investment account in the household.
+
+### Private asset API
+
+Under `/api/workstation/family-office/{familyOfficeId}/private-assets`: `GET` lists assets and valuations, `POST` adds an
+asset, `POST {privateAssetId}/valuations` records a value with its document, and
+`GET {privateAssetId}/valuations/{valuationId}/document` returns the document after checking it is unchanged.
+Repeating a request with the same `valuationId` records once.
 
 ### Statement holdings API
 
@@ -494,6 +540,37 @@ the directory and verify the sender. Meridian never moves or deletes source file
 Archive them at the source after review to limit subsequent reads. Retained files, status
 and receipts live under the workstation data directory in `statement-inbox`. Apply the
 same restricted access, backup and retention rules as for uploaded statements.
+
+### Compare a bank's booked and available cash at close
+
+Run this locally before importing a file. Console output includes financial amounts. Keep it
+private. Supply the expected external account ID when you need validation against a known account.
+
+```sh
+Meridian --statement-validate --statement-compare-cash --statement-source-path ./bank.bai
+```
+
+For a multi-period camt.053 file, follow the selection procedure below and add
+`--statement-selector` with the returned value. The source SHA-256 and selector identify the
+delivery and statement. Save the original securely to repeat the check. No run, account link,
+journal or cash movement is created. Only use local source path, broker label, connector ID,
+external account ID and selector options with this check. The dates come from the file.
+
+- A successful comparison shows the statement date, currency, booked and available amounts
+  and **booked minus available**. For example, a booked 100.00 and available 75.25 produce
+  24.75. A negative difference is possible. Ask the bank what explains it before attributing
+  it to restrictions, float, credit or fees. Neither figure establishes current spending authority.
+- The source must pass normal validation. BAI2 compares ledger status 015 with available
+  status 045 in one account section, using the currency's minor units. Split continuations
+  are unsupported. ISO 20022 camt.053 compares one unqualified ClosingBooked (CLBD) with
+  one ClosingAvailable (CLAV) on the same calendar date in the same currency. The comparison
+  requires plain signed-direction codes, date-only balances and at most 28 amount digits.
+  Timestamp cutoffs, credit-line qualifiers and conflicting metadata need manual review.
+- A valid import can still lack a comparable pair. The check returns a failure exit code with
+  a reason, showing a missing figure as `unknown` where one side is usable. Read `valid`
+  as file validation only. An available-only camt.053 file with no canonical entries still
+  fails file validation. Request a complete statement or correct the selection and rerun.
+  Plain validation and import keep their existing row counts and balance selection.
 
 ### Selecting one statement from a camt.053 delivery
 

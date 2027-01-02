@@ -45,6 +45,15 @@ client disables redirects and request logging and does not retry below the adapt
 request budget. Provider evidence is synthetic-verified only after its deterministic tests run;
 live compatibility remains live-untested. See [Alpaca option feeds](../../docs/reference/appsettings-schema.md#alpaca-option-observation-feeds).
 
+The Alpaca option reader checks the [required stock trade fields](https://docs.alpaca.markets/us/reference/stocklatesttradesingle-1)
+before it can price a quote or select strikes. It requires a positive size, trade ID, venue, tape,
+price, timestamp and condition array. The endpoint can repeat an auction size in a price report.
+Stock conditions `M`, `Q` and `9` make the underlying unavailable. The reader also refuses malformed
+condition arrays, invalidated sales and prints ineligible for the latest price on the reported tape.
+For example, `I` (odd lot) stays in trade history but cannot set the latest price. A `B` on tape C
+denotes a bunched trade. On tapes A and B it denotes an average price. The reader accepts eligible
+corrected sales and actual auction trades (`O` and `6`). Option conditions keep their separate meanings.
+
 Alpaca account snapshots derive margin debit only from valid reported cash. Missing or malformed
 cash leaves `MarginBalance` and `MarginLoan` unavailable and the snapshot incomplete; explicitly
 reported zero cash still establishes zero debit. Offline WireMock scenarios exercise the real
@@ -460,6 +469,19 @@ stays unknown. The endpoint grants no trading permissions.
 `PolygonOptionsChainProvider.GetBinaryResearchContractAsync` is a read-only listing lookup for
 binary and KPI terms. A hypothetical payout requires matching settlement evidence. These
 observations remain outside the standard contract resolver and execution paths.
+
+[Massive's contract reference](https://massive.com/docs/rest/options/contracts/contract-overview)
+defines the quoted KPI as the company's signed figure divided by the listing's integer scale.
+Supply `BinarySettlementEvidence.ReportedValue` in the original units. For example, signed
+earnings of −$1.36 per share and a scale of −1 correspond to a loss of $1.36 per share.
+A hypothetical call struck at a $1.25 loss would pay $1. The reader accepts a nonzero scale from
+−10¹² through 10¹². A tie remains unresolved.
+
+When starting from a [Cboe settlement value](https://www.cboe.com/markets/us/options/market-statistics/product-data/kpi-settlement-values/)
+already in quoted units, verify the underlying, metric, reporting period and units. Multiply
+by the signed scale once to recover the original figure. For revenue quoted in billions,
+115.844 at a scale of 1,000,000,000 corresponds to 115,844,000,000 dollars. Retain the
+settlement document hash and the time it became available.
 
 Alpaca and Polygon equity adapters isolate financial messages from subscription control traffic.
 The failover client requires acknowledgment of the complete requested set and gates candidate

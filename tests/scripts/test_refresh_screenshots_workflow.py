@@ -676,7 +676,10 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 128 after adding W02V (web-portfolio-account-activity) for /portfolio/account-activity.
         # 131 after adding W02L (web-portfolio-tax-lots) for /portfolio/tax-lots.
         # 132 after adding W05W (web-strategy-workspaces) for /strategy/workspaces.
-        self.assertEqual(134, len(captures))
+        # 135 adds the Strategy library alongside the existing overview and native editors.
+        self.assertEqual(135, len(captures))
+        self.assertEqual("/strategy/library", captures["W05L"].get("path"))
+        self.assertIn("Partial library", captures["W05L"]["waitForAbsentTexts"])
         self.assertEqual("/strategy/workspaces", captures["W05W"].get("path"))
         self.assertEqual("/portfolio/holdings-migration", captures["W02H"].get("path"))
         self.assertEqual("/portfolio/account-activity", captures["W02V"].get("path"))

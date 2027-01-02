@@ -70,6 +70,8 @@ export interface MarketTradeOrigin {
   tape: string | null;
   exchange: MarketExchangeReference | null;
   reportingFacilityId: number | null;
+  reportingFacilityCode?: string | null;
+  nanosecondRemainder?: number | null;
   participantTime: string | null;
   reportingFacilityTime: string | null;
   isOffExchange: boolean | null;
@@ -143,9 +145,11 @@ export interface TradeDataResponse {
   size: number;
   aggressor: string;
   sequenceNumber: number;
+  sequenceNumberText?: string | null;
   streamId: string | null;
   venue: string | null;
   origin?: MarketTradeOrigin | null;
+  isOffExchange?: boolean | null;
   exactSize?: number | null;
   arrivalId?: string | null;
 }

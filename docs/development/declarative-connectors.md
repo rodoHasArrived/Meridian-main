@@ -361,6 +361,55 @@ Non-blocking findings (`entitlement-undeclared`, `instrument-partially-mapped`,
 order, observed health, priority and ID. A higher priority never overrides a blocking finding, and
 an empty eligible set is an explicit `unavailable` decision, not a fallback to an incompatible source.
 
+### Require the configuration reviewed in the browser
+
+In Data, resolve a daily bar request. Expand **Configuration pin** to copy the selected
+instance and revision. Backfill from that result sends the bare provider ID and a
+revision-qualified policy pin. An older server that returns no revision can still show a
+decision, but this browser will withhold that acquisition. Upgrade workers and API before
+the dashboard. No definition, database or stored receipt migration is required.
+
+For automation, GET `/api/providers/declarative-connectors/resolve?symbol=AAPL&priceBasis=raw&currency=USD`.
+For each eligible evaluation, join its `sourceId`, a literal `@` and its full
+`instanceRevision` (`sha256:` plus 64 hexadecimal digits). Supply those strings in order
+as `sourcePolicy.pinnedSources` on the normal backfill request, or URL-encode the
+comma-separated list as `pin` on a second resolution. Keep the same use, dates, basis,
+currency, market and completeness. For example, given a resolution response in JavaScript,
+
+```js
+const pins = decision.evaluations.filter(e => e.eligible).sort((a, b) => a.rank - b.rank)
+  .map(e => {
+    if (!e.instanceRevision) throw new Error("Resolve on a revision-aware server");
+    return e.sourceId + "@" + e.instanceRevision;
+  });
+if (!pins.length) throw new Error("No eligible source");
+const sourcePolicy = { use: "research", priceBasis: "raw", currency: "USD", pinnedSources: pins };
+```
+
+A named provider can only confirm or refuse itself. A composite can try another
+eligible pin. Include only approved revisions for strict routing. A bare name continues
+to follow the loaded configuration and is appropriate for native providers with no
+instance revision. The list limit is 32 choices per request, independent of registry
+size. Do not combine a qualified pin and another entry for the same instance. The
+separator `@` is reserved in policy pins. Rename any custom native pin containing it
+before upgrading. Old workers cannot match qualified pins to bare declarative names.
+
+`revision-matched` confirms one check. `revision-mismatch` or `revision-unavailable`
+excludes the source. Review changes and resolve again. Never strip a failed pin to
+retry. A change to priority, environment, definition or secret reference can change
+the digest. Rotation of a secret value under the same reference does not. A pin checks
+the loaded provider, without hot-reloading files, granting rights, freezing dynamic
+Security Master results or guaranteeing the vendor will return identical data. For
+reproduction retain permitted observations and verify the original receipt. See the
+[architecture review and roadmap](provider-orchestration-review.md).
+
+For scheduled or queued jobs with any revision pin, choose full backfill and
+disable both `SkipExistingData` and `FillGapsOnly`. The archive gap scan sees dates
+without verifying the source revision, so these jobs reject either shortcut.
+On-demand checkpoint resume uses a separate `policy-revision-v1` feed for qualified
+pins. The first run reacquires dates recorded under the old ambiguous label.
+Bare and unpinned policies retain their existing checkpoint keys.
+
 ### Purpose-specific completeness
 
 `HistoricalSourceRequirement.Completeness` (policy field `completeness`) states how complete an

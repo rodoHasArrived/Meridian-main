@@ -30,7 +30,7 @@ const base: AssetLiabilityDedicationResult = {
 };
 
 function fill() {
-  fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile) } });
+  fireEvent.change(screen.getByLabelText(/Liability profile JSON/), { target: { value: JSON.stringify(profile).replace('"500"', '9007199254740993') } });
   fireEvent.change(screen.getByLabelText(/Settled opening cash JSON/), { target: { value: '[{"currency":"USD","amount":"100","source":"statement"}]' } });
   fireEvent.change(screen.getByLabelText(/Candidate bonds JSON/), { target: { value: '[{"securityId":"bond-a","cleanPricePer100":"100"},{"securityId":"callable","cleanPricePer100":"101"}]' } });
   fireEvent.change(screen.getByLabelText("Dedication horizon end"), { target: { value: "2028-01-01" } });
@@ -47,6 +47,7 @@ describe("AccountDedicationPanel", () => {
 
     await screen.findByText(/Proposal found/);
     expect(propose).toHaveBeenCalledWith("book", "account", expect.objectContaining({
+      liabilities: { ...profile, flows: [{ ...profile.flows[0], amount: "9007199254740993" }] },
       currency: "USD", includeExistingHoldings: true, maxIssuerCostShare: "0.6", maxNewMoney: "1000", maxPurchaseCost: null,
       candidates: [{ securityId: "bond-a", cleanPricePer100: "100" }, { securityId: "callable", cleanPricePer100: "101" }]
     }), expect.anything());

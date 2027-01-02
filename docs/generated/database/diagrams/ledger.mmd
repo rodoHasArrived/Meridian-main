@@ -560,6 +560,11 @@ erDiagram
         jsonb chart_account
         uuid account_security_id
     }
+    ledger_journal_reader_logins {
+        oid login_oid PK
+        name login_name
+        text tenant_id
+    }
     ledger_ledger_audit_checks {
         bigint check_id PK
         text trigger_kind
@@ -653,6 +658,15 @@ erDiagram
         date effective_from
         text revised_by
         text revision_reason
+    }
+    ledger_ledger_book_operation_declarations {
+        uuid ledger_book_id PK,FK
+        integer sequence_no PK
+        text mode
+        text declared_by
+        text reason
+        timestamp_with_time_zone recorded_at_utc
+        text tenant_id
     }
     ledger_ledger_books {
         uuid ledger_book_id PK
@@ -982,6 +996,12 @@ erDiagram
         numeric_38_12_ current_factor
         uuid account_security_id
     }
+    ledger_tenant_journal_headers {
+        uuid ledger_book_id
+        uuid period_id
+        uuid journal_entry_id
+        timestamp_with_time_zone occurred_at
+    }
     ledger_wash_sale_deferrals {
         uuid deferral_id PK
         uuid ledger_book_id FK
@@ -1066,6 +1086,7 @@ erDiagram
     ledger_ledger_books ||--o{ ledger_ledger_book_controls : "ledger_book_controls_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_event_recognition_declarations : "ledger_book_event_recognition_declarations_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_ledger_book_identity_revisions : "ledger_book_identity_revisions_ledger_book_id_fkey"
+    ledger_ledger_books ||--o{ ledger_ledger_book_operation_declarations : "ledger_book_operation_declarations_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_legacy_intercompany_attributions : "legacy_intercompany_attributions_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_open_lot_backfill_evidence : "open_lot_backfill_evidence_ledger_book_id_fkey"
     ledger_ledger_books ||--o{ ledger_open_lot_backfill_exceptions : "open_lot_backfill_exceptions_ledger_book_id_fkey"

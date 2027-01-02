@@ -77,7 +77,8 @@ import type {
   PrivateCapitalCloseCockpitWorkflow,
   PrivateCapitalNavSupportPackage
 } from "@/types";
-import { operationsSeparationReason } from "./operations-approval-review";
+import { withAttestation } from "@/lib/self-attested";
+import { operationsSelfAttestationNotice, operationsSeparationReason } from "./operations-approval-review";
 export type { OperationsContinuityScreenSelection, OperationsContinuityWorkflowFilters } from "@/screens/operations-continuity-screen.selection";
 
 export type OperationsContinuityTone = "ready" | "review" | "blocked" | "neutral";
@@ -672,6 +673,7 @@ export interface OperationsContinuityScreenViewModel {
   selectWorkflow: (workflowId: string) => void;
   selectedDetail: OperationsContinuityDetailPanel | null;
   /** The server's reason this session may not decide the pending approval; null when it may. */ approvalSeparationReason: string | null;
+  /** Said when deciding the pending approval would approve this session's own work. */ approvalSelfAttestationNotice: string | null;
   nextAction: OperationsContinuityNextActionViewModel;
   gatesLabel: string;
   gatesEmptyText: string;
@@ -1261,6 +1263,7 @@ export function buildOperationsContinuityScreenViewModel({
     selectWorkflow,
     selectedDetail,
     approvalSeparationReason: operationsSeparationReason(detail),
+    approvalSelfAttestationNotice: operationsSelfAttestationNotice(detail),
     nextAction,
     gatesLabel: "Gates",
     gatesEmptyText: detailLoading ? "Loading selected workflow gates..." : "Open a workflow to inspect gate status.",
@@ -1435,7 +1438,7 @@ function mapWorkflowApprovalHistoryRow(
   const reviewer = approval.reviewer?.trim();
   const operator = approval.operator?.trim();
   const actors = [
-    reviewer ? `Reviewer ${reviewer}` : null,
+    reviewer ? `Reviewer ${withAttestation(reviewer, approval)}` : null,
     operator ? `Operator ${operator}` : null
   ].filter((value): value is string => value !== null);
   const actorLabel = actors.length === 0 ? "Approval actor pending" : actors.join(" / ");
@@ -1506,7 +1509,8 @@ function buildApproveWorkflowDecisionDisabledReason(
     return "Retained submission actor and timestamp are required before approval decision.";
   }
 
-  if (approval.operator.trim().toLowerCase() === (approval.reviewer?.trim() || resolveApprovalReviewer(workflow))?.toLowerCase()) {
+  if (!workflow.approverSeparation?.selfAttested
+    && approval.operator.trim().toLowerCase() === (approval.reviewer?.trim() || resolveApprovalReviewer(workflow))?.toLowerCase()) {
     return "Approval reviewer must differ from the workflow submitter.";
   }
 
@@ -2066,7 +2070,10 @@ function findIncompleteCloseWorkflowChecklistControlApproval(
   if (workflow.approvalState === "Approved") {
     requiredApprovals.set(approvalTaskId.toLowerCase(), {
       label: "Approval close gate",
-      requiredCount: Math.max(requiredApprovals.get(approvalTaskId.toLowerCase())?.requiredCount ?? 0, 2)
+      // One labeled approval stands for the submitter and the reviewer.
+      requiredCount: workflow.approvals.at(-1)?.selfAttested
+        ? 1
+        : Math.max(requiredApprovals.get(approvalTaskId.toLowerCase())?.requiredCount ?? 0, 2)
     });
   }
 
@@ -3778,7 +3785,7 @@ function buildClosePackageViewModel(
     manifestHref,
     evidenceHashLabel: closePackage.evidenceHash || "Evidence hash pending",
     publishedLabel: `Published ${formatDate(closePackage.publishedAtUtc)}`,
-    signerLabel: closePackage.publishedBy ? `Signed by ${closePackage.publishedBy}` : "Signer pending",
+    signerLabel: closePackage.publishedBy ? `Signed by ${closePackage.publishedBy}${closePackage.attestation ? ` · ${closePackage.attestation}` : ""}` : "Signer pending",
     rationaleLabel: closePackage.signOffRationale?.trim() || "Sign-off rationale pending",
     evidenceLabel: evidenceCount === 0
       ? "No retained evidence links"

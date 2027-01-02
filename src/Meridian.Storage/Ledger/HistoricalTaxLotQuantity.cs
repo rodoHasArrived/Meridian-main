@@ -7,12 +7,13 @@ namespace Meridian.Storage.Ledger;
 /// the paydown factor the lot held after the mutation, read from the retained after-snapshot: null on
 /// every row of a lot still at its booked factor, which is every row written before the factor
 /// existed; stated on every row after a paydown, and on a successor's opening row when it inherits
-/// its predecessor's factor.
+/// its predecessor's factor. <c>IsAccountOpening</c> marks the entry that brought an account onto the
+/// books: it keeps the lot's own acquisition date and is dated by the day the books start.
 /// </summary>
 internal sealed record DatedTaxLotQuantityMutation(
     Guid TaxLotRecordId, Guid MutationBatchId, AtomicTaxLotMutationKind Kind,
     decimal Before, decimal Delta, decimal After, long ExpectedVersion, long ResultVersion,
-    DateOnly EffectiveDate, Guid SecurityId, Guid BookPositionId, decimal? CurrentFactorAfter = null);
+    DateOnly EffectiveDate, Guid SecurityId, Guid BookPositionId, decimal? CurrentFactorAfter = null, bool IsAccountOpening = false);
 
 /// <summary>
 /// Restates quantity and paydown factor using immutable journal effective dates, not mutation
@@ -64,7 +65,9 @@ internal static class HistoricalTaxLotQuantity
             {
                 if (i != 0 || mutation.MutationBatchId != lot.OriginatingMutationBatchId ||
                     mutation.Before != 0m || mutation.After != lot.OriginalQuantity ||
-                    (mutation.Kind == AtomicTaxLotMutationKind.Acquisition && mutation.EffectiveDate != lot.AcquiredDate)
+                    (mutation.Kind == AtomicTaxLotMutationKind.Acquisition && mutation.EffectiveDate != lot.AcquiredDate && !mutation.IsAccountOpening)
+                    // The books cannot say what was held between the acquisition and the day they start.
+                    || (mutation.IsAccountOpening && effectiveDate >= lot.AcquiredDate && effectiveDate < mutation.EffectiveDate)
                     || (mutation.Kind == AtomicTaxLotMutationKind.CorporateAction
                         && lot.Acquisition?.CorporateActionLineage is { } successorOrigin && mutation.EffectiveDate != successorOrigin.EffectiveDate)
                     // An acquisition opens at the booked factor; only a successor opens with one.
