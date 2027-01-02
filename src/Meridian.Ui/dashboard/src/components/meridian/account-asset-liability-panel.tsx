@@ -1,3 +1,4 @@
+import { LiabilityControls } from "./liability-controls";
 import { parseAlmInput } from "@/lib/alm-input";
 import { PaymentTiming } from "./alm-payment";
 import { RetainedFunding } from "./retained-funding";
@@ -246,8 +247,9 @@ export function AccountAssetLiabilityPanel({ bookId, accountId, asOf, analyze = 
       ]}
     /></section> : null}
     {result ? <section aria-label="Asset-liability analysis result" className="space-y-3">
-      <p className="text-sm font-medium">{result.isComplete ? "Complete coverage" : "Incomplete coverage — unavailable values are not treated as zero"} · run {result.runId} · {result.methodologyVersion}</p>
+      <p className="text-sm font-medium">{result.isComplete ? "Engine reported complete coverage" : "Incomplete coverage — unavailable values are not treated as zero"} · run {result.runId} · {result.methodologyVersion}</p>
       <p className="break-all text-xs text-muted-foreground">Start {result.analysisStart} · horizon {result.horizonEnd} · liabilities {result.liabilityProfileId} {result.liabilityProfileVersion} · discount {[result.liabilityDiscount, ...(result.additionalLiabilityDiscounts ?? [])].flatMap((basis) => (basis ? [`${basis.currency} ${basis.description}`] : [])).join("; ") || "not selected"} · holdings {result.holdingsBatchId ?? "unavailable"}</p>
+      <LiabilityControls run={result} />
       <RunFinancingCheck key={`financing-${result.runId}`} bookId={bookId} accountId={accountId} runId={result.runId} />
       {result.arrangementLiability ? <details>
         <summary className="cursor-pointer text-sm">Projected borrower payments</summary>
