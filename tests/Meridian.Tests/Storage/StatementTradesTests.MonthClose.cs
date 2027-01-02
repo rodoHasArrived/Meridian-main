@@ -234,6 +234,7 @@ public sealed partial class StatementTradesTests
         var month = await MonthAsync(January);
 
         month.Should().BeEquivalentTo(new { Status = LedgerMonthCloseStatus.Locked, OpenChecks = 0 });
+        month.Periods.Single(p => p.PeriodId == January).Version.Should().Be("1");
         (await MonthAsync()).PeriodId.Should().Be(February);
     }
 

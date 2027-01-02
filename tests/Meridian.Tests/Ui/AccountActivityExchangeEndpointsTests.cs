@@ -194,6 +194,50 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task LotWorkflow_RestoredForeignRecordCannotLeakThroughReplayOrExport()
+    {
+        const string lots = "schema_version,account_id,as_of_date,instrument_id_type,instrument_id,lot_id,acquisition_date,holding_period_start,quantity,cost_per_unit,cost_total,currency\n"
+            + "1,ACCT-001,2026-12-09,TICKER,AAPL,L-1,2024-01-05,,100,,1000.00,USD\n";
+        var stages = UiApiRoutes.PortfolioLotExchangeStages + $"?profileId={LotExchangeSchema.CanonicalProfileId}&fileName=lots.csv";
+        string firstId;
+        string otherId;
+        await using (var app = await CreateAppAsync())
+        {
+            firstId = (string)(await SendAsync(app.GetTestClient(), HttpMethod.Post, stages, lots))["stageId"]!;
+        }
+        await using (var other = await CreateAppAsync(company: "company-b"))
+        {
+            otherId = (string)(await SendAsync(other.GetTestClient(), HttpMethod.Post, stages, lots.Replace("ACCT-001", "ACCT-002")))["stageId"]!;
+        }
+
+        // Simulate restoring an intact record into the wrong company's directory.
+        string PathFor(string id) => Directory.GetFiles(_root, id + ".json", SearchOption.AllDirectories).Single();
+        var path = PathFor(firstId);
+        var original = await File.ReadAllBytesAsync(path);
+        File.Copy(PathFor(otherId), path, overwrite: true);
+        await using var restarted = await CreateAppAsync();
+        using var client = restarted.GetTestClient();
+        var listing = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeStages);
+        listing["stages"]!.AsArray().Should().BeEmpty();
+        ((int)listing["unreadable"]!).Should().Be(1);
+        using var replay = await client.PostAsync(stages, Json(lots));
+        replay.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await replay.Content.ReadAsStringAsync()).Should().NotContain("ACCT-002").And.NotContain(otherId);
+        foreach (var route in new[] { UiApiRoutes.PortfolioLotExchangeStage, UiApiRoutes.PortfolioLotExchangeStageLotsCsv,
+                     UiApiRoutes.PortfolioLotExchangeStageLotsXlsx, UiApiRoutes.PortfolioLotExchangeStageRejectionsCsv })
+        {
+            using var denied = await client.GetAsync(Stage(route, firstId));
+            denied.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            (await denied.Content.ReadAsStringAsync()).Should().NotContain("ACCT-002").And.NotContain(otherId);
+        }
+
+        await File.WriteAllBytesAsync(path, original);
+        var recovered = await SendAsync(client, HttpMethod.Post, stages, lots);
+        ((string)recovered["stageId"]!).Should().Be(firstId);
+        (await client.GetStringAsync(Stage(UiApiRoutes.PortfolioLotExchangeStageLotsCsv, firstId))).Should().Be(lots);
+    }
+
+    [Fact]
     public async Task LotWorkflow_StagesTiesOutAndExportsOverHttpAndIsClosedToOthers()
     {
         const string lots = "schema_version,account_id,as_of_date,instrument_id_type,instrument_id,lot_id,acquisition_date,holding_period_start,quantity,cost_per_unit,cost_total,currency\n"
@@ -215,6 +259,9 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             var holdings = (string)(await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioHoldingsMigrationStages))["stages"]!.AsArray().Single()!["stageId"]!;
             // 100 + 10 = 110 units; the snapshot states no cost, so cost cannot be tied out.
             var report = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeTieOuts + $"?lotStageId={stageId}&holdingsStageId={holdings}");
+            ((string)report["lotStageId"]!).Should().Be(stageId);
+            ((string)report["holdingsStageId"]!).Should().Be(holdings);
+            ((string)report["identityBasis"]!).Should().Be("SourceIdentifiers");
             ((string)report["status"]!).Should().Be("NotComparable");
             ((string)report["lines"]!.AsArray().Single()!["quantityStatus"]!).Should().Be("Matched");
 
@@ -225,6 +272,15 @@ public sealed class AccountActivityExchangeEndpointsTests : IDisposable
             workbook.StatusCode.Should().Be(HttpStatusCode.OK);
             using var unstated = await client.GetAsync(UiApiRoutes.PortfolioLotExchangeComparisons + $"?sourceStageId={stageId}&destinationStageId={stageId}");
             unstated.StatusCode.Should().Be(HttpStatusCode.BadRequest, "how lots are paired is always stated");
+
+            var otherFile = lots.Replace("10,,105.00", "11,,120.00", StringComparison.Ordinal);
+            var destination = (string)(await SendAsync(client, HttpMethod.Post, stages, otherFile))["stageId"]!;
+            var compared = await SendAsync(client, HttpMethod.Get, UiApiRoutes.PortfolioLotExchangeComparisons
+                + $"?sourceStageId={stageId}&destinationStageId={destination}&matchBasis=LotId");
+            ((string)compared["sourceStageId"]!).Should().Be(stageId);
+            ((string)compared["destinationStageId"]!).Should().Be(destination);
+            ((string)compared["matchBasis"]!).Should().Be("LotId");
+            ((string)compared["status"]!).Should().Be("Breaks");
 
             // Kestrel refuses a header with other characters, which made such a file impossible to export.
             var umlaut = (string)(await SendAsync(client, HttpMethod.Post, stages, lots.Replace("currency\n", "currency,W\u00e4hrung\n").Replace("USD\n", "USD,EUR\n")))["stageId"]!;

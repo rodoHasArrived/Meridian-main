@@ -783,6 +783,16 @@ immutable close population for the selected version (latest when omitted), after
 permission and exact tenant/company book ownership checks. A failed content hash returns 409;
 missing historical snapshots remain absent.
 
+`GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/month-close/evidence?periodVersion=<version>`
+serves [the locked month inspector](../../docs/operators/monthly-close.md#inspect-a-locked-month) for a
+signed-in operator with ledger read permission and verified book ownership. Use the version string from
+the selected period in `GET /api/ledger/books/{ledgerBookId}/month-close`. It must still be hard closed
+at that version. Changed or invalid locks return 409, absent or foreign records return 404, missing
+snapshot support returns 501 and a transient read failure returns 503. Set `history=true` for other periods through cutoff. The optional `referenceId`
+matches exact journal, line, security, instrument and source IDs. `offset` counts matching journals in
+snapshot order. Advance by the returned journal count until `matchingCount` is reached. A page preserves
+whole journals, decimal strings and the full snapshot digest. The digest binds the complete retained payload across all pages.
+
 `GET /api/ledger/books/{ledgerBookId}/fiscal-years/{fiscalYear}/close-plan` returns the read-only
 fiscal-year close plan (`FiscalYearClosePlanBuilder`) after the same read permission and book
 ownership checks. It is derived from retained hard-close snapshots only; missing, open, stale or

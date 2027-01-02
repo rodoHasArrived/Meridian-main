@@ -122,9 +122,12 @@ export function readOnlySmokeResponse(url, method = "GET") {
   } else if (pathname === "/api/workstation/provider-verification-history/provider-alpaca-paper") {
     body = { connectionId: "provider-alpaca-paper", providerId: "alpaca", asOfUtc: "2026-11-11T00:00:00Z", observations: [], isTruncated: false };
     limitation = "Synthetic empty verification history; no provider uptime or live verification claim.";
-  } else if (pathname === "/api/symbols/search" && requestUrl.search === "?query=portfolio") {
-    body = [];
+  } else if (pathname === "/api/symbols/search" && requestUrl.search === "?q=portfolio") {
+    body = { query: "portfolio", results: [] };
     limitation = "Synthetic empty symbol search for the exact command-palette keyboard scene; no provider lookup is claimed.";
+  } else if (pathname === "/api/workstation/search/records" && requestUrl.search === "?q=portfolio") {
+    body = { items: [], isPartial: false };
+    limitation = "Synthetic empty record search for the command-palette keyboard scene. No tenant records are queried.";
   } else return null;
   return {
     status: 200, body,

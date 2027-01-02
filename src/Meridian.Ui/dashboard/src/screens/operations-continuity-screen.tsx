@@ -1,4 +1,4 @@
-import { PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
+import { ClosePreparationLinks, PeriodCloseWorkspace, selectCloseWorkflow } from "./period-close-workspace";
 import { ReviewFilters } from "@/components/meridian/review-filters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Gauge, GitBranch, ListChecks, Lock, RefreshCcw, Workflow } from "lucide-react";
@@ -2325,7 +2325,7 @@ evidence: <><section className="grid gap-4">
               <Link to={{ search: reviewParams.toString(), hash: "#close-break-cases" }}>Review breaks</Link>
             </Button>
           ) : null}
-          {closeHub ? <Button asChild variant="outline" size="sm"><Link to={{ pathname: "/accounting/workflow", search: location.search, hash: "#close-command-center" }}>Valuation and period operations</Link></Button> : null}
+          {closeHub ? <ClosePreparationLinks search={location.search} workflow={vm.closeDetail} /> : null}
           {vm.errorText ? <Button
             type="button"
             variant="outline"

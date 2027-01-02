@@ -20,6 +20,7 @@ classDiagram
         +string Currency
         +Guid LedgerBookId
         +string? LotFileId
+        +bool? LotFileListIncomplete
         +IReadOnlyList~LedgerAccountOpeningLotFileDto~ LotFiles
         +LedgerAccountOpeningReviewDto? Review
         +DateOnly? StatementDate
@@ -29,6 +30,7 @@ classDiagram
         +DateOnly AcquiredDate
         +string Cost
         +DateOnly HoldingPeriodStart
+        +Guid? JournalEntryId
         +string LotId
         +string Quantity
         +string Symbol

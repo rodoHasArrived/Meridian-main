@@ -125,12 +125,26 @@ public sealed class SymbolEndpointTests : IDisposable, IClassFixture<EndpointTes
     }
 
     [Fact]
-    public async Task SymbolSearch_ReturnsJson()
+    public async Task SymbolSearch_ReturnsJsonForMatchingConfiguredSymbolsOnly()
     {
-        var response = await _client.GetAsync("/api/symbols/search?q=SPY");
+        // The scope picker and palette both send q and consume the same search envelope.
+        using var reader = Fixture.CreatePermittedClient(UserPermission.ViewMarketData);
+        using var response = await reader.GetAsync("/api/symbols/search?q=sp");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        using var search = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        search.RootElement.GetProperty("query").GetString().Should().Be("sp");
+        var results = search.RootElement.GetProperty("results");
+        results.GetArrayLength().Should().Be(1);
+        results[0].GetProperty("symbol").GetString().Should().Be("SPY");
+        results[0].GetProperty("exchange").GetString().Should().Be("SMART");
+        results[0].GetProperty("currency").GetString().Should().Be("USD");
+
+        using var ledgerOnly = Fixture.CreatePermittedClient(UserPermission.ViewLedgerReports);
+        using var denied = await ledgerOnly.GetAsync("/api/symbols/search?q=sp");
+        denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await denied.Content.ReadAsStringAsync()).Should().NotContain("SPY");
     }
 
     [Fact]

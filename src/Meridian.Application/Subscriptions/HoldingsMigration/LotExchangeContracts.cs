@@ -207,7 +207,12 @@ public sealed record LotTieOutReport(
     IReadOnlyList<LotTieOutLine> Lines,
     IReadOnlyList<string> Notes,
     ExchangeIdentityBasis IdentityBasis,
-    IReadOnlyList<ExchangeIdentityLine> Identities);
+    IReadOnlyList<ExchangeIdentityLine> Identities)
+{
+    /// <summary>Identities of the retained inputs. Clients need not infer these from display labels.</summary>
+    public string LotStageId { get; init; } = string.Empty;
+    public string HoldingsStageId { get; init; } = string.Empty;
+}
 
 /// <summary>How a lot in one file is paired with a lot in another. The caller states it.</summary>
 public enum LotMatchBasis
@@ -246,4 +251,9 @@ public sealed record LotComparisonReport(
     IReadOnlyList<LotComparisonLine> Lines,
     IReadOnlyList<string> Notes,
     ExchangeIdentityBasis IdentityBasis,
-    IReadOnlyList<ExchangeIdentityLine> Identities);
+    IReadOnlyList<ExchangeIdentityLine> Identities)
+{
+    /// <summary>The order of the retained inputs determines the direction of the differences.</summary>
+    public string SourceStageId { get; init; } = string.Empty;
+    public string DestinationStageId { get; init; } = string.Empty;
+}

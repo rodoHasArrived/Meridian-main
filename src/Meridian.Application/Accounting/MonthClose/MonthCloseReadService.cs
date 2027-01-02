@@ -54,7 +54,8 @@ public sealed class MonthCloseReadService(
         if (period is null && periodId is not null)
             return null;
         var view = new LedgerMonthCloseDto(book.LedgerBookId, book.DisplayName, book.FundProfileId, book.BaseCurrency,
-            [.. periods.Select(static row => new LedgerMonthClosePeriodDto(row.PeriodId, row.Label, row.StartDate, row.EndDate, row.Status))],
+            [.. periods.Select(static row => new LedgerMonthClosePeriodDto(row.PeriodId, row.Label, row.StartDate, row.EndDate, row.Status,
+                row.Version.ToString(CultureInfo.InvariantCulture)))],
             period?.PeriodId, LedgerMonthCloseStatus.NeedsWork, 0, [], [], null, []);
         if (period is null)
             return view with { Notes = ["The book has no accounting period yet. Create one first."] };

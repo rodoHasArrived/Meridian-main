@@ -875,7 +875,7 @@ describe("workstation API endpoint catalog", () => {
     expect(providerRemoveEndpoint("provider / 1")).toBe("/api/providers/provider%20%2F%201/remove");
     expect(providerTestEndpoint("provider / 1")).toBe("/api/providers/provider%20%2F%201/test");
     expect(SYMBOL_API_ENDPOINTS.symbols).toBe("/api/symbols");
-    expect(symbolSearchEndpoint("BRK/B")).toBe("/api/symbols/search?query=BRK%2FB");
+    expect(symbolSearchEndpoint("BRK/B")).toBe("/api/symbols/search?q=BRK%2FB");
     expect(symbolRemoveEndpoint("BRK/B")).toBe("/api/symbols/BRK%2FB/remove");
     expect(symbolArchiveEndpoint("BRK/B")).toBe("/api/symbols/BRK%2FB/archive");
     expect(QUALITY_API_ENDPOINTS.dashboard).toBe("/api/quality/dashboard");

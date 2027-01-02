@@ -94,12 +94,27 @@ classDiagram
         +IReadOnlyList~LedgerMonthClosePeriodDto~ Periods
         +LedgerMonthCloseStatus Status
     }
+    class Meridian_Contracts_Ledger_LedgerMonthCloseEvidenceDto["LedgerMonthCloseEvidenceDto"] {
+        +DateTimeOffset ClosedAt
+        +string ClosedBy
+        +Guid CloseEventId
+        +string ContentHashSha256
+        +DateOnly EndDate
+        +bool History
+        +int HistoryCount
+        +IReadOnlyList~LockedJournalDto~ Journals
+        +Guid LedgerBookId
+        +int MatchingCount
+        +int Offset
+        +int PageSize
+    }
     class Meridian_Contracts_Ledger_LedgerMonthClosePeriodDto["LedgerMonthClosePeriodDto"] {
         +DateOnly EndDate
         +string Label
         +Guid PeriodId
         +DateOnly StartDate
         +LedgerPeriodStatusDto Status
+        +string? Version
     }
     class Meridian_Contracts_Ledger_LedgerMonthCloseStatus["LedgerMonthCloseStatus"] {
     }

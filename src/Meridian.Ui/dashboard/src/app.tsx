@@ -166,12 +166,7 @@ import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { HostUnreachableGate, importStrategyBuilder } from "@/components/meridian/host-unreachable-gate";
 import { hasStoredStrategyDrafts, strategyDraftOwner, StrategyDraftOwnerContext } from "@/lib/strategy-draft-storage";
 import { getLocalStorage } from "@/lib/theme";
-
-// Lazy route modules and data-backed panels often mount hash targets after the
-// shell route change. Wait briefly before falling back to the workbench landmark,
-// then always disconnect the MutationObserver on a longer watchdog.
-const ROUTE_FOCUS_FALLBACK_DELAY_MS = 4_000;
-const ROUTE_FOCUS_WATCHDOG_DELAY_MS = 15_000;
+import { focusRouteTargetWhenReady } from "@/app-shell.route-target";
 
 type FirstRunLoadState =
   | { phase: "loading"; status: null }
@@ -1487,66 +1482,6 @@ function buildHeaderWorkspaceSummary(presentation: WorkstationRoutePresentation,
   };
 }
 
-function focusRouteTargetWhenReady(
-  root: HTMLElement | null,
-  targetElementId: string | null,
-  fallbackElementId: string
-): () => void {
-  const requestedTargetId = targetElementId;
-  if (!requestedTargetId) {
-    focusElementById(fallbackElementId, root);
-    return () => undefined;
-  }
-
-  if (focusElementById(requestedTargetId, root, false)) {
-    return () => undefined;
-  }
-
-  let complete = false;
-  let fallbackTimeout: number | null = null;
-  let targetTimeout: number | null = null;
-  let observer: MutationObserver | null = null;
-
-  const cleanup = () => {
-    complete = true;
-    if (fallbackTimeout !== null) {
-      window.clearTimeout(fallbackTimeout);
-      fallbackTimeout = null;
-    }
-    if (targetTimeout !== null) {
-      window.clearTimeout(targetTimeout);
-      targetTimeout = null;
-    }
-
-    observer?.disconnect();
-    observer = null;
-  };
-
-  const focusRequestedTarget = () => {
-    if (complete || !focusElementById(requestedTargetId, root, false)) {
-      return;
-    }
-
-    cleanup();
-  };
-
-  observer = new MutationObserver(focusRequestedTarget);
-  observer.observe(root ?? document.body, { childList: true, subtree: true });
-
-  fallbackTimeout = window.setTimeout(() => {
-    if (complete) {
-      return;
-    }
-
-    focusElementById(fallbackElementId, root);
-    fallbackTimeout = null;
-  }, ROUTE_FOCUS_FALLBACK_DELAY_MS);
-
-  targetTimeout = window.setTimeout(cleanup, ROUTE_FOCUS_WATCHDOG_DELAY_MS);
-
-  return cleanup;
-}
-
 class RouteErrorBoundary extends Component<
   { children: ReactNode; routeKey: string; context: WorkstationRouteErrorContext },
   { hasError: boolean; routeKey: string }
@@ -1653,33 +1588,6 @@ function WorkspaceRouteFallback({ title }: { title: string }) {
       </div>
     </PanelSurface>
   );
-}
-
-function focusElementById(targetElementId: string, fallbackElement: HTMLElement | null, allowFallback = true): boolean {
-  const target = document.getElementById(targetElementId) ?? (allowFallback ? fallbackElement : null);
-  if (!target) {
-    return false;
-  }
-
-  const previousTabIndex = target.getAttribute("tabindex");
-  if (!target.hasAttribute("tabindex")) {
-    target.tabIndex = -1;
-  }
-
-  if (typeof target.scrollIntoView === "function") {
-    target.scrollIntoView({ block: "start", inline: "nearest" });
-  }
-  try {
-    target.focus({ preventScroll: true });
-  } catch {
-    target.focus();
-  }
-
-  if (previousTabIndex === null) {
-    target.addEventListener("blur", () => target.removeAttribute("tabindex"), { once: true });
-  }
-
-  return true;
 }
 
 function CloseWorkspaceRedirect() {

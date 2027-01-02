@@ -31,13 +31,18 @@ export function selectCloseWorkflow(search: string, workflowId: string): string 
   return query.toString();
 }
 
-function actionFor(blocker: Blocker, context: URLSearchParams, canonicalPeriodId?: string) {
+function ledgerQuery(context: URLSearchParams, canonicalPeriodId?: string) {
   const query = new URLSearchParams(context);
   query.set("closeReturn", "1");
   if (canonicalPeriodId && canonicalPeriodId !== context.get("periodId")) {
     query.set("workflowPeriodId", context.get("periodId")!);
     query.set("periodId", canonicalPeriodId);
   }
+  return query;
+}
+
+function actionFor(blocker: Blocker, context: URLSearchParams, canonicalPeriodId?: string) {
+  const query = ledgerQuery(context, canonicalPeriodId);
   switch (blocker.contributorId) {
     case "source-coverage":
     case "source-coverage-snapshot":
@@ -85,26 +90,50 @@ function requirements(readiness: CloseReadinessProjection | null, ids: string[])
   return first?.status ?? (controls.length ? "Ready" : VALUE_STATE_LABELS.unavailable);
 }
 
+function closeSelection(workflow: Workflow, search: string) {
+  const subject = workflow.closeSubject;
+  if (!subject || !fields.every(key => subject.scope[key]?.trim()) ||
+    subject.scope.fundAccountId !== workflow.fundAccountId || subject.scope.ledgerBookId !== workflow.ledgerBookId ||
+    subject.scope.periodId !== workflow.periodId) {
+    return null;
+  }
+  const query = subjectParams(workflow, subject);
+  const selected = new URLSearchParams(search);
+  const complete = [...fields, "workflowId", "workflowVersion", "asOfDate"].every(key => selected.getAll(key).length <= 1)
+    && fields.every(key => selected.get(key) === subject.scope[key])
+    && selected.get("workflowId") === workflow.workflowId;
+  const stale = complete && ((selected.has("workflowVersion") && selected.get("workflowVersion") !== String(workflow.version))
+    || (selected.has("asOfDate") && selected.get("asOfDate") !== subject.asOfDate));
+  return { subject, query, complete, stale };
+}
+
+/** Also available before a workflow has been created or selected. */
+export function ClosePreparationLinks({ search, workflow }: { search: string; workflow?: Workflow | null }) {
+  const selection = workflow && closeSelection(workflow, search);
+  const monthSearch = selection?.complete && !selection.stale && selection.subject.canonicalPeriodId
+    ? ledgerQuery(selection.query, selection.subject.canonicalPeriodId).toString()
+    : search;
+  return <>
+    <Button asChild variant="outline" size="sm">
+      <Link to={{ pathname: "/accounting/workflow", search: monthSearch, hash: "#month-close" }}>Check the month</Link>
+    </Button>
+    <Button asChild variant="outline" size="sm">
+      <Link to={{ pathname: "/accounting/workflow", search, hash: "#close-command-center" }}>Valuation and period operations</Link>
+    </Button>
+  </>;
+}
+
 export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
   workflow: Workflow;
   readiness: CloseReadinessProjection | null;
   refresh: () => void;
 }) {
   const location = useLocation();
-  const subject = workflow.closeSubject;
-  if (!subject || !fields.every(key => subject.scope[key]?.trim()) ||
-    subject.scope.fundAccountId !== workflow.fundAccountId || subject.scope.ledgerBookId !== workflow.ledgerBookId ||
-    subject.scope.periodId !== workflow.periodId) {
-    return <p role="status" className="text-sm text-muted-foreground">
-      Close scope unavailable. Verify the account, entity and ledger period before publication.
-    </p>;
-  }
-  const query = subjectParams(workflow, subject);
-  const selected = new URLSearchParams(location.search);
-  const complete = fields.every(key => selected.get(key) === subject.scope[key])
-    && selected.get("workflowId") === workflow.workflowId;
-  const stale = complete && ((selected.has("workflowVersion") && selected.get("workflowVersion") !== String(workflow.version))
-    || (selected.has("asOfDate") && selected.get("asOfDate") !== subject.asOfDate));
+  const selection = closeSelection(workflow, location.search);
+  if (!selection) return <p role="status" className="text-sm text-muted-foreground">
+    Close scope unavailable. Verify the account, entity and ledger period before publication.
+  </p>;
+  const { subject, query, complete, stale } = selection;
   const current = complete && !stale && readiness &&
     fields.every(key => readiness.scope[key] === subject.scope[key]) ? readiness : null;
   const blockers = [...(current?.blockers ?? [])].sort((a, b) =>
@@ -139,6 +168,11 @@ export function PeriodCloseWorkspace({ workflow, readiness, refresh }: {
       </dl>
       <div className="flex flex-wrap items-center gap-3 text-xs">
         <Badge variant="outline">{workflow.closePackage ? "Operations package published" : "Operations package pending"}</Badge>
+        {subject.ledgerStatus === "HardClosed" && subject.canonicalPeriodId ? (
+          <Link className="underline" to={"/accounting/workflow?" + ledgerQuery(query, subject.canonicalPeriodId) + "#month-lock"}>
+            Inspect whole-book lock evidence
+          </Link>
+        ) : null}
         <Link className="underline" to={routes.reportingLibrary + "?" + query + "&closeReturn=1"}>Check report release history</Link>
         <span className="ml-auto text-muted-foreground">{current ? "Evaluated " + formatDate(current.evaluatedAtUtc) : "Close evidence unavailable"}</span>
         <Button size="sm" variant="outline" onClick={refresh}>Refresh controls</Button>

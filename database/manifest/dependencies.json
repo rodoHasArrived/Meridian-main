@@ -16852,6 +16852,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
     },
     {
@@ -17087,6 +17093,24 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LockClosePeriodRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalLineDto"
     },
     {
       "kind": "contract-set-member",
@@ -42934,6 +42958,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseEvidenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
     },
     {
@@ -43169,6 +43199,24 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.LockClosePeriodRequestDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalLineDto"
     },
     {
       "kind": "contract-set-member",
@@ -66315,6 +66363,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseEvidenceDto",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto",
       "target": "contract:Meridian.Contracts.Ledger.LedgerPeriodStatusDto"
     },
@@ -66599,6 +66653,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.LockClosePeriodRequestDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsChecklistControlApprovalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LockedJournalDto",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.LockedJournalLineDto",
+      "target": "contract:Meridian.Contracts.Ledger.LockedJournalCurrencyDto"
     },
     {
       "kind": "contract-reference",
@@ -115406,6 +115472,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LedgerMonthCloseEvidenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LedgerMonthCloseEvidenceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LedgerMonthClosePeriodDto"
@@ -115643,6 +115715,24 @@
       "id": "contract:Meridian.Contracts.Ledger.LockClosePeriodRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.LockClosePeriodRequestDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LockedJournalCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LockedJournalCurrencyDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LockedJournalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LockedJournalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.LockedJournalLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.LockedJournalLineDto"
     },
     {
       "classification": "dto",

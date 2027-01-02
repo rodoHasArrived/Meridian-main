@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { parseCloseWorkflowQuery } from "./accounting-screen.route-context";
 import type { OperationsContinuityWorkflow } from "@/types";
 import { CloseBoard } from "@/components/meridian/close-board";
 import { CloseChecklistProgressChart } from "@/components/meridian/workstation-evidence-charts";
@@ -29,15 +30,37 @@ export function AccountingCloseLanding({ caseWorkbench, closeWorkflow, search }:
   </>;
 }
 
+function useMonthLocation() {
+  const location = useLocation();
+  return location.pathname.replace(/\/$/, "") === "/accounting/workflow"
+    && (location.hash === "#month-lock" || location.hash === "#month-close") ? location : null;
+}
+
+/**
+ * A ledger report does not depend on strategy or break-queue access. Keep the month mounted
+ * as the broader overview loads or fails, without granting new preparation commands.
+ */
+export function AccountingMonthRoute({ overviewAvailable, children }: { overviewAvailable: boolean; children: ReactNode }) {
+  const route = useMonthLocation();
+  if (!route) return <>{children}</>;
+  const { ledgerBookId } = parseCloseWorkflowQuery(route.search);
+  const checklist = route.hash === "#month-close";
+  return <div className="space-y-3">
+    <MonthClosePanel initialBookId={ledgerBookId} readOnly={!overviewAvailable} />
+    {checklist && overviewAvailable ? children : null}
+  </div>;
+}
+
 /** Preserve the newer period-preparation capabilities on the dedicated operating route. */
 export function AccountingPeriodPreparation({ closeWorkflow, ledgerBookId, closeBoard }: {
   closeWorkflow: OperationsContinuityWorkflow | null; ledgerBookId?: string;
   closeBoard?: ComponentProps<typeof CloseBoard>["board"] | null;
 }) {
+  const monthRoute = useMonthLocation();
   return <>
     {closeWorkflow?.closeChecklist ? <section aria-label="Close task progress" className="space-y-2"><h3 className="text-sm font-semibold">Close task progress</h3><CloseChecklistProgressChart tasks={closeWorkflow.closeChecklist} /></section> : null}
     {closeBoard ? <CloseBoard board={closeBoard} /> : null}
-    <MonthClosePanel initialBookId={ledgerBookId} />
+    {!monthRoute ? <MonthClosePanel initialBookId={ledgerBookId} /> : null}
     <PrepareNextPeriodPanel initialWorkflowId={closeWorkflow?.workflowId} />
     <FiscalYearClosePanel initialBookId={ledgerBookId} />
     <AccountOpeningPanel initialBookId={ledgerBookId} />

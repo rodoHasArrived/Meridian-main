@@ -38,7 +38,9 @@ export function FiscalYearClosePanel({ initialBookId }: { initialBookId?: string
 }
 
 /** Loads the ledger books and shows the content for the one selected. */
-export function LedgerBookSelection({ initialBookId, children }: { initialBookId?: string; children: (book: LedgerBook) => ReactNode }) {
+export function LedgerBookSelection({ initialBookId, requireExplicitChange = false, children }: {
+  initialBookId?: string; requireExplicitChange?: boolean; children: (book: LedgerBook) => ReactNode;
+}) {
   const fieldId = useId();
   const [books, setBooks] = useState<LedgerBook[] | null>(null);
   const [bookId, setBookId] = useState(initialBookId ?? "");
@@ -50,11 +52,11 @@ export function LedgerBookSelection({ initialBookId, children }: { initialBookId
       .then(result => {
         if (controller.signal.aborted) return;
         setBooks(result);
-        if (result.length === 1) setBookId(result[0].ledgerBookId);
+        if (result.length === 1 && !(initialBookId && requireExplicitChange)) setBookId(result[0].ledgerBookId);
       })
       .catch(reason => { if (!controller.signal.aborted) setError(errorMessage(reason)); });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, initialBookId, requireExplicitChange]);
   if (error) return <>
     <StatusBanner tone="danger" role="alert" title="Ledger books unavailable" detail={error} />
     <Button variant="outline" onClick={() => { setError(null); setRevision(revision + 1); }}>Retry</Button>
@@ -70,7 +72,8 @@ export function LedgerBookSelection({ initialBookId, children }: { initialBookId
         </option>)}
       </Select>
     </FormRow>
-    {book ? children(book) : null}
+    {book ? children(book) : requireExplicitChange && initialBookId
+      ? <StatusBanner tone="warning" title="The requested book is unavailable. Select an accessible ledger book to continue." /> : null}
   </div>;
 }
 

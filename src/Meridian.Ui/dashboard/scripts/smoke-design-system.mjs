@@ -440,7 +440,16 @@ try {
   await page.keyboard.press("Control+k");
   const search = page.getByRole("searchbox", { name: "Search command palette", exact: true });
   await search.waitFor(); assert(await search.evaluate(element => element === document.activeElement));
-  await search.fill("portfolio"); await page.keyboard.press("ArrowDown");
+  // Keep the palette open through its debounce. Closing early can hide broken search contracts.
+  const searches = fixtureServer ? ["/api/symbols/search", "/api/workstation/search/records"]
+    .map(path => page.waitForResponse(origin + path + "?q=portfolio")) : [];
+  await search.fill("portfolio");
+  for (const response of await Promise.all(searches)) {
+    assert.equal(response.request().method(), "GET");
+    assert.equal(response.status(), 200);
+    assert.equal(response.headers()["x-meridian-smoke-support"], "empty-read-only");
+  }
+  await page.keyboard.press("ArrowDown");
   assert.equal(await search.evaluate(element => element === document.activeElement), false, "ArrowDown moves into commands");
   await page.keyboard.press("Escape"); await search.waitFor({ state: "hidden" });
   report.checks.push({ case: "command-palette-keyboard", screenshot: await screenshot(page, "after-preferences-1440") });

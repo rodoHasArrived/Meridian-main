@@ -2,7 +2,7 @@
 title: API Reference
 status: active
 owner: core-team
-reviewed: 2026-12-16
+reviewed: 2027-01-01
 audience: developers-and-operators
 ---
 
@@ -561,14 +561,41 @@ host without a consistent ledger snapshot `501`.
 ### Account opening balances
 
 `GET /api/ledger/books/{ledgerBookId:guid}/account-opening` returns a `LedgerAccountOpeningDto`
-(`W15-BOOKS-001`): the accounts of the book's owner and, with `accountId`, the opening that would post.
-Optional `statementDate=yyyy-MM-dd` picks an accepted statement (default: the latest) and `lotFileId` a
-retained lot file. Reading needs a ledger read permission. `POST` to the same route takes the
+(`W15-BOOKS-001`) with accounts of the book's owner. Include `accountId` to read the pending or posted opening.
+Optional `statementDate=yyyy-MM-dd` selects an accepted statement and defaults to the latest.
+The list includes recent ready files for that date. If `lotFileListIncomplete` is true, older or
+unreadable files may be absent. Supply `lotFileId` to read a retained file directly. A verified
+ready file for that date appears among the choices even when it falls outside the recent list.
+Reading the opening requires a ledger read permission. Inspecting the full file in Tax lots separately
+requires `AdminMaintenance` or `ManageFundStructure`. When staging the same lot file again, the
+service checks the retained record against its tenant, company and expected file ID. A mismatch
+returns `422`. Repeating the upload does not replace a conflicting record.
+
+The Tax lots reports identify both retained inputs. `GET /api/portfolio/lot-exchange/tie-outs`
+returns `lotStageId` and `holdingsStageId`. `GET /api/portfolio/lot-exchange/comparisons`
+returns `sourceStageId` and `destinationStageId` in the requested order. Keep the returned identifiers,
+date, `identityBasis` and, for comparisons, `matchBasis` with the result. Display labels remain
+available. A tie-out requires the same external account. Cross-system lot comparisons can have
+different account numbers. Confirm they refer to the same account before acting on a difference.
+
+A blocked review may have incomplete subtotals. A ready review describes who would post.
+The review blocks posting if Meridian cannot establish whether the person posting prepared any source.
+For a ready review, `positions[].lots` counts source lots. A single source lot can become two or three
+parts in `lots`. Check that the parts and the positions each account for the full `securitiesCost`
+and that adding cash yields `total`. In a receipt, the lot counts refer to posted parts.
+Only `Posted` includes the receipt with its period, opening journal ID and journal count.
+Its positions report journal quantities and costs. In a receipt, `statementQuantity` is null and
+`matches` denotes acceptance at posting time. Only the original review compares statement and lot quantities.
+The opening journal records cash or, when cash was zero, the first lot. Each posted lot can also
+include its own `journalEntryId`. Use the receipt's period for that entry. Older responses can
+omit the lot links. Never derive a journal ID from the lot number or its position in the table.
+`POST` to the same route takes the
 `accountId`, `statementDate`, `lotFileId` and `reviewToken` of the review and posts the cash journal and
-every lot in one transaction. Posting needs `AdminMaintenance` and a signed-in session. Repeating a
-posted opening returns it unchanged. An inaccessible book or account returns `404`; an opening that is
-blocked, or that changed after its review, `409`; a host without a PostgreSQL ledger and Security
-Master `501`. See the [operator guide](../operators/account-opening.md).
+every lot in one transaction. Posting needs `AdminMaintenance` and a signed-in session. When the
+account is already open on the requested date, the service returns the existing receipt and a note
+that the request posted nothing. An inaccessible book or account returns `404`. A blocked or
+changed opening returns `409`. A host without the required PostgreSQL ledger and Security Master
+services returns `501`. See the [operator guide](../operators/account-opening.md).
 
 ### Ledger statement trades
 
@@ -601,6 +628,26 @@ month and returns the month again. It needs `ManageLedgerReports` and a signed-i
 listed as they are. An inaccessible book, account or month returns `404`; a month that is not open, or an account that is
 not ready for statements, `409`; a host without a PostgreSQL ledger and Security Master `501`; a month that cannot be read
 `503`. See the [operator guide](../operators/monthly-close.md).
+
+### Locked month evidence
+
+`GET /api/ledger/books/{ledgerBookId:guid}/periods/{periodId:guid}/month-close/evidence` returns a
+`LedgerMonthCloseEvidenceDto` for the current hard close. The required `periodVersion` query parameter
+is the positive decimal integer **string** in the selected month row's `version` field. Keep it as text even
+when it exceeds the browser's safe integer range. The request requires an authenticated workstation session,
+a ledger read permission and verified tenant and company ownership of the book.
+
+| Optional input | Effect |
+| --- | --- |
+| `history=true` | Select all other periods retained through the cutoff, including possible overlapping adjustments. The default population contains journals assigned to the selected period. |
+| `referenceId` | Match a GUID against journal, source event, source journal, line, security or instrument IDs. Both sides of each matching journal remain visible. |
+| `offset` | Skip this many matching journals in snapshot order. Start at zero. Read up to `pageSize` journals per request until `matchingCount` is reached. |
+
+The response identifies the period, version, close event, actor, time and digest of the retained payload.
+Amounts and rates are exact decimal strings. A missing currency block means the line lacks original currency
+evidence. A read never posts or certifies anything. Invalid input returns `400`, a missing or invalid workstation session `401`, insufficient permission `403`, an
+absent or out-of-scope record `404`, and a changed or unverifiable lock `409`. Missing snapshot support
+returns `501` and temporary read failures return `503`. See [Inspect a locked month](../operators/monthly-close.md#inspect-a-locked-month).
 
 ### Ledger account oversight (`/api/ledger/books/{ledgerBookId:guid}/accounts/{accountId:guid}/*`)
 

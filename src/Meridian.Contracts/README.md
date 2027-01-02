@@ -501,6 +501,10 @@ nullable value, oldest first) with a `HistoryBasis`; a null value is a day the s
 `LedgerJournalEntryDto.Execution` (`LedgerJournalExecutionLineageDto`) carries the order, fill and
 strategy run a posting recorded; absent for entries not posted from an execution. The execution
 journal-entries route returns the same DTO for a book's postings from a given fill or order.
+`LedgerMonthClosePeriodDto.Version` binds the [month inspector](../../docs/reference/api-reference.md#locked-month-evidence)
+to a lock without numeric conversion. `LedgerMonthCloseEvidenceDto` separates journals assigned to the period
+from the other journals retained through cutoff. It carries exact decimal text, optional currency evidence
+and the identity of the complete snapshot on every page.
 `Ledger/FiscalYearClosePlanDtos.cs` carries the read-only fiscal-year close plan: named blockers,
 per-period snapshot evidence, pre/post-closing trial balances, posted and proposed closing transfers,
 next-year openings and the plan hash (see `docs/domain/fiscal-year-close.md`).
@@ -693,6 +697,13 @@ Completion does not grant posting authority without the original draft, independ
 current period/position checks and atomic journal/lot commit.
 
 `Ledger/LedgerAccountOpeningDtos.cs` defines the review and posting of one account's opening balances and lots.
+While blocked, draft costs may cover only the resolved lots. The attestation describes a preview until
+`Status` is `Posted`. The posted receipt identifies the cash journal or the first lot journal for a cashless opening.
+The optional `JournalEntryId` on a posted lot identifies its acquisition in the same period.
+Posted positions carry `LotQuantity` from the journals. Their `StatementQuantity` is null and
+`Matches` denotes acceptance at posting time. A same-date repeat returns the original receipt
+with an explanatory entry in `Notes`.
+`LotFileListIncomplete` signals that the recent file list could omit a retained file.
 
 `Ledger/LedgerStatementTradesDtos.cs` defines the review and posting of purchases and sales from accepted statements.
 

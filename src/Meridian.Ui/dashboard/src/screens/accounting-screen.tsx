@@ -90,7 +90,7 @@ import { IntercompanyAgreementsPanel } from "@/screens/accounting-screen.interco
 import { AccountingSystemReconciliationPanel, mergeExternalGlExportPackage } from "@/screens/accounting-screen.external-gl-panel";
 import { AccountingCaseWorkbenchSection } from "@/screens/accounting-screen.case-workbench";
 import { CaseInspector } from "./case-inspector";
-import { AccountingCloseLanding, AccountingPeriodPreparation } from "./accounting-screen.close-landing";
+import { AccountingCloseLanding, AccountingMonthRoute, AccountingPeriodPreparation } from "./accounting-screen.close-landing";
 import { isSecurityMasterDrillInTabId, resolveSecurityMasterDrillInTab, buildSecurityMasterDrillInSearch, isSecurityMasterView, resolveSecurityMasterView, buildSecurityMasterViewSearch, securityMasterViews, resolveExplorerSecurityId, parseCloseWorkflowQuery } from "./accounting-screen.route-context";
 import { SecurityRateRepairQueueRegion } from "@/screens/security-master-rate-repair-queue";
 import { SecurityFactorDriftPanel } from "@/components/meridian/security-factor-drift-panel";
@@ -115,7 +115,9 @@ export function AccountingScreen(props: AccountingScreenProps) {
   const crossScreenCounts = useSharedCrossScreenCounts();
   return (
     <KpiProvider models={{ accounting: props.data, crossScreenCounts }}>
-      <AccountingScreenContent {...props} />
+      <AccountingMonthRoute overviewAvailable={!!props.data}>
+        <AccountingScreenContent {...props} />
+      </AccountingMonthRoute>
     </KpiProvider>
   );
 }
