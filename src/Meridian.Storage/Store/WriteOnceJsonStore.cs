@@ -115,10 +115,20 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
     /// When given, a file that still has the length and modification time it was read with is answered from here.
     /// Every call still lists the directory, and unreadable files are always tried again.
     /// </param>
-    public async Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
+    public Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
         int maximum, Func<T, TResult> project, WriteOnceProjections<TResult>? kept = null, CancellationToken ct = default)
+        => ListProjectedAsync(maximum, project, kept, 0, ct);
+
+    /// <summary>
+    /// Fully validates the same records, optionally reading small files into a cleared pooled buffer.
+    /// Larger files retain the streaming path; direct record reads never use this listing optimization.
+    /// </summary>
+    public async Task<(IReadOnlyList<TResult> Records, int UnreadableCount, int Total)> ListProjectedAsync<TResult>(
+        int maximum, Func<T, TResult> project, WriteOnceProjections<TResult>? kept, int maximumBufferedBytes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(project);
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumBufferedBytes);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumBufferedBytes, 4 * 1024 * 1024);
         if (!Directory.Exists(directory))
             return ([], 0, 0);
         var files = new DirectoryInfo(directory).GetFiles("*.json");
@@ -136,7 +146,9 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
                 {
                     records.Add(known);
                 }
-                else if (await ReadAsync(file.FullName, ct).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
+                else if (await (maximumBufferedBytes > 0 && stamp.Length <= maximumBufferedBytes
+                    ? ReadSmallListingAsync(file.FullName, maximumBufferedBytes, ct)
+                    : ReadAsync(file.FullName, ct)).ConfigureAwait(false) is { } record && complete?.Invoke(record) != false)
                 {
                     var item = project(record);
                     kept?.Keep(file.Name, stamp, item);
@@ -213,6 +225,40 @@ public sealed class WriteOnceJsonStore<T>(string directory, JsonTypeInfo<T> type
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private async Task<T?> ReadSmallListingAsync(string path, int maximumBytes, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        // Metadata is sampled before the open. A replaced/larger file is still fully streamed.
+        var actualLength = stream.Length;
+        if (actualLength > maximumBytes)
+            return await JsonSerializer.DeserializeAsync(stream, type, ct).ConfigureAwait(false);
+
+        var length = checked((int)actualLength);
+        var buffer = ArrayPool<byte>.Shared.Rent(checked(length + 1));
+        try
+        {
+            await stream.ReadExactlyAsync(buffer.AsMemory(0, length), ct).ConfigureAwait(false);
+            // Detect trailing bytes if a file grew during the read; never parse just its original prefix.
+            if (await stream.ReadAsync(buffer.AsMemory(length, 1), ct).ConfigureAwait(false) != 0)
+            {
+                stream.Position = 0;
+                return await JsonSerializer.DeserializeAsync(stream, type, ct).ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            // Stream deserialization accepts a leading UTF-8 BOM; retain that behavior for imported files.
+            var offset = length >= 3 && buffer[0] == 0xef && buffer[1] == 0xbb && buffer[2] == 0xbf ? 3 : 0;
+            var record = JsonSerializer.Deserialize(buffer.AsSpan(offset, length - offset), type);
+            ct.ThrowIfCancellationRequested();
+            return record;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 

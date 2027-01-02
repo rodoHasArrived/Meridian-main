@@ -489,6 +489,12 @@ public sealed partial class RemittanceIdentityPostgresTests
                 where payload->>'eventType' = '{PaymentEvent}'
                 """)).Should().Be(count * 3L);
             payments.Should().HaveCount(count);
+            // A newly opened verifier must still validate the whole committed journal history
+            // after replay, concurrent claims, or a rolled-back posting attempt.
+            var verified = await journal.VerifyLedgerEventAuditAsync();
+            verified.ChainedEvents.Should().BeGreaterThan(0);
+            verified.ChainedEvents.Should().Be((long)(await SqlAsync(db,
+                $"select count(*) from {ledger.SchemaName}.ledger_event_audit_events"))!);
             if (count == 0)
                 return;
             payments.Should().OnlyContain(j => j.Entry.IsBalanced);

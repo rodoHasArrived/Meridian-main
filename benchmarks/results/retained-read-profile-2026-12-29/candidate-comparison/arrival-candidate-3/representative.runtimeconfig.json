@@ -1,0 +1,31 @@
+{
+  "runtimeOptions": {
+    "tfm": "net10.0",
+    "frameworks": [
+      {
+        "name": "Microsoft.NETCore.App",
+        "version": "10.0.0"
+      },
+      {
+        "name": "Microsoft.AspNetCore.App",
+        "version": "10.0.0"
+      }
+    ],
+    "configProperties": {
+      "System.GC.Server": true,
+      "System.GC.Concurrent": true,
+      "System.GC.DynamicAdaptationMode": 0,
+      "System.GC.RetainVM": true,
+      "System.GC.HeapHardLimit": 0,
+      "System.GC.LOHThreshold": 85000,
+      "System.GC.HeapCount": 0,
+      "System.Threading.ThreadPool.MinThreads": 8,
+      "System.Threading.ThreadPool.MaxThreads": 100,
+      "System.IO.Compression.UseStrictValidation": true,
+      "MVVMTOOLKIT_ENABLE_INOTIFYPROPERTYCHANGING_SUPPORT": true,
+      "System.Globalization.Invariant": false,
+      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+      "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+    }
+  }
+}

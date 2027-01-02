@@ -71,6 +71,32 @@ public sealed class MarginStressRunStoreConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task Listings_BufferedAndLargeStreamingRecordsRetainFullValidation()
+    {
+        var store = new MarginStressRunStore(_root);
+        var small = Record("small");
+        var largeId = new string('c', 32);
+        var largeNote = new string('x', 70_000);
+        await store.SaveAsync(small);
+        await store.SaveAsync(small with { Run = small.Run with { RunId = largeId, Note = largeNote } });
+        var service = new MarginStressScenarioService(null!, store);
+        var listed = await service.ListAsync(_ => true);
+        listed.Should().Contain(row => row.RunId == RunId && row.Note == "small");
+        listed.Should().Contain(row => row.RunId == largeId && row.Note == largeNote);
+
+        var path = Path.Combine(_root, "risk", "margin-stress-runs", RunId + ".json");
+        var original = await File.ReadAllBytesAsync(path);
+        await File.WriteAllBytesAsync(path, [0xef, 0xbb, 0xbf, .. original]);
+        (await service.ListAsync(_ => true)).Should().Contain(row => row.RunId == RunId && row.Note == "small");
+        // Trailing content is not a valid record even when the initial JSON value is complete.
+        await File.AppendAllTextAsync(path, "garbage");
+        (await service.ListAsync(_ => true)).Should().ContainSingle().Which.RunId.Should().Be(largeId);
+        (await store.ListSummariesAsync(default)).UnreadableCount.Should().Be(1);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.GetAsync(RunId));
+        (await new MarginStressRunStore(_root).GetAsync(largeId))!.Run.Note.Should().Be(largeNote);
+    }
+
+    [Fact]
     public async Task Listings_AskWhoMayReadEachRunEveryTimeAndNeverAnswerOneViewerWithAnother()
     {
         var store = new MarginStressRunStore(_root);
