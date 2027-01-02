@@ -47,6 +47,7 @@ import type {
   useReconciliationResolveDialogViewModel
 } from "./accounting-screen.view-model";
 import { readReconciliationViewState, reconciliationStatusFilters, type ReconciliationQueueStatus, type ReconciliationQueueSort } from "./reconciliation-view-state";
+import { reconciliationSourceKey } from "./reconciliation-source-key";
 import { caseResidual, caseResidualUnit } from "./reconciliation-case-values";
 import { downloadCsv } from "@/lib/csv";
 import { isOpenCase, openCaseHandoffCsv } from "./reconciliation-handoff-export";
@@ -184,6 +185,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
     return stored ?? Boolean(readReconciliationViewState(location.search).selectedBreakId);
   });
   const selectedRow = reconciliation.rows.find((row) => row.breakId === reconciliation.selectedBreakId) ?? null;
+  const sourceKey = useMemo(() => reconciliationSourceKey(reconciliation.sourceRows), [reconciliation.sourceRows]);
   const sources = useMemo(() => new Map(reconciliation.sourceRows?.map((item) => [item.breakId, item])), [reconciliation.sourceRows]);
   const selectedSource = selectedRow ? sources.get(selectedRow.breakId) ?? null : null;
   const activeResolveBreak = resolveDialog.active
@@ -739,7 +741,7 @@ export function ReconciliationWorkbench({ reconciliation, resolveDialog, runSele
               <TableWorkbench
                 compactToolbar
                 workbenchId="accounting-reconciliation-breaks"
-                sourceKey={reconciliation.sourceRows?.map((item) => `${item.tenantId}:${item.companyId}:${item.fundAccountId}:${item.runId}`).filter((item, index, values) => values.indexOf(item) === index).sort().join("|") ?? "unverified"}
+                sourceKey={sourceKey}
                 sourceDescription="Authorized reconciliation casework queue for the selected scope. Variance units and currency are retained only where supplied by the casework source."
                 completePopulation={complete && (controls.queueStatus !== "Mine" || !!operatorId)}
                 exportContext={{ "Case filter": controls.queueStatus, Search: controls.queueSearch, "Filtered handoff": handoff }}
