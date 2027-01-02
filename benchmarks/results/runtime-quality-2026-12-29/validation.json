@@ -1,0 +1,305 @@
+{
+  "baseline": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+  "testRuns": [
+    {
+      "artifact": "test-results/baseline/quality-baseline.trx",
+      "sha256": "4b3ef4651397ae7841ec902921445d8e8225b7a23830d0a3018317c6e63014aa",
+      "outcome": "Failed",
+      "counters": {
+        "total": "47",
+        "executed": "47",
+        "passed": "46",
+        "failed": "1",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": [
+        {
+          "test": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_CancelledAtMalformedRow_ReturnsBlockedReceiptWithoutPublishingPartialScore",
+          "outcome": "Failed",
+          "message": "System.ArgumentException : Verified operation outcome is invalid: Blocked requires at least one blocking error issue. (Parameter 'outcome')"
+        }
+      ]
+    },
+    {
+      "artifact": "test-results/candidate/quality-candidate-focused.trx",
+      "sha256": "66044bde12e89fbc401988fd7ee7670cbd9b7c5aca25fd0bbdcb44977208c676",
+      "outcome": "Completed",
+      "counters": {
+        "total": "51",
+        "executed": "51",
+        "passed": "51",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": []
+    },
+    {
+      "artifact": "test-results/candidate/storage-candidate-final.trx",
+      "sha256": "a96c35c93887629a7cbdefb22c1d772b8047a08464ded20580e59fb857c5db70",
+      "outcome": "Failed",
+      "counters": {
+        "total": "354",
+        "executed": "354",
+        "passed": "354",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": []
+    },
+    {
+      "artifact": "test-results/candidate/storage-candidate-full-retry.trx",
+      "sha256": "7ce8754098cbb3bf91139cc946dd2e64ca64186e5d9805a33cf42ec30ae7bed2",
+      "outcome": "Failed",
+      "counters": {
+        "total": "902",
+        "executed": "902",
+        "passed": "902",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": []
+    },
+    {
+      "artifact": "test-results/candidate/storage-candidate-full.trx",
+      "sha256": "53d182e5f1557cf3f878b39166ce7792bbb6b8fd89b5c5e2455ddb6e3128644a",
+      "outcome": "Failed",
+      "counters": {
+        "total": "1428",
+        "executed": "1428",
+        "passed": "1426",
+        "failed": "2",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": [
+        {
+          "test": "Meridian.Tests.Storage.JsonlReplayerSpoolEquivalenceTests.LongAndMultiByteLines_ReplayUnchangedThroughEverySpoolStage(runLimit: 50, fanIn: 16)",
+          "outcome": "Failed",
+          "message": "System.OutOfMemoryException : Exception of type 'System.OutOfMemoryException' was thrown."
+        },
+        {
+          "test": "Meridian.Tests.Storage.JsonlReplayerSpoolEquivalenceTests.LongAndMultiByteLines_ReplayUnchangedThroughEverySpoolStage(runLimit: 3, fanIn: 2)",
+          "outcome": "Failed",
+          "message": "System.OutOfMemoryException : Exception of type 'System.OutOfMemoryException' was thrown."
+        }
+      ]
+    },
+    {
+      "artifact": "test-results/candidate/storage-longline-retry.trx",
+      "sha256": "efb776ee1d5049a709b84845e9f8833cbae759c541b1ab797422e4d13c9de180",
+      "outcome": "Failed",
+      "counters": {
+        "total": "0",
+        "executed": "0",
+        "passed": "0",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": []
+    },
+    {
+      "artifact": "test-results/receipt-correction/quality-receipt-correction.trx",
+      "sha256": "67ab2a25449c7c5f70decbc6437df37ce82215cc245bb1fed2b06c0a33547a47",
+      "outcome": "Completed",
+      "counters": {
+        "total": "51",
+        "executed": "51",
+        "passed": "51",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "failures": []
+    }
+  ],
+  "staticChecks": [
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-warning-suppressions.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.033
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-apiclient-callers.py"
+      ],
+      "exitCode": 0,
+      "seconds": 2.174
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-file-size.py"
+      ],
+      "exitCode": 0,
+      "seconds": 1.203
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-duplicate-helpers.py"
+      ],
+      "exitCode": 0,
+      "seconds": 9.98
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-inline-sha256.py"
+      ],
+      "exitCode": 0,
+      "seconds": 1.453
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-posture-env-serialization.py"
+      ],
+      "exitCode": 0,
+      "seconds": 7.213
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-action-origin-derivation.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.375
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-store-concurrency-posture.py"
+      ],
+      "exitCode": 0,
+      "seconds": 1.871
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-ledger-book-scope.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.568
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-ledger-dimension-coverage.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.04
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-evidence-footprint.py"
+      ],
+      "exitCode": 0,
+      "seconds": 0.222
+    },
+    {
+      "command": [
+        "python",
+        "build/scripts/ci/check-test-skip-register.py"
+      ],
+      "exitCode": 0,
+      "seconds": 4.115
+    }
+  ],
+  "limits": [
+    "Full Storage run: 1426 passed, two pre-existing long-line replay fixtures threw OutOfMemoryException at fixture string.Join; larger-heap retries aborted when test host crashed. Not a green full suite.",
+    "No PostgreSQL, Windows interaction, browser interaction, whole-solution build or full hosted gate established locally.",
+    "Builds used bounded compiler GC heaps and RunAnalyzers=false; no analyzer-policy files changed."
+  ],
+  "formatting": {
+    "finalScopedVerifyExitCode": 0,
+    "initialMemoryProbeWhitespaceFindings": 10,
+    "resolution": "Whitespace-only formatting, final verification and memory-probe rebuild passed."
+  },
+  "sourceHashValidation": {
+    "baselineErrors": 82,
+    "candidateErrors": 80,
+    "newCandidateFindings": 0,
+    "resolvedModule": "SRC-STORAGE source and README hashes",
+    "unrelatedHashesRefreshed": false
+  }
+}

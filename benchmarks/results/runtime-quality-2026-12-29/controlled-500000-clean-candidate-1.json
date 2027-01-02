@@ -1,0 +1,257 @@
+{
+  "fixtureVersion": "quality-scoring-v1",
+  "recordedAtUtc": "2026-12-30T01:00:25.5336822+00:00",
+  "label": "candidate-round-1",
+  "rows": 500000,
+  "pattern": "clean",
+  "samples": 7,
+  "warmups": 2,
+  "sourceBytes": 51388895,
+  "inputHashSha256": "323d5ca05d98ae2ab5f5ca3a911e4c18b213ceb538d00eed5a033fd56d9aaad6",
+  "sourceModifiedAtUtc": "2026-12-28T01:00:14.9736023Z",
+  "expectedDimensions": [
+    {
+      "name": "Completeness",
+      "score": 1,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Accuracy",
+      "score": 0.95,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Timeliness",
+      "score": 0.8,
+      "weight": 0.15,
+      "issues": []
+    },
+    {
+      "name": "Consistency",
+      "score": 1,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Integrity",
+      "score": 0.9,
+      "weight": 0.15,
+      "issues": []
+    },
+    {
+      "name": "Continuity",
+      "score": 1,
+      "weight": 0.1,
+      "issues": []
+    }
+  ],
+  "expectedOverallScore": 0.945,
+  "runtime": ".NET 10.0.0",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "processArchitecture": "X64",
+  "processorCount": 2,
+  "serverGc": true,
+  "build": {
+    "BuildSdkVersion": "10.0.100",
+    "BuildConfiguration": "Release"
+  },
+  "productionAssembly": {
+    "name": "Meridian.Storage",
+    "version": "1.0.0.0",
+    "informationalVersion": "1.0.0\u002B9cec244bd86a7b720ed0b152c636832f59a815a0",
+    "moduleVersionId": "403a4b7a-02c2-4289-95c7-87230f1f8589",
+    "fileBytes": 4455424,
+    "sha256": "ab5c963d1b77f7bacc95d07173256cf1028f9a0e2c65775b3f31da5dd5618983"
+  },
+  "contractsAssembly": {
+    "name": "Meridian.Contracts",
+    "version": "1.0.0.0",
+    "informationalVersion": "1.0.0\u002Ba04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+    "moduleVersionId": "6c3dd32c-9da3-49e4-b791-6432685becfd",
+    "fileBytes": 19788288,
+    "sha256": "bd2611120c34584cf3d314edf4ace58fdf3b79d37e7e76ee7c51fdf1e23e0f12"
+  },
+  "probeAssembly": {
+    "name": "Meridian.DataQuality.Probe",
+    "version": "1.0.0.0",
+    "informationalVersion": "1.0.0\u002B9cec244bd86a7b720ed0b152c636832f59a815a0",
+    "moduleVersionId": "fd57e7b0-2dbd-4b00-879f-110bfbb66fcb",
+    "fileBytes": 53248,
+    "sha256": "c33d305a8c2f160bb2e1ba84b9591b7627f085af946abda0dcf4a9139c8712e9"
+  },
+  "tieredCompilation": "0",
+  "gcHeapHardLimit": "0x20000000",
+  "fixtureRoot": "/dev/shm/meridian-quality-88e3c69fba9343839051f027b146723d",
+  "cacheState": "Source generated and hashed before timing; filesystem warm; a fresh history store per operation.",
+  "measurementScope": "Public ScoreAsync includes snapshot copy, hash, quality analysis and durable history append. Service construction, independent verification/reopen and cleanup excluded.",
+  "resourceScope": "Process allocation/CPU include the existing 10 ms ResourceProbe sampler; sampled peaks are not exact maxima. No forced GC between observations.",
+  "verification": "Exact dimensions, weights, issue strings, overall score, terminal outcome, snapshot hash/length, source identity and one reopened durable evaluation matched.",
+  "warmupMeasurements": [
+    {
+      "iteration": 0,
+      "cacheState": "process-first-use-filesystem-warm",
+      "elapsedMs": 1422.0913,
+      "cpuMs": 1763.357,
+      "allocatedBytes": 373312616,
+      "collections": [
+        70,
+        2,
+        2
+      ],
+      "pauseMs": 44.71,
+      "peakManagedBytes": 27905648,
+      "peakWorkingSetBytes": 99430400,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 1,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1101.0328,
+      "cpuMs": 1622.039,
+      "allocatedBytes": 372479368,
+      "collections": [
+        67,
+        2,
+        1
+      ],
+      "pauseMs": 30.734,
+      "peakManagedBytes": 43932744,
+      "peakWorkingSetBytes": 114204672,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    }
+  ],
+  "measurements": [
+    {
+      "iteration": 0,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1041.7902,
+      "cpuMs": 1264.499,
+      "allocatedBytes": 372220168,
+      "collections": [
+        69,
+        2,
+        1
+      ],
+      "pauseMs": 59.953,
+      "peakManagedBytes": 43841976,
+      "peakWorkingSetBytes": 118956032,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 1,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1043.004,
+      "cpuMs": 1478.489,
+      "allocatedBytes": 372196136,
+      "collections": [
+        69,
+        2,
+        1
+      ],
+      "pauseMs": 42.232,
+      "peakManagedBytes": 44147312,
+      "peakWorkingSetBytes": 117051392,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 2,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1059.342,
+      "cpuMs": 1498.365,
+      "allocatedBytes": 372388392,
+      "collections": [
+        70,
+        2,
+        1
+      ],
+      "pauseMs": 46.868,
+      "peakManagedBytes": 45019840,
+      "peakWorkingSetBytes": 119607296,
+      "retainedBytes": 51391315,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 3,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 978.3613,
+      "cpuMs": 1254.977,
+      "allocatedBytes": 372159240,
+      "collections": [
+        69,
+        2,
+        1
+      ],
+      "pauseMs": 55.49,
+      "peakManagedBytes": 42191736,
+      "peakWorkingSetBytes": 119611392,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 4,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1047.3261,
+      "cpuMs": 1436.385,
+      "allocatedBytes": 372329280,
+      "collections": [
+        70,
+        3,
+        2
+      ],
+      "pauseMs": 50.985,
+      "peakManagedBytes": 31628904,
+      "peakWorkingSetBytes": 112492544,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 5,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1040.2107,
+      "cpuMs": 1582.896,
+      "allocatedBytes": 372277496,
+      "collections": [
+        70,
+        2,
+        1
+      ],
+      "pauseMs": 49.234,
+      "peakManagedBytes": 44951864,
+      "peakWorkingSetBytes": 114847744,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 6,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 1039.1069,
+      "cpuMs": 1432.034,
+      "allocatedBytes": 372459616,
+      "collections": [
+        69,
+        2,
+        1
+      ],
+      "pauseMs": 46.885,
+      "peakManagedBytes": 45848256,
+      "peakWorkingSetBytes": 120090624,
+      "retainedBytes": 51391318,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    }
+  ]
+}

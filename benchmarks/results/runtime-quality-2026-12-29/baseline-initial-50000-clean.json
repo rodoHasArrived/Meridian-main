@@ -1,0 +1,154 @@
+{
+  "fixtureVersion": "quality-scoring-v1",
+  "label": "baseline-preselection",
+  "rows": 50000,
+  "pattern": "clean",
+  "samples": 3,
+  "warmups": 2,
+  "sourceBytes": 5088894,
+  "inputHashSha256": "51f5a72c8b4b26df18ffcca9f337f23f11ab150a515fa06591699084a2142d83",
+  "sourceModifiedAtUtc": "2026-12-28T00:34:55.6514798Z",
+  "expectedDimensions": [
+    {
+      "name": "Completeness",
+      "score": 1,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Accuracy",
+      "score": 0.95,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Timeliness",
+      "score": 0.8,
+      "weight": 0.15,
+      "issues": []
+    },
+    {
+      "name": "Consistency",
+      "score": 1,
+      "weight": 0.2,
+      "issues": []
+    },
+    {
+      "name": "Integrity",
+      "score": 0.9,
+      "weight": 0.15,
+      "issues": []
+    },
+    {
+      "name": "Continuity",
+      "score": 1,
+      "weight": 0.1,
+      "issues": []
+    }
+  ],
+  "expectedOverallScore": 0.945,
+  "runtime": ".NET 10.0.0",
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "processArchitecture": "X64",
+  "processorCount": 2,
+  "serverGc": true,
+  "fixtureRoot": "/tmp/meridian-quality-343e3761a24a4ee9a6758655220e30c5",
+  "cacheState": "Source generated and hashed before timing; filesystem warm; a fresh history store per operation.",
+  "measurementScope": "Public ScoreAsync includes snapshot copy, hash, quality analysis and durable history append. Service construction, independent verification/reopen and cleanup excluded.",
+  "resourceScope": "Process allocation/CPU include the existing 10 ms ResourceProbe sampler; sampled peaks are not exact maxima. No forced GC between observations.",
+  "verification": "Exact dimensions, weights, issue strings, overall score, terminal outcome, snapshot hash/length, source identity and one reopened durable evaluation matched.",
+  "warmupMeasurements": [
+    {
+      "iteration": 0,
+      "cacheState": "process-first-use-filesystem-warm",
+      "elapsedMs": 452.8486,
+      "cpuMs": 565.468,
+      "allocatedBytes": 57241248,
+      "collections": [
+        5,
+        0,
+        0
+      ],
+      "pauseMs": 4.283,
+      "peakManagedBytes": 13389960,
+      "peakWorkingSetBytes": 84586496,
+      "retainedBytes": 5091313,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 1,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 266.7069,
+      "cpuMs": 312.105,
+      "allocatedBytes": 56507368,
+      "collections": [
+        5,
+        2,
+        1
+      ],
+      "pauseMs": 13.351,
+      "peakManagedBytes": 15718320,
+      "peakWorkingSetBytes": 91717632,
+      "retainedBytes": 5091313,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    }
+  ],
+  "measurements": [
+    {
+      "iteration": 0,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 311.1059,
+      "cpuMs": 454.823,
+      "allocatedBytes": 56417024,
+      "collections": [
+        5,
+        0,
+        0
+      ],
+      "pauseMs": 8.964,
+      "peakManagedBytes": 16724480,
+      "peakWorkingSetBytes": 93048832,
+      "retainedBytes": 5091310,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 1,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 349.722,
+      "cpuMs": 528.173,
+      "allocatedBytes": 56682512,
+      "collections": [
+        6,
+        2,
+        1
+      ],
+      "pauseMs": 15.792,
+      "peakManagedBytes": 17836384,
+      "peakWorkingSetBytes": 94085120,
+      "retainedBytes": 5091313,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    },
+    {
+      "iteration": 2,
+      "cacheState": "warm-process-new-store",
+      "elapsedMs": 304.4011,
+      "cpuMs": 426.858,
+      "allocatedBytes": 56483696,
+      "collections": [
+        5,
+        0,
+        0
+      ],
+      "pauseMs": 2.116,
+      "peakManagedBytes": 16098192,
+      "peakWorkingSetBytes": 93265920,
+      "retainedBytes": 5091313,
+      "overallScore": 0.945,
+      "terminalState": "Succeeded"
+    }
+  ]
+}

@@ -33,6 +33,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **Solo-developer CI consolidation:** [Measured removal of duplicate CI execution](solo-developer-ci-consolidation.md) (audit and owner-approval follow-ups; preserves required checks and financial safety coverage)
 - [Daily loss distributions and synthetic moment validation](distribution-analytics.md) covers conventions, sampling budgets and reproduction.
 - **Pipeline budget measurements (PRD-112):** [Bounded benchmark lane and retained evidence](pipeline-benchmark.md)
+- **Retained quality-scoring review (2026-12-29):** [Full-operation measurements, independent regressions and 22 optimization opportunities](runtime-performance-review-2026-12-29.md)
 - [Partners’ capital binding and retained verification measurements (2026-12-13)](capital-binding-performance-2026-12-13.md)
 - [Intercompany close: elimination draft, balance schedule and consolidation measurements (2026-12-23)](intercompany-close-performance-2026-12-23.md)
 - **Runtime workload review (2026-12-10):** [Tax-lot basis adjustment measurements, financial regressions and 23 optimization opportunities](runtime-performance-tax-lot-review-2026-12-10.md)

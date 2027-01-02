@@ -1,0 +1,455 @@
+{
+  "reviewDatePhoenix": "2026-12-29",
+  "measuredBaseline": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+  "integrationBase": "9b13a1c6d7d45b96d8508b7ada872642e0d01472",
+  "measurementDisposition": "Original matched samples and binaries are unchanged. This document records separate integrated-tree builds/tests, not new comparative performance measurements.",
+  "upstreamUnchangedBlobs": [
+    {
+      "path": "src/Meridian.Storage/Services/DataQualityService.cs",
+      "baselineBlob": "e2bdb417a9ef9bbb635f2933c9cd14ba545c4404",
+      "integrationBlob": "e2bdb417a9ef9bbb635f2933c9cd14ba545c4404"
+    },
+    {
+      "path": "src/Meridian.Storage/Services/QualityTrendStore.cs",
+      "baselineBlob": "286275e80a0d304263d228b3237ad6d0b07bbb32",
+      "integrationBlob": "286275e80a0d304263d228b3237ad6d0b07bbb32"
+    },
+    {
+      "path": "src/Meridian.Storage/Services/QualityTrendStore.Persistence.cs",
+      "baselineBlob": "a3c7267eacd0d0beeb1d14c090263f78f9ce2c8c",
+      "integrationBlob": "a3c7267eacd0d0beeb1d14c090263f78f9ce2c8c"
+    },
+    {
+      "path": "src/Meridian.Storage/Meridian.Storage.csproj",
+      "baselineBlob": "67fc845b3d88351e9c090b74f968cad09d0f37e7",
+      "integrationBlob": "67fc845b3d88351e9c090b74f968cad09d0f37e7"
+    },
+    {
+      "path": "benchmarks/Meridian.Benchmarks/ResourceProbe.cs",
+      "baselineBlob": "82e5dd06f3f149795951cbd671d326f06609d670",
+      "integrationBlob": "82e5dd06f3f149795951cbd671d326f06609d670"
+    }
+  ],
+  "environmentForBuilds": {
+    "PATH": "/workspace/scratch/230a3e501dfc/dotnet:$PATH",
+    "DOTNET_ROOT": "/workspace/scratch/230a3e501dfc/dotnet",
+    "NUGET_PACKAGES": "/home/agent/.nuget/packages",
+    "DOTNET_PROCESSOR_COUNT": "1",
+    "DOTNET_GCHeapHardLimit": "0x60000000"
+  },
+  "builds": [
+    {
+      "project": "Meridian.Storage.Tests",
+      "command": [
+        "dotnet",
+        "build",
+        "tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "linux-x64",
+        "-m:1",
+        "-p:AppendRuntimeIdentifierToOutputPath=false",
+        "-p:MeridianBuildIsolationKey=runtime-perf-integration",
+        "-p:UseSharedCompilation=false",
+        "-p:RunAnalyzers=false",
+        "-p:CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true",
+        "--ignore-failed-sources"
+      ],
+      "exitCode": 0,
+      "warnings": 1109,
+      "errors": 0,
+      "logSha256": "3a17390d0965b7796fd1b4e14e5c8de9c5baa96cc4caf9da84b275c3bd43fcb8"
+    },
+    {
+      "project": "Meridian.DataQuality.Probe",
+      "command": [
+        "dotnet",
+        "build",
+        "benchmarks/Meridian.DataQuality.Probe/Meridian.DataQuality.Probe.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "linux-x64",
+        "-m:1",
+        "-p:AppendRuntimeIdentifierToOutputPath=false",
+        "-p:MeridianBuildIsolationKey=runtime-perf-integration",
+        "-p:UseSharedCompilation=false",
+        "-p:RunAnalyzers=false",
+        "-p:CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true",
+        "--ignore-failed-sources",
+        "--no-dependencies"
+      ],
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0,
+      "logSha256": "0f0fc471ce27813da0eb5fb1d50a3dceb040caee85d31dc2432adeb5a42e8d7a"
+    },
+    {
+      "project": "Meridian.DataQuality.MemoryProbe",
+      "command": [
+        "dotnet",
+        "build",
+        "benchmarks/Meridian.DataQuality.MemoryProbe/Meridian.DataQuality.MemoryProbe.csproj",
+        "-c",
+        "Release",
+        "-r",
+        "linux-x64",
+        "-m:1",
+        "-p:AppendRuntimeIdentifierToOutputPath=false",
+        "-p:MeridianBuildIsolationKey=runtime-perf-integration",
+        "-p:UseSharedCompilation=false",
+        "-p:RunAnalyzers=false",
+        "-p:CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true",
+        "--ignore-failed-sources",
+        "--no-dependencies"
+      ],
+      "exitCode": 0,
+      "warnings": 0,
+      "errors": 0,
+      "logSha256": "6b13a223747a9f4315e5c07b5ac54a1bde6166557ff7f4a00237f284628c6e1b"
+    }
+  ],
+  "binaryIdentities": {
+    "Meridian.Storage": {
+      "sha256": "fc0aa415c31d162b2f183608961a97760258bdd79fee0b30f21639e604164cb6",
+      "bytes": 4457984
+    },
+    "Meridian.Storage.Tests": {
+      "sha256": "1db4a7461c1a7475e86598e19ea4343b16e44349b2ae0e19418f6b6776f32aa3",
+      "bytes": 1915392
+    },
+    "Meridian.DataQuality.Probe": {
+      "sha256": "0fd8cc01a4cde492adb17e9190ac7d0f67851590e219ff04558e29ecc9c39b73",
+      "bytes": 52736
+    },
+    "Meridian.DataQuality.MemoryProbe": {
+      "sha256": "2de1d376b39c3714a832791fc0d5ae0f977f8f5b65c1d0192bafb0a3f4141c40",
+      "bytes": 56320
+    }
+  },
+  "tests": {
+    "command": [
+      "dotnet",
+      "test",
+      "tests/Meridian.Storage.Tests/Meridian.Storage.Tests.csproj",
+      "-c",
+      "Release",
+      "-r",
+      "linux-x64",
+      "--no-build",
+      "--no-restore",
+      "-p:AppendRuntimeIdentifierToOutputPath=false",
+      "-p:MeridianBuildIsolationKey=runtime-perf-integration",
+      "--filter",
+      "FullyQualifiedName~DataQualityScoringTests|FullyQualifiedName~QualityTrendCalculationTests|FullyQualifiedName~QualityTrendStoreTests|FullyQualifiedName~ParquetHistoricalBarCheckpointTests",
+      "--logger",
+      "trx;LogFileName=quality-integration-focused.trx",
+      "--results-directory",
+      "/tmp/meridian-e5f3e13592d7/test-results/integration"
+    ],
+    "environmentOverride": {
+      "DOTNET_GCHeapHardLimit": "0x20000000"
+    },
+    "exitCode": 0,
+    "trxSha256": "5f148497c167c882956fe88497ace0cb7c12bc2501ae70e997ecfc3dd0b2f5da",
+    "outcome": "Completed",
+    "counters": {
+      "total": "56",
+      "executed": "56",
+      "passed": "56",
+      "failed": "0",
+      "error": "0",
+      "timeout": "0",
+      "aborted": "0",
+      "inconclusive": "0",
+      "passedButRunAborted": "0",
+      "notRunnable": "0",
+      "notExecuted": "0",
+      "disconnected": "0",
+      "warning": "0",
+      "completed": "0",
+      "inProgress": "0",
+      "pending": "0"
+    },
+    "results": [
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_EmptyBlankOrMalformedInput_PreservesPhysicalLineCompleteness(content: \"\", physicalLines: 0, consistency: 1, integrity: 0, schemaViolations: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":null}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.AppendAndReadAsync_RoundTripsVerifiedQualityEvidence",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.ParquetHistoricalBarCheckpointTests.ConcurrentDayAppends_SerializeTheCopyAndPreserveBothGenerationsAcrossCancellation",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.AppendAsync_ExactEvaluationReplayIsIdempotentButChangedEvidenceFailsClosed",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":9223372036854775806}\\n{\\\"Sequence\\\":\"\u00b7\u00b7\u00b7, consistency: 1, duplicates: 0, continuity: 0.90000000000000002, gaps: 1)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":1.5}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.ParquetHistoricalBarCheckpointTests.PublicationBeforeWalCommit_RestartDistinguishesHolesAndIdenticalBars(envelope: True)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_MixedInput_PreservesIndependentCountsScoresAndDiagnosticLineNumbers",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.GetTrendAsync_FlatFixture_ReportsNoDimensionDriftAndNearZeroSlope",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.ScoreAsync_BindsOutcomeToImmutableSnapshotWhenSourceMutatesDuringPersistence",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.GetTrendAsync_ImprovingFixture_ReportsImprovingDimensionsAndPositiveSlope",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_RealHistoryAppendFailure_DoesNotReplaceLastRetainedCacheEntry",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.GenerateReportAsync_CancellationIsNotConvertedIntoAQualityIssue",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"sequence\\\":0}\\n{\\\"Sequence\\\":2}\\n\", consistency: 1, duplicates: 0, continuity: 1, gaps: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.ParquetHistoricalBarCheckpointTests.Recovery_SkipsACommittedRangeUnlessBacklogOwnsItsPosition(outstandingBacklog: True)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{}\\n{\\\"Sequence\\\":2}\\n\", consistency: 1, duplicates: 0, continuity: 1, gaps: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_ReorderedHistoryFailsPredecessorValidation",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_MalformedHistory_FailsClosed",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.AppendAsync_UnverifiedPoint_FailsClosed",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"null\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_DuplicateSequenceProperties_UsesLastPropertyValue(content: \"{\\\"Sequence\\\":0,\\\"Sequence\\\":2}\\n{\\\"Sequence\\\":2}\\\"\u00b7\u00b7\u00b7, consistency: 0.5, continuity: 1, duplicates: 1, gaps: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"[]\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":-2}\\n{\\\"Sequence\\\":-1}\\n{\\\"Sequence\\\"\u00b7\u00b7\u00b7, consistency: 0.83333333333333337, duplicates: 1, continuity: 0.90000000000000002, gaps: 1)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_SemanticallyTamperedHistory_FailsClosed",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_InRangeScoreTamper_FailsResultHashValidation",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_DuplicateSequenceProperties_UsesLastPropertyValue(content: \"{\\\"Sequence\\\":2,\\\"Sequence\\\":0}\\n{\\\"Sequence\\\":2}\\\"\u00b7\u00b7\u00b7, consistency: 1, continuity: 0.90000000000000002, duplicates: 0, gaps: 1)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_LegacyVerifiedRowsMigrateToChainedHistoryWithBackup",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":true}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_OneDimensionLoggerFails_OtherDimensionStillEvaluatesEveryRow(failureTemplate: \"Schema violation at line {LineNumber} in {FilePath\"\u00b7\u00b7\u00b7, consistencyFails: True)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":3}\\n{\\\"Sequence\\\":2}\\n{\\\"Sequence\\\":\"\u00b7\u00b7\u00b7, consistency: 1, duplicates: 0, continuity: 1, gaps: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_RevisedSourceAndStoreRestart_RetainOriginalSnapshotsAndProviderSymbolIdentity",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.ParquetHistoricalBarCheckpointTests.PublicationBeforeWalCommit_RestartDistinguishesHolesAndIdenticalBars(envelope: False)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_EmptyBlankOrMalformedInput_PreservesPhysicalLineCompleteness(content: \"\\n \\t\\n\\r\\n \", physicalLines: 4, consistency: 1, integrity: 0.90000000000000002, schemaViolations: 0)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.ResultHash_BindsEvaluationRulesetAndInputProvenance",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_ConcurrentProviderFiles_KeepScanStateAndCachedResultsIndependent",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.ScoreAsync_PersistsVerifiedTrendPoint",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":-9223372036854775809}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.ScoreAsync_WhenTrendAppendFails_DoesNotPublishUnretainedCacheEntry",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.ParquetHistoricalBarCheckpointTests.Recovery_SkipsACommittedRangeUnlessBacklogOwnsItsPosition(outstandingBacklog: False)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":[]}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":9223372036854775808}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.GetTrendAsync_DegradingFixture_ReportsDegradingDimensionsAndNegativeSlope",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Application.Monitoring.QualityTrendCalculationTests.GenerateReportAsync_TracksSuccessfulCorruptAndMissingInputsWithoutFalsePerfectAverage",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"42\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_RulesetTamper_FailsResultHashValidation",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_EmptyBlankOrMalformedInput_PreservesPhysicalLineCompleteness(content: \"{broken}\\n[broken\\nnot-json\\n\", physicalLines: 3, consistency: 0, integrity: 0.90000000000000002, schemaViolations: 3)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":1e2}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.ConcurrentStoreInstances_DoNotLoseVerifiedPoints",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_OneDimensionLoggerFails_OtherDimensionStillEvaluatesEveryRow(failureTemplate: \"JSON parsing error at line {LineNumber} during con\"\u00b7\u00b7\u00b7, consistencyFails: False)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_UnsupportedSequenceOrRoot_PreservesBothDimensionFallbacks(invalidRow: \"{\\\"Sequence\\\":\\\"1\\\"}\")",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_CancelledAtMalformedRow_ReturnsBlockedReceiptWithoutPublishingPartialScore",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":0}\\n{\\\"Sequence\\\":2}\\n\", consistency: 1, duplicates: 0, continuity: 0.90000000000000002, gaps: 1)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.QualityTrendStoreTests.GetPointsAsync_TruncatedTailFailsChainHeadValidation",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":0}\\n{\\\"Sequence\\\":2}\\n{\\\"Sequence\\\":\"\u00b7\u00b7\u00b7, consistency: 1, duplicates: 0, continuity: 0.5, gaps: 6)",
+        "outcome": "Passed"
+      },
+      {
+        "name": "Meridian.Tests.Storage.DataQualityScoringTests.ScoreAsync_SequenceBoundaries_PreserveMissingZeroDescendingAndExtremeSemantics(content: \"{\\\"Sequence\\\":9223372036854775807}\\n{\\\"Sequence\\\":\"\u00b7\u00b7\u00b7, consistency: 0.5, duplicates: 1, continuity: 1, gaps: 0)",
+        "outcome": "Passed"
+      }
+    ]
+  },
+  "overlapReview": {
+    "openPullsInspected": 26,
+    "numbers": [
+      5073,
+      5072,
+      5068,
+      5067,
+      5066,
+      5065,
+      5047,
+      5057,
+      5060,
+      5055,
+      5058,
+      5054,
+      5050,
+      5053,
+      5052,
+      5051,
+      5049,
+      5040,
+      5017,
+      5013,
+      4981,
+      4963,
+      4970,
+      4969,
+      4800,
+      4936
+    ],
+    "sameStorageProject": [
+      5073,
+      5072,
+      5068,
+      5067,
+      5066,
+      5047,
+      5050,
+      5040,
+      5017,
+      5013,
+      4800
+    ],
+    "selectedQualityServiceFileOverlap": [],
+    "scope": "Fresh filename-only connector snapshot; no semantic compatibility claim."
+  },
+  "limits": [
+    "No new matched benchmark on integrated binaries.",
+    "Existing full Storage suite memory failures and aborted retries are not converted into passes.",
+    "No new PostgreSQL, native Windows/browser, analyzer-enabled full gate or live-account verification."
+  ],
+  "measuredCandidateLocalCommit": "d4944dec534c1af7847bf9e37abc45e755923de1",
+  "commitIdentityScope": "Build provenance uses local Git commit identities. Connector publication recreates commit metadata while verifying identical final content trees; frozen benchmark binaries and records are not relabeled."
+}

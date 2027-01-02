@@ -1,0 +1,86 @@
+[
+  {
+    "variant": "baseline",
+    "round": 1,
+    "command": [
+      "/workspace/scratch/230a3e501dfc/dotnet/dotnet",
+      "/tmp/meridian-e5f3e13592d7/memory-paired/baseline/Meridian.DataQuality.MemoryProbe.dll",
+      "--rows",
+      "2000000",
+      "--warmups",
+      "2",
+      "--samples",
+      "4",
+      "--root",
+      "/dev/shm/meridian-quality-memory-ba71095c6d614a71b6d409363ce512ac",
+      "--label",
+      "baseline-round-1",
+      "--output",
+      "/workspace/scratch/e5f3e13592d7/Meridian-main/benchmarks/results/runtime-quality-2026-12-29/memory-2000000-clean-baseline-1.json"
+    ],
+    "exitCode": 0
+  },
+  {
+    "variant": "candidate",
+    "round": 1,
+    "command": [
+      "/workspace/scratch/230a3e501dfc/dotnet/dotnet",
+      "/tmp/meridian-e5f3e13592d7/memory-paired/candidate/Meridian.DataQuality.MemoryProbe.dll",
+      "--rows",
+      "2000000",
+      "--warmups",
+      "2",
+      "--samples",
+      "4",
+      "--root",
+      "/dev/shm/meridian-quality-memory-27964429a5d94758a1b2a76484443f76",
+      "--label",
+      "candidate-round-1",
+      "--output",
+      "/workspace/scratch/e5f3e13592d7/Meridian-main/benchmarks/results/runtime-quality-2026-12-29/memory-2000000-clean-candidate-1.json"
+    ],
+    "exitCode": 0
+  },
+  {
+    "variant": "candidate",
+    "round": 2,
+    "command": [
+      "/workspace/scratch/230a3e501dfc/dotnet/dotnet",
+      "/tmp/meridian-e5f3e13592d7/memory-paired/candidate/Meridian.DataQuality.MemoryProbe.dll",
+      "--rows",
+      "2000000",
+      "--warmups",
+      "2",
+      "--samples",
+      "4",
+      "--root",
+      "/dev/shm/meridian-quality-memory-370fc5e1c41f40a6b2d5d6bda6f4572f",
+      "--label",
+      "candidate-round-2",
+      "--output",
+      "/workspace/scratch/e5f3e13592d7/Meridian-main/benchmarks/results/runtime-quality-2026-12-29/memory-2000000-clean-candidate-2.json"
+    ],
+    "exitCode": 0
+  },
+  {
+    "variant": "baseline",
+    "round": 2,
+    "command": [
+      "/workspace/scratch/230a3e501dfc/dotnet/dotnet",
+      "/tmp/meridian-e5f3e13592d7/memory-paired/baseline/Meridian.DataQuality.MemoryProbe.dll",
+      "--rows",
+      "2000000",
+      "--warmups",
+      "2",
+      "--samples",
+      "4",
+      "--root",
+      "/dev/shm/meridian-quality-memory-458ddad957fe4b669cb18b0cdc445b6e",
+      "--label",
+      "baseline-round-2",
+      "--output",
+      "/workspace/scratch/e5f3e13592d7/Meridian-main/benchmarks/results/runtime-quality-2026-12-29/memory-2000000-clean-baseline-2.json"
+    ],
+    "exitCode": 0
+  }
+]
