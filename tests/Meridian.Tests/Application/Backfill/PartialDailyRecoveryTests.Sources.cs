@@ -10,11 +10,13 @@ using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Finnhub;
 using Meridian.Infrastructure.Adapters.Polygon;
+using Meridian.Infrastructure.Adapters.YahooFinance;
 using Meridian.ProviderSdk;
 using Meridian.Storage;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Backfill;
 using Meridian.Storage.Policies;
+using Meridian.Storage.Replay;
 using Meridian.Storage.Sinks;
 using Meridian.Tests.TestHelpers;
 using Xunit;
@@ -24,6 +26,70 @@ namespace Meridian.Tests.Application.Backfill;
 
 public sealed partial class PartialDailyRecoveryTests
 {
+    [Fact]
+    public async Task YahooPolicy_RequiresANewClosedObservationBeforeReplayOrResume()
+    {
+        // Friday is still open in parts of the world. This chart has no exchange clock.
+        _clock.Now = new(2026, 12, 19, 1, 0, 0, TimeSpan.Zero);
+        var session = Day(18);
+        var store = new BackfillStatusStore(_root.FullName);
+        var timestamp = new DateTimeOffset(2026, 12, 18, 15, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        decimal? quantity = null;
+        using var handler = new StubHttpMessageHandler(_ =>
+        {
+            var quote = new { open = new[] { 25 }, high = new[] { 26 }, low = new[] { 24 }, close = new[] { 25 }, volume = new[] { quantity } };
+            var result = new
+            {
+                meta = new { symbol = "AAPL" },
+                timestamp = new[] { timestamp },
+                indicators = new { quote = new[] { quote }, adjclose = new[] { new { adjclose = new[] { 20 } } } }
+            };
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { chart = new { result = new[] { result } } }))
+            };
+        });
+        using var http = new HttpClient(handler);
+        using var yahoo = new YahooFinanceHistoricalDataProvider(http) { Clock = _clock };
+        using var service = new HistoricalBackfillService([yahoo], checkpointStore: store) { ObservationClock = _clock };
+        var policy = new HistoricalSourcePolicy { Market = "US", PriceBasis = "fullyAdjusted", PinnedSources = ["yahoo"] };
+        var request = new AppBackfillRequest(yahoo.Name, ["AAPL"], session, session, ResumeFromCheckpoint: true)
+        { SourcePolicy = policy };
+        var legacy = service.ResolveRunProvider(request).CoverageFeed;
+        var current = service.ResolveCheckpointFeed(request);
+        current.Should().NotBe(legacy);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, yahoo.Name, legacy,
+            [new BackfillCoverageUpdate("AAPL", [new(session, session, 1)], [yahoo.Name])]);
+        var options = new StorageOptions { RootPath = _root.FullName };
+        await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
+            capacity: 1000, enablePeriodicFlush: false);
+
+        var open = (await service.RunAsync(request, pipeline)).BatchReceipts!.Single();
+        open.PartialSessions.Should().Equal(session);
+        open.Feed.Should().Be(current);
+        _clock.Now = _clock.Now.AddHours(12);
+        (await EffectiveAsync()).Should().BeEmpty("an elapsed cutoff cannot seal a provisional observation");
+
+        quantity = 1000.0000000000000001m;
+        var closed = (await service.RunAsync(request, pipeline)).BatchReceipts!.Single();
+        closed.PartialSessions.Should().BeNull();
+        closed.RevisionId.Should().NotBe(open.RevisionId);
+        (await EffectiveAsync()).Should().Equal((18, 20m));
+        var rows = new List<Meridian.Domain.Events.MarketEvent>();
+        await foreach (var row in new JsonlReplayer(_root.FullName).ReadEventsAsync())
+            rows.Add(row);
+        var versions = rows.ToDictionary(row => row.BackfillRevisionId!, row => (HistoricalBar)row.Payload);
+        versions[open.RevisionId].TradedQuantity.Should().BeNull();
+        versions[closed.RevisionId].TradedQuantity.Should().Be(quantity);
+        (await service.RunAsync(request, pipeline)).SkippedSymbols.Should().Equal("AAPL");
+
+        // A compiled source cannot attest an instance revision. Its previous coverage is no substitute.
+        var pinned = request with { SourcePolicy = policy with { PinnedSources = [$"yahoo@sha256:{new string('a', 64)}"] } };
+        service.ResolveCheckpointFeed(pinned).Should().NotBe(current);
+        (await service.RunAsync(pinned, pipeline)).Success.Should().BeFalse();
+        handler.CallCount.Should().Be(2);
+    }
+
     [Theory]
     [InlineData("AAPL", 24)]
     [InlineData("MSFT", 14)]

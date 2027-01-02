@@ -11,18 +11,25 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed class YahooFinanceHistoricalDataProviderTests
 {
     [Theory]
-    [InlineData(2, true)]
-    [InlineData(3, false)]
-    public async Task DailyCloseUsesTheExchangeDateAtDispatch(int day, bool provisional)
+    [InlineData(2, 15, null, null, true)]
+    [InlineData(3, 15, null, null, false)]
+    [InlineData(3, 1, null, null, true)]
+    [InlineData(3, 11, "Unknown/Exchange", null, true)]
+    [InlineData(3, 12, null, null, false)]
+    [InlineData(3, 1, "America/New_York", 0, true)]
+    [InlineData(3, 5, "America/New_York", null, false)]
+    [InlineData(3, 1, "Unknown/Exchange", 0, false)]
+    public async Task DailyCloseUsesTheExchangeDateAtDispatch(int day, int hour, string? zone, int? offset, bool provisional)
     {
         using var http = CreateHttpClient(_ => CreateJsonResponse(
-            BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [1], [10])));
+            BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [1], [10], exchangeTimeZone: zone, offset: offset)));
         using var provider = new YahooFinanceHistoricalDataProvider(http)
         {
-            Clock = new DailyClock(new DateTimeOffset(2024, 1, day, 15, 0, 0, TimeSpan.Zero))
+            Clock = new DailyClock(new DateTimeOffset(2024, 1, day, hour, 0, 0, TimeSpan.Zero))
         };
         var result = await Meridian.Infrastructure.Adapters.Core.HistoricalAcquisitionEvidence.AcquireAsync(provider, "ABC", null, null);
         Assert.Equal(provisional, Assert.Single(result.Bars).AggregateWindow!.IsPartial);
+        Assert.Equal(new DateOnly(2024, 1, 2), Assert.Single(result.Bars).SessionDate);
         Assert.Equal(provisional, result.Attestation.Completeness == Meridian.ProviderSdk.HistoricalAcquisitionCompleteness.Partial);
     }
 

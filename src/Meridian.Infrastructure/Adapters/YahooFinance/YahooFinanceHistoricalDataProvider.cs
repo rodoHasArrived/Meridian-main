@@ -238,7 +238,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     private List<AdjustedHistoricalBar> ParseChartResult(YahooChartResult chartResult, string symbol,
         DateOnly? from, DateOnly? to, DateTimeOffset requestedAt, CancellationToken ct)
     {
-        var exchangeToday = GetExchangeLocalDate(requestedAt, chartResult.Meta);
+        // Without an exchange clock, the UTC label can still be today's session
+        // west of Greenwich. Only close it once that date has ended everywhere.
+        var exchangeToday = GetExchangeLocalDate(requestedAt, chartResult.Meta, fallbackOffsetSeconds: -12 * 3600);
         var timestamps = chartResult.Timestamp ?? Array.Empty<long>();
         if (chartResult.Indicators?.Quote is not { Count: > 0 })
             throw new DataProviderException("Yahoo Finance response missing indicator data");
@@ -772,7 +774,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         return null;
     }
 
-    private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, YahooMeta? meta)
+    private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, YahooMeta? meta, long? fallbackOffsetSeconds = null)
     {
         var exchangeTimezoneName = meta?.ExchangeTimezoneName;
         if (!string.IsNullOrWhiteSpace(exchangeTimezoneName))
@@ -792,7 +794,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             }
         }
 
-        return GetExchangeLocalDate(timestamp, meta?.GmtOffset);
+        return GetExchangeLocalDate(timestamp, meta?.GmtOffset ?? fallbackOffsetSeconds);
     }
 
     private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, long? offsetSeconds)

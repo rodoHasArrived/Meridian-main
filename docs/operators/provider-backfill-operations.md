@@ -379,7 +379,7 @@ finishing cannot close it. Acquire the session again after the applicable bounda
 | Source | Earliest request eligible for a closed daily window |
 | --- | --- |
 | IBKR SMART/USD stock history | The following midnight in New York |
-| Yahoo Finance | The next exchange date using the reported zone, offset or UTC fallback |
+| Yahoo Finance | The next exchange date using the reported zone or offset, or midnight at UTC−12 when neither is available |
 | Alpha Vantage | The next date in the reported time zone, or midnight at UTC−12 if the zone is unknown |
 | Alpaca SIP with no explicit end | 12:15 a.m. the following day in New York |
 | Other Alpaca equity requests, including SIP with an explicit end | The following midnight in New York, including daylight saving changes |
