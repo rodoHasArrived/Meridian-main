@@ -5466,6 +5466,8 @@ describe("AccountingScreen", () => {
     await waitForAsyncEffects();
     expect(api.getSecurityIdentity).toHaveBeenLastCalledWith(bondId.toUpperCase());
     expect(screen.getByRole("heading", { name: "Bond analytics" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("tab", { name: /^Passport & controls/ }));
+    expect(await screen.findByRole("region", { name: "Bond workflow readiness" })).toBeInTheDocument();
   });
 
   it("replaces the automatic explorer selection so Back leaves Security Master in one step", async () => {

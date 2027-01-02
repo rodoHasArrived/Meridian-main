@@ -307,7 +307,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null, sec
   const identityTechnicalFields = identity?.summaryFields.filter((field) => !identityPrimaryFields.includes(field)) ?? [];
   const selectedSecurityEntry = securityMaster.selectedEntry;
   const registryDetail = securityMaster.identity?.securityId === securityMaster.selectedSecurityId ? securityMaster.identity : null;
-  const selectedBond = selectedSecurityEntry && selectedSecurityEntry.securityId === securityMaster.selectedSecurityId
+  const selectedBond = selectedSecurityEntry && selectedSecurityEntry.securityId.toLowerCase() === securityMaster.selectedSecurityId?.toLowerCase()
     && isBondAssetClass(selectedSecurityEntry.classification.assetClass);
   const registryRecord = instrumentRecordIdentity(selectedSecurityEntry, registryDetail);
   const registryRecordContext = useRecordWorkspaceContext(registryRecord, { securityId: securityMaster.selectedSecurityId }, "#security-detail-page-title");
