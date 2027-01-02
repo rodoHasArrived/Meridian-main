@@ -467,32 +467,72 @@ establishes tenant/company ownership. The browser requires the retained content-
 security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
 alone does not establish inspection, and the server still rechecks canonical/dependency authority.
 
+## Bond workflow readiness
+
+Use `GET /api/workstation/security-master/securities/{securityId}/passport/bond-readiness` with
+`asOf` (economic time), `knownAt` (knowledge cutoff) and an optional `fundProfileId`. Both times
+must include seconds and an explicit UTC offset. The knowledge cutoff cannot be in the future.
+A signed-in operator needs Security Master view or modify permission, a tenant and a company.
+When a fund is supplied, the service checks its ownership and access before reading the hierarchy.
+
+`SecurityBondReadinessDto` identifies the governing stream version, effective and recorded times,
+coupon kind and the two workflow decisions. Each `SecurityBondWorkflowAssessmentDto` includes
+a status, code, reason and, where available, evidence time and model version. The class coverage summary remains a catalog view. A covered family or
+approved profile alone cannot establish that a particular instrument has the required inputs.
+
+| Workflow | Conditions checked for a supported active fixed or floating rate bond |
+|---|---|
+| Contractual income projection | Valid dated terms, a verified calculated source assignment known by the cutoff, eligible reset evidence and a successful base schedule with remaining payments |
+| Quoted valuation | Dated price hierarchy, eligible observation and recording times, source age, currency, percent-of-par units and a successful application of the quoted model per 100 of face |
+
+A missing historical reset blocks income even if a forecast curve exists. A dated zero fixing is
+valid evidence. A missing price can block the quote while leaving a fixed coupon schedule usable.
+The income check declines projections spanning different economic terms, compounded overnight
+coupons and imported schedules. It cannot reconstruct a superseded source assignment from the
+current one. The quote check uses the historical currency and requires a fresh price.
+
+`Ready` applies only to the named calculation and inputs. `Blocked` identifies a failed prerequisite,
+`Unsupported` identifies economics outside this check and `Unavailable` means evidence could not be
+verified. Recheck after a revision, source, price, fixing, policy or scope change. The preview writes
+no receipts. It establishes no holding, recognized income, execution eligibility or posting authority.
+
 ## What used a revision
 
-`GET /api/security-master/{securityId}/revisions/{version}/usage` answers "what used this version?" from
-records that already store it. `version` is the security's event-stream version. The read recalculates
-nothing.
+`GET /api/security-master/{securityId}/revisions/{version}/usage` lists retained dependencies for an
+exact event-stream version. An operator reviewing a published correction can look up the canonical version identified
+by the retained impact receipt. The current list can span other authorized funds and include
+later uses. Compare the relevant calculations, posting periods and released reports. A match establishes
+use of an input. A restatement still requires the owning workflow to determine the effect and
+authorize any action.
 
-| Kind | Listed when |
+| Kind | Evidence used |
 |---|---|
-| `accounting-event-projection`, `journal-entry` | An accounting event was projected from that version, and the journal it posted |
-| `certified-report` | A released report cites one of those journals for this security |
-| `backtest-run`, `strategy-evidence` | The run or saved research recorded that version as an input |
+| `accounting-event-projection`, `journal-entry` | A projection names this version and, where posted, its journal. A traced acquisition or disposal also identifies its journal. |
+| `tax-lot`, `journal-leg` | An atomic acquisition or disposal retained both reference versions. A lot mutation must match the same batch, source, journal, security and position. Average-cost basis redistributions are distinct from relief. A line must name the same instrument and position in that journal and period. |
+| `position-valuation`, `price-receipt` | An indexed, server-retained bond valuation has matching security and price inputs and a verifiable intake receipt. The calculation points to its book and exact price selection. Shared price references appear once. |
+| `certified-report` | A released report cites a traced journal for the security. |
+| `backtest-run`, `strategy-evidence` | The run or saved research recorded this version as an input. |
 
-`untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
-receipts cannot be searched by one, and certified reports keep it only inside a digest. Backtests over too many
-securities keep only a digest of their inputs, and walk-forward studies, sweeps and older research record no
-versions, so their number is given. When the accounting records cannot be read, reports cannot be traced either,
-and both are named. An empty `items` list therefore never proves that nothing used
-the version.
+The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger,
+strategy and report records also need their own permissions. Accounting records are limited to
+books owned by that tenant and company. Lot, line and valuation lookups require an interactive
+session and scoped ledger access. Valuations also pass the valuation book access check. The
+server rechecks the retained calculation and its ownership before returning any price reference.
 
-The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
-report records also need their own view permission; without it that part appears under `untraced`. Accounting
-records are limited to ledger books owned by the caller's tenant and company. The route always reports
-`cash-flow-receipt` under `untraced`. A calculation receipt has no tenant or company owner. The route never
-searches that store, so neither results nor truncation reveal calculation activity. Sharing an instrument
-or a revision gives no rights to another company's calculations. Receipt content and replay stay unchanged.
-Each source lists at most 200 items (`truncated`), and sources without an index read their newest 500 records.
+The route always reports `cash-flow-receipt` under `untraced`. A calculation receipt has no tenant
+or company owner. The route never searches that store, so neither results nor truncation reveal
+calculation activity. Sharing an instrument or a revision gives no rights to another company's
+calculations. Receipt content and replay stay unchanged.
+
+Ledger migration 110 adds nullable version pairs for new lot postings. Exact retries return their
+original result. No migration assigns a version to an old lot or journal. Earlier unindexed
+valuations, standalone price selections, other journal lines and digest-only or unversioned
+research remain outside the verified list. A missing or unreadable dependency is a gap.
+An empty `items` list never proves that nothing used the revision.
+
+Each lookup takes up to 200 matching records before adding linked references. `truncated`
+indicates additional matches or a bounded search. Unindexed scans examine at most 500 recent
+records per source. Inspect `untraced` even when the list contains matches.
 
 ## Governed rate-unit repairs
 

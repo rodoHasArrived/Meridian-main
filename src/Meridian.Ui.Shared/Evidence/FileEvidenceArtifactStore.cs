@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.AssetOperations;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Documents;
 using Meridian.Storage.Archival;
@@ -47,6 +48,12 @@ public interface IEvidenceArtifactStore
     Task<RetainedAssetPositionValuationDto?> GetAssetPositionValuationAsync(Guid securityId, Guid positionId,
         Guid bookId, string accountId, string tenantId, string companyId, string calculationId, CancellationToken ct = default)
         => throw new NotSupportedException("This evidence store does not support retained position-valuation explanations.");
+
+    /// <summary>Reads exact retained bond price dependencies after obtaining the authorized fund for each book.</summary>
+    Task<IReadOnlyList<BondValuationRevisionUse>> FindBondValuationsByRevisionAsync(
+        Guid securityId, long version, string tenantId, string companyId, Func<Guid, Task<LedgerBookDto?>> resolveReadableBookAsync,
+        int limit, CancellationToken ct = default)
+        => throw new NotSupportedException("This evidence store cannot search valuations by revision.");
 
     Task<EvidenceManifestFile?> TryOpenManifestAsync(
         string subjectKind,

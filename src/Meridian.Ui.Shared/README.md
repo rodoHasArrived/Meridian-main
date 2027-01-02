@@ -29,6 +29,15 @@ before showing source evidence. When the economic class is broader than the inst
 the recorded type and the taxonomy must agree. A bond and a pool can both be fixed income.
 A shared class alone cannot establish that their source evidence belongs together.
 
+The [bond workflow readiness and revision usage reads](../../docs/domain/security.md#bond-workflow-readiness)
+are independent of editing and posting. Revision usage skips the ownerless cash-flow receipt
+store entirely. It resolves current book ownership and scoped ledger access before listing
+accounting evidence. The evidence vault writes a small locator after verifying a retained
+bond calculation. Its path partitions exact revisions by tenant, company, book, fund and
+fund-structure node. Reads verify the original intake, complete calculation identity,
+revision pins and price snapshot. The raw terms digest stays part of the retained calculation.
+A retry of the same retention can repair a missing locator. No read rebuilds missing history.
+
 The Security Master review routes validate fund scope and revision evidence before a file
 batch or an individual draft can advance. Apply the tenant and company check before limiting
 the review queue. Individual submission returns the new review workflow ID and its version.

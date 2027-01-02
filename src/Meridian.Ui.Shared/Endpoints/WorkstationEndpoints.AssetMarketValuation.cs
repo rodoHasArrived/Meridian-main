@@ -180,7 +180,7 @@ public static partial class WorkstationEndpoints
             new(tenant.TenantId!, tenant.CompanyId!, accountId, book.LedgerBookId.ToString("D"), book.BaseCurrency));
     }
 
-    private static async Task<(LedgerBookDto? Book, IResult? Error)> ResolveValuationBookAsync(HttpContext context, Guid ledgerBookId)
+    internal static async Task<(LedgerBookDto? Book, IResult? Error)> ResolveValuationBookAsync(HttpContext context, Guid ledgerBookId)
     {
         // Authenticated ownership and scoped authorization precede all position, price and evidence reads.
         var tenant = HttpContextWorkstationTenantContextAccessor.Resolve(context);

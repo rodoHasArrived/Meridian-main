@@ -7,6 +7,7 @@ import { TimeText } from "@/components/ui/time-text";
 import { formatCount, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { isOpaqueIdentifier } from "@/lib/identifiers";
 import { impactValueText, matchesImpactInstant } from "@/lib/security-impact-evidence";
+import { SecurityReviewedRevisionUsage } from "./security-revision-usage-panel";
 import { SecurityImpactReview } from "./security-impact-review";
 
 interface PreviewProps {
@@ -19,6 +20,7 @@ interface PreviewProps {
   /** Digest retained with an approval or a frozen batch on the server. */
   boundReceiptId?: string | null;
   expectedAsOf?: string;
+  showReviewedUsage?: boolean;
   onReadingChange?: (busy: boolean) => void;
 }
 
@@ -30,7 +32,7 @@ export function SecurityImpactPreview(props: PreviewProps) {
 }
 
 function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRevisionId,
-  expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, boundReceiptId, onReadingChange }: PreviewProps) {
+  expectedCanonicalVersion, expectedFundProfileId, expectedAsOf, boundReceiptId, showReviewedUsage, onReadingChange }: PreviewProps) {
   const review = Boolean(onInspected && (expectedSecurityId || expectedRevisionId || expectedFundProfileId !== undefined));
   const hasFund = Boolean(expectedFundProfileId?.trim());
   // Only the original server binding can authorize a legacy receipt without a retained fund.
@@ -66,7 +68,8 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
   if (error) return <p role="alert">{error}</p>;
   if (!receipt || receipt.contentSha256 !== receiptId) return <p role="status">Loading retained impact evidence…</p>;
   const issues = [...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues];
-  return <section aria-label="Retained edit impact" className="min-w-0 space-y-4 rounded border border-border p-3 text-sm">
+  return <>
+  <section aria-label="Retained edit impact" className="min-w-0 space-y-4 rounded border border-border p-3 text-sm">
     <div className="space-y-1">
       <h3 className="font-semibold">Retained correction impact</h3>
       <p>
@@ -106,7 +109,10 @@ function RetainedImpact({ receiptId, onInspected, expectedSecurityId, expectedRe
       {receipt.after?.contentSha256 && <p>Proposed calculation {receipt.after.contentSha256}</p>}
       {issues.map((issue, index) => <p key={index}>{issue.code} · {issue.reason}</p>)}
     </TechnicalDetails>
-  </section>;
+  </section>
+  {showReviewedUsage && !onInspected && expectedSecurityId && expectedRevisionId && expectedCanonicalVersion === receipt.canonicalVersion &&
+    <SecurityReviewedRevisionUsage securityId={receipt.securityId} version={receipt.canonicalVersion} />}
+  </>;
 }
 
 function projectionGap(value: SecurityImpactProjection | null) {

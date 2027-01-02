@@ -55,6 +55,6 @@ export function SecurityPublishedImpacts({ securityId }: { securityId: string })
     {more && rows?.length ? <Button type="button" size="sm" variant="outline" disabled={loading}
       onClick={() => load(rows[rows.length - 1].receiptId)}>Load earlier published corrections</Button> : null}
     {selection && <SecurityImpactPreview key={selection.receiptId} receiptId={selection.receiptId} expectedSecurityId={securityId}
-      expectedRevisionId={selection.revisionId} expectedCanonicalVersion={selection.canonicalVersion} />}
+      expectedRevisionId={selection.revisionId} expectedCanonicalVersion={selection.canonicalVersion} showReviewedUsage />}
   </section>;
 }

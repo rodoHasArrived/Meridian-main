@@ -382,7 +382,7 @@ public static class EndpointAuthorization
     /// place so the gate and the origin derivation cannot drift into disagreeing about what an
     /// interactive session is.
     /// </summary>
-    private static bool IsInteractiveOperatorSession(HttpContext context)
+    internal static bool IsInteractiveOperatorSession(HttpContext context)
         => TryResolveActor(context, out _) &&
            TryGetPermissions(context, out _) &&
            !context.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey) &&
@@ -545,10 +545,7 @@ public static class EndpointAuthorization
         where TBuilder : IEndpointConventionBuilder
     {
         builder.AddEndpointFilter((context, next) =>
-            TryResolveActor(context.HttpContext, out _) &&
-            TryGetPermissions(context.HttpContext, out _) &&
-            !context.HttpContext.Items.ContainsKey(ApiKeyMiddleware.ApiKeyPrincipalKey) &&
-            !context.HttpContext.Items.ContainsKey(LoginSessionMiddleware.AnonymousPrincipalKey)
+            IsInteractiveOperatorSession(context.HttpContext)
                 ? next(context)
                 : ValueTask.FromResult<object?>(ApiProblemDetails.Unauthorized(context.HttpContext)));
         builder.WithMetadata(new EndpointAuthorizationMetadata(Array.Empty<UserPermission>(), requireAll: false));

@@ -56,6 +56,23 @@ public sealed class SecurityCashFlowReceiptDiffTests
     }
 
     [Fact]
+    public async Task CouponCorrection_OnOneMillionFace_SeparatesAnnualContractualChangeFromPrincipal()
+    {
+        var before = await CalculateAsync(Bond(couponRate: 5.00m));
+        var after = await CalculateAsync(Bond(couponRate: 5.50m));
+
+        var diff = SecurityCashFlowReceiptDiffCalculator.Compare(Receipt(before, after));
+
+        diff.Status.Should().Be(SecurityCashFlowDiffStatus.Available);
+        var year = diff.Periods.Where(period => period.PaymentDate.Year == 2027).ToArray();
+        year.Should().HaveCount(4);
+        year.Sum(period => period.BeforeInterest).Should().Be(50_000m);
+        year.Sum(period => period.AfterInterest).Should().Be(55_000m);
+        year.Sum(period => period.ExactInterestDelta).Should().Be(5_000m);
+        diff.Periods.Should().OnlyContain(period => period.ExactPrincipalDelta == 0m);
+    }
+
+    [Fact]
     public async Task IdenticalTerms_ShowEveryPeriodUnchanged_WithZeroDeltas()
     {
         var before = await CalculateAsync(Bond(couponRate: 5.00m));

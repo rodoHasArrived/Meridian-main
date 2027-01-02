@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.Accounting.Lots;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 
@@ -16,6 +17,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     public async Task AppendAssetPostingAsync_AverageCostReliefRestatesThePoolAndReportingCertifiesIt()
     {
         await using var database = await LedgerPostgresTestDatabase.CreateAsync();
+        await new PostgresFundProfileTenancyRegistry(database.Options).BindAsync("fund-average-cost", UsageTenant, UsageCompany);
         var ledgerBookId = Guid.NewGuid();
         var periodId = Guid.NewGuid();
         var openedAt = DateTimeOffset.Parse("2026-05-01T00:00:00Z");
@@ -50,6 +52,14 @@ public sealed partial class AtomicTaxLotJournalStoreTests
         disposed.Mutations[1].TaxLotRecordId.Should().Be(pool[1].TaxLotRecordId);
         disposed.Mutations[1].QuantityDelta.Should().Be(0m);
         disposed.Mutations[1].CostBasis.Should().Be(10_500m);
+
+        var revisionReader = new PostgresLedgerJournalStore(database.Options, new RevisionUsageTenant(), TenantScopeEnforcementOptions.FailClosed);
+        var uses = await revisionReader.FindLotAndJournalUsesAsync(TestSecurityId, partial.ReferenceVersions!.SecurityMasterVersion,
+            UsageTenant, UsageCompany, _ => Task.FromResult<string?>("fund-average-cost"), 201);
+        var lots = uses.Where(row => row.MutationBatchId == partial.MutationBatchId && row.TaxLotRecordId.HasValue).ToList();
+        lots.Should().HaveCount(2);
+        lots.Should().ContainSingle(row => row.MutationKind == "Disposal" && row.TaxLotRecordId == pool[0].TaxLotRecordId);
+        lots.Should().ContainSingle(row => row.MutationKind == "BasisRedistribution" && row.TaxLotRecordId == pool[1].TaxLotRecordId);
 
         // Every survivor now carries the pooled 105 per unit, and the lots of record tie to the
         // asset account: 21,000 acquired less 5,250 relieved.
