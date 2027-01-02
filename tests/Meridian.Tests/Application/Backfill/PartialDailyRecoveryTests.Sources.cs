@@ -55,10 +55,12 @@ public sealed partial class PartialDailyRecoveryTests
         var policy = new HistoricalSourcePolicy { Market = "US", PriceBasis = "fullyAdjusted", PinnedSources = ["yahoo"] };
         var request = new AppBackfillRequest(yahoo.Name, ["AAPL"], session, session, ResumeFromCheckpoint: true)
         { SourcePolicy = policy };
-        var legacy = service.ResolveRunProvider(request).CoverageFeed;
-        var current = service.ResolveCheckpointFeed(request);
-        current.Should().NotBe(legacy);
-        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, yahoo.Name, legacy,
+        // The policy feed stays on the receipt. The date-only checkpoint used that same
+        // key before this route could distinguish an open session from a closed one.
+        var policyFeed = service.ResolveRunProvider(request).CoverageFeed;
+        var checkpointFeed = service.ResolveCheckpointFeed(request);
+        checkpointFeed.Should().NotBe(policyFeed);
+        await store.WriteSymbolCoverageAsync(DataGranularity.Daily, yahoo.Name, policyFeed,
             [new BackfillCoverageUpdate("AAPL", [new(session, session, 1)], [yahoo.Name])]);
         var options = new StorageOptions { RootPath = _root.FullName };
         await using var pipeline = new EventPipeline(new JsonlStorageSink(options, new JsonlStoragePolicy(options)),
@@ -66,14 +68,20 @@ public sealed partial class PartialDailyRecoveryTests
 
         var open = (await service.RunAsync(request, pipeline)).BatchReceipts!.Single();
         open.PartialSessions.Should().Equal(session);
-        open.Feed.Should().Be(current);
+        open.Feed.Should().Be(policyFeed.ToLowerInvariant());
+        store.ReadSymbolCoverage(DataGranularity.Daily, yahoo.Name, checkpointFeed).Should().BeEmpty();
         _clock.Now = _clock.Now.AddHours(12);
         (await EffectiveAsync()).Should().BeEmpty("an elapsed cutoff cannot seal a provisional observation");
 
         quantity = 1000.0000000000000001m;
         var closed = (await service.RunAsync(request, pipeline)).BatchReceipts!.Single();
         closed.PartialSessions.Should().BeNull();
+        closed.Feed.Should().Be(open.Feed);
         closed.RevisionId.Should().NotBe(open.RevisionId);
+        store.ReadSymbolCoverage(DataGranularity.Daily, yahoo.Name, checkpointFeed)["AAPL"]
+            .Should().Equal(new BackfillCoverageRange(session, session, 1));
+        store.ReadSymbolCoverage(DataGranularity.Daily, yahoo.Name, policyFeed)["AAPL"]
+            .Should().Equal(new BackfillCoverageRange(session, session, 1));
         (await EffectiveAsync()).Should().Equal((18, 20m));
         var rows = new List<Meridian.Domain.Events.MarketEvent>();
         await foreach (var row in new JsonlReplayer(_root.FullName).ReadEventsAsync())
@@ -85,7 +93,7 @@ public sealed partial class PartialDailyRecoveryTests
 
         // A compiled source cannot attest an instance revision. Its previous coverage is no substitute.
         var pinned = request with { SourcePolicy = policy with { PinnedSources = [$"yahoo@sha256:{new string('a', 64)}"] } };
-        service.ResolveCheckpointFeed(pinned).Should().NotBe(current);
+        service.ResolveCheckpointFeed(pinned).Should().NotBe(checkpointFeed);
         (await service.RunAsync(pinned, pipeline)).Success.Should().BeFalse();
         handler.CallCount.Should().Be(2);
     }
