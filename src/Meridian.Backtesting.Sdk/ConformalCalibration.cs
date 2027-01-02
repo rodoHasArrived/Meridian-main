@@ -16,14 +16,15 @@ public sealed record PredictionInterval(decimal Lower, decimal Upper, decimal Ha
 
 public enum ForecastGateReason
 {
-    Accepted, Missing, WrongModel, Future, Stale, InvalidScale, InsufficientCalibration, TooWide
+    Accepted, Missing, WrongModel, Future, Stale, InvalidScale, InsufficientCalibration, TooWide, UnrepresentableInterval
 }
 
 public sealed record ForecastGate(ForecastGateReason Reason, PredictionInterval? Interval)
 {
     public bool Accepted => Reason == ForecastGateReason.Accepted;
     public bool HasUsablePoint => Reason is ForecastGateReason.Accepted or ForecastGateReason.TooWide
-        or ForecastGateReason.InsufficientCalibration or ForecastGateReason.InvalidScale;
+        or ForecastGateReason.InsufficientCalibration or ForecastGateReason.InvalidScale
+        or ForecastGateReason.UnrepresentableInterval;
 }
 
 /// <summary>
@@ -37,7 +38,9 @@ public sealed class ConformalCalibration
     public int Samples { get; }
     public long Rank { get; }
     private readonly ConformalScore? _score;
-    /// <summary>Outward-rounded display value. Evaluate uses the underlying exact ratio.</summary>
+
+    /// <summary>Display value, null for insufficient evidence or a ratio outside decimal range.
+    /// Evaluate scales the exact ratio before conversion, independently of this value.</summary>
     public decimal? Quantile { get; }
 
     private ConformalCalibration(ConformalSplit split, ConformalScore[] scores)
@@ -96,7 +99,8 @@ public sealed class ConformalCalibration
             return new(ForecastGateReason.InvalidScale, null);
         if (_score is not { } score)
             return new(ForecastGateReason.InsufficientCalibration, null);
-        var width = score.Width(forecast.Scale);
+        if (score.Width(forecast.Scale) is not { } width || !ConformalScore.BoundsFit(forecast.Point, width))
+            return new(ForecastGateReason.UnrepresentableInterval, null);
         return new(width <= maximumHalfWidth ? ForecastGateReason.Accepted : ForecastGateReason.TooWide,
             new(forecast.Point - width, forecast.Point + width, width));
     }

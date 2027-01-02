@@ -132,4 +132,33 @@ public sealed class ConformalCalibrationTests
         // Independent uniform normalized errors. Allow >4 combined calibration and test standard errors.
         Assert.InRange((decimal)covered / count, 0.88m, 0.92m);
     }
+
+    [Fact]
+    public void OversizedDisplayQuantileStillProducesAFiniteScaledInterval()
+    {
+        var forecast = new ScaledForecast(Split.ModelVersion, Training.AddHours(1), 0m, 1e-28m);
+        var split = Split with { MinimumSamples = 1, Coverage = 0.5m };
+        var fit = ConformalCalibration.Fit(split, [new(forecast, Training.AddDays(1), 10m)]);
+        Assert.Null(fit.Quantile);
+        var gate = fit.Evaluate(forecast with { AvailableAt = Test }, Test, Age, 10m);
+        Assert.True(gate.Accepted);
+        Assert.Equal(new PredictionInterval(-10m, 10m, 10m), gate.Interval);
+    }
+
+    [Fact]
+    public void UnrepresentableWidthOrEndpointRefusesDeviationAndMarksCoverageGap()
+    {
+        var split = Split with { MinimumSamples = 1, Coverage = 0.5m };
+        var forecast = new ScaledForecast(Split.ModelVersion, Training.AddHours(1), 0m, 1m);
+        var fit = ConformalCalibration.Fit(split, [new(forecast, Training.AddDays(1), 2m)]);
+        foreach (var (point, scale) in new[] { (4m, decimal.MaxValue), (decimal.MaxValue, 1m),
+            (decimal.MinValue, 1m), (decimal.MaxValue, 1e-28m) })
+        {
+            var gate = fit.Evaluate(new(Split.ModelVersion, Test, point, scale), Test, Age, 5m);
+            Assert.False(gate.Accepted);
+            Assert.True(gate.HasUsablePoint);
+            Assert.Equal(ForecastGateReason.UnrepresentableInterval, gate.Reason);
+            Assert.Null(gate.Interval);
+        }
+    }
 }

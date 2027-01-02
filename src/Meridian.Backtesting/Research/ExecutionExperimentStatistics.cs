@@ -50,9 +50,24 @@ internal static class ExecutionExperimentStatistics
         SessionEstimate? coverage = eligible.Length == 0 ? null : eligible.Length == rows.Count
             ? Estimate(covered) : new(covered.Average(), EvidenceWarning, null, null);
         var intervals = new IntervalDiagnostics(eligible.Length, (int)covered.Sum(), rows.Count(r => r.Gate.Accepted),
-            eligible.Length == 0 ? null : eligible.Average(r => 2m * r.Gate.Interval!.HalfWidth), coverage);
+            MeanWidth(eligible), coverage);
         return new(design, calibration, assumptions, rows, summary.AsReadOnly(), attribution, intervals,
             balance, TimeSpan.Zero);
+    }
+
+    // Both endpoints can fit even if their distance or the sum of widths cannot.
+    // Keep coverage in that case and withhold an out-of-range summary.
+    private static decimal? MeanWidth(ExecutionSessionResult[] eligible)
+    {
+        if (eligible.Length == 0)
+            return null;
+        const decimal largestHalf = (decimal.MaxValue - 1m) / 2m;
+        if (eligible.All(r => r.Gate.Interval!.HalfWidth <= largestHalf / eligible.Length))
+            return 2m * eligible.Average(r => r.Gate.Interval!.HalfWidth);
+        decimal mean = 0;
+        for (var i = 0; i < eligible.Length; i++)
+            mean += (eligible[i].Gate.Interval!.HalfWidth - mean) / (i + 1);
+        return mean <= largestHalf ? 2m * mean : null;
     }
 
     private static ExecutionArmSummary SummarizeArm(IReadOnlyList<ExecutionSessionResult> rows, ExecutionArm arm)

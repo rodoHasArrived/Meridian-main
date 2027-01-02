@@ -210,4 +210,33 @@ public sealed class ExecutionExperimentTests
             Assert.Equal(40, row.Trials[ReferenceWithSignal].FirstRequested);
         });
     }
+
+    [Fact]
+    public void NumericGapsRetainPairedSessionsAndFallBackWithoutSuppressingTheUngatedPoint()
+    {
+        var tape = new[] { Session(0, 1, 1), Session(1, 1, 4, decimal.MaxValue),
+            Session(2, 1, decimal.MaxValue), Session(3, 1, 1) };
+        var fit = ConformalCalibration.Fit(Split with { MinimumSamples = 1, Coverage = 0.5m },
+            [new(new(Split.ModelVersion, Test.AddDays(-2), 0m, 1m), Test.AddDays(-1), 2m)]);
+        var result = ExecutionExperiment.Run(tape, Design, fit, Costs);
+        Assert.Equal(3, result.Sessions.Count);
+        Assert.Equal(1, result.Intervals.Eligible);
+        Assert.Equal(StrategyInferenceStatus.EvidenceWarning, result.Intervals.Coverage!.Status);
+        Assert.All(result.Sessions.Take(2), row =>
+        {
+            Assert.Equal(ForecastGateReason.UnrepresentableInterval, row.Gate.Reason);
+            Assert.Equal(50, row.Trials[Conformal].FirstRequested);
+            Assert.Equal(75, row.Trials[Adaptive].FirstRequested);
+        });
+    }
+
+    [Fact]
+    public void RepresentableEndpointsRetainCoverageEvenWhenFullWidthCannotBeReported()
+    {
+        var tape = new[] { Session(0, 1, 1), Session(1, 1, 0, decimal.MaxValue) };
+        var result = ExecutionExperiment.Run(tape, Design, Fit(), Costs);
+        Assert.Equal(ForecastGateReason.TooWide, result.Sessions.Single().Gate.Reason);
+        Assert.Equal(1, result.Intervals.Covered);
+        Assert.Null(result.Intervals.MeanWidthBps);
+    }
 }

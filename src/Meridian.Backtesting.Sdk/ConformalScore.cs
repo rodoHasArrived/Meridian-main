@@ -28,7 +28,10 @@ internal readonly record struct ConformalScore(BigInteger Error, BigInteger Scal
 
     public int CompareTo(ConformalScore other) => (Error * other.Scale).CompareTo(other.Error * Scale);
 
-    internal decimal Width(decimal scale)
+    internal static bool BoundsFit(decimal point, decimal halfWidth) =>
+        BigInteger.Abs(Units(point)) + Units(halfWidth) <= Largest * One;
+
+    internal decimal? Width(decimal scale)
     {
         var numerator = Error * Units(scale);
         var denominator = Scale;
@@ -40,6 +43,6 @@ internal readonly record struct ConformalScore(BigInteger Error, BigInteger Scal
                     (int)(uint)(value >> 64), false, (byte)digits);
             denominator *= 10;
         }
-        throw new OverflowException("Prediction width exceeds decimal range.");
+        return null;
     }
 }

@@ -95,7 +95,10 @@ public static class ExecutionExperiment
         var signedHalf = session.Shares / 2;
         var reference = new ExecutionPlan(session.Scenario.Symbol, CarryExecutionAlgorithm.Twap, session.Shares,
             [new(session.Start, signedHalf, null, half), new(session.Second, signedHalf, null, half)], "offline TWAP");
-        var change = session.Reference * adverseBps / 10_000m;
+        // Avoid overflow in the intermediate product without rounding small prices to zero.
+        var change = session.Reference >= 1m
+            ? session.Reference / 10_000m * adverseBps
+            : session.Reference * adverseBps / 10_000m;
         ExecutionForecast Forecast(DateTimeOffset at, decimal cost) =>
             new(at, cap, cap, session.Reference, cost, impact);
         var proposal = ExecutionOptimizer.Replan(reference,

@@ -116,6 +116,9 @@ var gate = fit.Evaluate(pointForecast, decisionTime, TimeSpan.FromMinutes(1), ma
 The score is absolute error divided by the supplied positive scale. The one-based rank is
 `ceil((n + 1) * Coverage)`. The fit stores the selected ratio, compares without intermediate
 division and rounds half-widths outward to decimal precision. `Quantile` is for display.
+A score outside decimal range has a null display value but can still produce a finite scaled interval.
+When a half-width or endpoint cannot fit, the gate reports `UnrepresentableInterval` and withholds
+the interval from coverage. The experiment retains the session and uses TWAP for the gated arm.
 If there are too few rows or the rank exceeds n, no finite interval is issued. The method version
 identifies the calculation. Retain the split, source data version and input rows for reproduction.
 
