@@ -353,6 +353,29 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityBondCalculationSupport["SecurityBondCalculationSupport"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityBondReadinessDto["SecurityBondReadinessDto"] {
+        +DateTimeOffset AsOf
+        +string? CouponKind
+        +string? FundProfileId
+        +DateTimeOffset KnownAt
+        +Guid SecurityId
+        +long? SecurityVersion
+        +DateTimeOffset? TermsRecordedAt
+        +DateTimeOffset? TermsValidFrom
+        +IReadOnlyList~SecurityBondWorkflowAssessmentDto~ Workflows
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityBondReadinessStatus["SecurityBondReadinessStatus"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityBondWorkflow["SecurityBondWorkflow"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityBondWorkflowAssessmentDto["SecurityBondWorkflowAssessmentDto"] {
+        +string Code
+        +DateTimeOffset? EvidenceAsOf
+        +string? ModelVersion
+        +string Reason
+        +SecurityBondReadinessStatus Status
+        +SecurityBondWorkflow Workflow
+    }
     Meridian_Contracts_SecurityMaster_SecurityAliasDto --> Meridian_Contracts_SecurityMaster_SecurityAliasScope
     Meridian_Contracts_SecurityMaster_SecurityAppliedTerms --> Meridian_Contracts_SecurityMaster_SecurityAppliedTermsBasis
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
@@ -393,4 +416,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
     Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermRole
     Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint --> Meridian_Contracts_SecurityMaster_SecurityAssetTermEditorKind
+    Meridian_Contracts_SecurityMaster_SecurityBondReadinessDto --> Meridian_Contracts_SecurityMaster_SecurityBondWorkflowAssessmentDto
+    Meridian_Contracts_SecurityMaster_SecurityBondWorkflowAssessmentDto --> Meridian_Contracts_SecurityMaster_SecurityBondReadinessStatus
+    Meridian_Contracts_SecurityMaster_SecurityBondWorkflowAssessmentDto --> Meridian_Contracts_SecurityMaster_SecurityBondWorkflow
 ```
