@@ -99,6 +99,36 @@ dotnet run -c Release --project benchmarks/Meridian.Benchmarks -- --filter '*Pas
 The optimizer benchmark measures one or eight independent parents at 10, 50 and
 100 intervals. It assumes no cross-impact. Synthetic times do not set live budgets.
 
+## Frozen conformal intervals (EX-MATH-07)
+
+[ConformalCalibration](ConformalCalibration.cs) evaluates offline point forecasts in any consistent
+unit. Train the named model outside the library. Record the last training label in `TrainingThrough`.
+Supply strictly chronological forecasts from that frozen model, each available after training and
+before its own outcome. Every calibration outcome must be known strictly before `TestFrom`.
+Choose the sample minimum, target marginal coverage, freshness and width thresholds before testing.
+
+```csharp
+var split = new ConformalSplit("return-10m/1", trainingThrough, testFrom, 0.90m, 100);
+var fit = ConformalCalibration.Fit(split, calibrationRows);
+var gate = fit.Evaluate(pointForecast, decisionTime, TimeSpan.FromMinutes(1), maximumHalfWidth: 5m);
+```
+
+The score is absolute error divided by the supplied positive scale. The one-based rank is
+`ceil((n + 1) * Coverage)`. The fit stores the selected ratio, compares without intermediate
+division and rounds half-widths outward to decimal precision. `Quantile` is for display.
+A score outside decimal range has a null display value but can still produce a finite scaled interval.
+When a half-width or endpoint cannot fit, the gate reports `UnrepresentableInterval` and withholds
+the interval from coverage. The experiment retains the session and uses TWAP for the gated arm.
+If there are too few rows or the rank exceeds n, no finite interval is issued. The method version
+identifies the calculation. Retain the split, source data version and input rows for reproduction.
+
+Use the reference schedule unless `Accepted` is true. Missing, stale, future, wrong-version or
+invalid-scale inputs cannot pass. Wide intervals remain in the coverage denominator. Only the
+ungated comparator can use a valid point without a usable scale. No gate authorizes an order.
+The caller owns units, predictor provenance and point-in-time feature construction. Exchangeable
+errors support marginal coverage. Dependent prices and regime changes require held-out checks.
+See the [paired replay example](../Meridian.Backtesting/README.md#paired-execution-experiments-ex-math-06-and-ex-math-07).
+
 ## Strategy definitions
 
 `Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
