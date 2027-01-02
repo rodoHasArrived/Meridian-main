@@ -18,8 +18,8 @@ const listing: StrategyBuilderBarVersions = {
   bars: [{
     symbol: "AAPL", session: "2024-01-02", source: "STOOQ", priceBasis: "Raw",
     versions: [
-      { open: 184, high: 186, low: 183, close: 185, volume: 0, volumeStatus: "Unavailable", receivedAtUtc: null, used: false, afterCutoff: false },
-      { open: 184, high: 187, low: 183, close: 186.5, volume: 1200, exactVolume: "1200.0000000000000001", receivedAtUtc: "2026-12-24T10:00:00Z", used: true, afterCutoff: false }
+      { open: 184, high: 186, low: 183, close: 185, volume: 1000, receivedAtUtc: null, used: false, afterCutoff: false },
+      { open: 184, high: 187, low: 183, close: 186.5, volume: 1200, receivedAtUtc: "2026-12-24T10:00:00Z", used: true, afterCutoff: false }
     ]
   }]
 };
@@ -94,10 +94,29 @@ describe("Revised daily bars", () => {
     expect(old).toHaveTextContent("Receipt time not recorded");
     expect(within(old).queryByText("Used")).not.toBeInTheDocument();
     expect(latest).toHaveTextContent("Close 186.50");
-    expect(screen.getByText(/volume unavailable/i)).toBeInTheDocument();
-    expect(latest).toHaveTextContent("volume 1200.0000000000000001");
     expect(within(latest).getByText("Used")).toBeInTheDocument();
     expect(within(table).getByText("As traded")).toBeInTheDocument();
+  });
+
+  it("distinguishes missing, inapplicable, zero and exact fractional volume across revisions", async () => {
+    const bar = listing.bars[0];
+    const unmeasured = { ...bar.versions[0], volume: 0 };
+    list.mockResolvedValueOnce({ changedSessions: 1, bars: [
+      { ...bar, versions: [
+        { ...unmeasured, volumeStatus: "Unavailable" },
+        { ...unmeasured, volumeStatus: "NotApplicable" },
+        { ...unmeasured, volumeStatus: "Available" },
+        { ...bar.versions[1], exactVolume: "1200.0000000000000001" }
+      ] }
+    ] });
+    render(<ChangedBarsPanel form={dated} symbols={["AAPL"]} />);
+    await check();
+
+    const [missing, inapplicable, zero, fractional] = within(await screen.findByRole("table")).getAllByRole("listitem");
+    expect(missing).toHaveTextContent("Volume unavailable");
+    expect(inapplicable).toHaveTextContent("Volume not applicable");
+    expect(zero).toHaveTextContent("Volume 0");
+    expect(fractional).toHaveTextContent("Volume 1200.0000000000000001");
   });
 
   it("keeps distinct feeds and decimal revisions when the displayed prices are unchanged", async () => {

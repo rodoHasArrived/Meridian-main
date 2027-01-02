@@ -1160,6 +1160,13 @@ describe("strategy-screen view model", () => {
     ]);
   });
 
+  it("counts the history engine identifier and the recent-run display name as one engine", () => {
+    const summary = buildRunHistorySummary([{ ...runs[0]!, engine: "MeridianNative" }, ...runs.slice(1)]);
+
+    expect(summary.engineCoverageText).toBe("2 normalized engines: Lean, Meridian Native");
+    expect(summary.cards.find(card => card.id === "engine-coverage")?.value).toBe("2");
+  });
+
   it("keeps pair-selection continuity when compare returns empty rows", () => {
     const state = buildStrategyRunLibraryState({
       runs,

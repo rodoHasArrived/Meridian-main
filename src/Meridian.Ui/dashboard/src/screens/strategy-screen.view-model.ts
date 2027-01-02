@@ -1380,7 +1380,9 @@ export function buildStrategyLoadingState(): StrategyLoadingState {
 
 export function buildRunHistorySummary(runs: StrategyRunRecord[]): StrategyRunHistorySummaryState {
   const modeCounts = countBy(runs, (run) => run.mode.toLowerCase());
-  const engines = distinctFormattedValues(runs.map((run) => run.engine));
+  // Retained history supplies an enum name while recent runs supply a display name.
+  const engines = distinctFormattedValues(runs.map(({ engine }) =>
+    engine === "MeridianNative" ? "Meridian Native" : engine));
   const completedCount = runs.filter((run) => run.status === "Completed").length;
   const liveAdjacentCount = runs.filter((run) => isLiveAdjacentMode(run.mode)).length;
   const backtestCount = modeCounts.get("backtest") ?? 0;
