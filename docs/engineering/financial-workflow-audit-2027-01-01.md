@@ -1,11 +1,18 @@
 # Inspecting retained evidence from opening balances to month close
 
-Reviewed 2027-01-01. The initial origin/main baseline was `5e0aac67a3fa4e960311f2983a46a8536db45e26`.
+Reviewed 2027-01-01 and refreshed 2027-01-02. The initial origin/main baseline was `5e0aac67a3fa4e960311f2983a46a8536db45e26`.
 The follow-up review includes `a4a112350bef9ae0bb7c0767342d048ecc3624f4` after #5137 (retained research
 inputs) and #5135 (CI evidence). Neither changed the month reader, the lock store or the browser path.
-The final review uses `ecb0945c27d3e6a6093a9f1e712e168f6403d3bb`. It includes the migration inventory
+The first implementation used `ecb0945c27d3e6a6093a9f1e712e168f6403d3bb`. It includes the migration inventory
 in #5140, booked and available cash in #5141, balance snapshot sweeps in #5142, historical coverage
 in #5139 and principal paydown terms in #5134. Those five merges did not touch this workflow.
+
+The latest reviewed origin/main is `53c17e75172fceb08ee919cfc1ad38d03cc27fd8`. I compared the 269 changed
+paths across 11 merges, including #5136 on tenant reader rollout and #5147 on physical recovery. The changes
+to stock prices (#5148), price selection (#5149) and storage measurements (#5143) do not change the
+configured-symbol contract. The explicit brokerage capabilities in #5146 do not supply an independent
+match between an external account and an opening file. The earlier operator evidence uses synthetic
+records from the preceding build. The draft PR distinguishes reruns on the updated branch.
 Level 2, synthetic data only.
 The review samples high-value paths under W15. It does not certify every screen or provider.
 [Opening balances](../operators/account-opening.md#review-and-post) · [Month procedure](../operators/monthly-close.md#inspect-a-locked-month) · [Entity books plan](plans/entity-books-plan.md) · [Close model](../ai/context/accounting-context.md)
@@ -49,8 +56,10 @@ produce new lock evidence here.
   trades, #5106 on proposed sales, #5057 on research comparison and #5058 on historical requests. This batch
   leaves those financial rules alone. A later file comparison against #5150 (handoff export), #5151
   (asset and liability inputs), #5152 (general ledger differences) and #5153 (execution costs) found no
-  shared files. #5149 shared the generated dependency manifest. The expanded design smoke test also
-  depends on fixture corrections under review in #5145. The draft PR records the separate checks.
+  shared files. All four have since merged. The payment precision work in #5151 still requires a
+  second retained run ID for comparison (16). The general ledger offset review in #5152 concerns the
+  reconciliation investigation. It does not expose the export package manifest (17). #5149 shared the
+  generated dependency manifest. #5145 updated the shell, Strategy and browser tests.
 - The browser is the lead client. `src/Meridian.Wpf/Views/AccountingConfigurePage.xaml` wires the separate
   audit-chain check through `ViewModels/Accounting/AuditChainIntegrityViewModel.VerifyAsync` and
   `Services/AccountingAuditIntegrityApiClient`. Its amount proof drawer shows a comparative digest.
@@ -74,11 +83,11 @@ produce new lock evidence here.
   simulated. `settings-owned-provider-credentials.tsx` distinguishes unavailable verification from a verified
   credential. Keep those distinctions. Preserve raw snapshot reads and existing deep links for existing consumers.
   Document ingestion, live trading and production records were excluded.
-- The standard browser check encountered a second retained-history case. The fixture serves recent strategy
-  runs only. On the clean baseline, Strategy disclosed that full history was unavailable. Retry sent another
-  GET and kept the displayed results. The browser check now requires that behavior for this specific
-  fixture-only 501. No production data or Strategy behavior changed. The command palette test waits for both
-  debounced searches and supplies empty read-only results for the exact keyboard scenario.
+- Before #5145, Strategy disclosed that the fixture lacked full history. Retry sent another GET and
+  kept the four displayed results. The merged fixture now supplies empty history and an empty receipt
+  queue for the test book. The updated branch preserves the Strategy library check and drops the temporary
+  exception for that 501. The command palette test waits for both debounced searches and supplies empty
+  read-only results for the exact keyboard scenario. No production Strategy behavior changed here.
 - A synthetic login with market-data access used a real `ConfigStore` containing `ZZAUTO` and `XXTEMP`.
   On the compiled workstation before the lookup fix, entering `ZZA` and retrying sent `?query=ZZA`.
   `SymbolEndpoints.cs` reads `q`, so it echoed an empty query and returned both configured symbols in

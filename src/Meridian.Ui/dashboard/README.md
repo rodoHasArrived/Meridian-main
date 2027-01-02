@@ -4252,11 +4252,11 @@ loaded fonts, workspace navigation, proof-dialog keyboard behavior, density,
 native Accounting borders/selection, the populated Cash Ladder and Portfolio tools
 in light and dark, a forced Cash Ladder failure, and fresh accessibility scans.
 Requests the fixture server leaves unanswered are listed in `knownFixtureGaps` with
-the reason for each. Any other unanswered request fails the run. The Strategy overview has
-sample recent runs but no full run history. When the fixture reports this gap, the check
-requires the exact history request, a visible explanation and a retry that keeps the
-loaded runs. A connected server's failure is still an error. The signed-in operator is
-synthetic and has no permissions. None of this is backend validation.
+the reason for each. Any other unanswered request fails the run. The keyboard check
+keeps the command palette open until both searches for `portfolio` return. Its
+read-only fixture supplies empty results for the exact symbol and record queries.
+The signed-in operator is synthetic and has no permissions. These checks establish
+navigation and request behavior. They do not verify the backend or any provider.
 
 The full PR #3501 adoption review is recorded in
 `Meridian Design System/api/project-compatibility.json`. It covers every browser
