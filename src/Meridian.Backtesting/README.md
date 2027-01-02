@@ -977,6 +977,61 @@ calling the same API. Its labels, validation and error text come from
 `settings-cost-and-fill-presets.form.ts` mirrors. The WPF Backtest page still runs with the request
 defaults and does not record a preset.
 
+### Paired execution experiments (EX-MATH-06 and EX-MATH-07)
+
+[ExecutionExperiment.Run](Research/ExecutionExperiment.cs) compares two-slice schedules offline.
+Pass ordered, non-overlapping sessions in one symbol and currency. Each has an even signed parent,
+a common decision price, two submission times, historical depth frames and a horizon mark. The
+forecast predicts the price return from reference to mark in basis points before adjusting for side.
+Supply the first VWAP volume weight from information known at the start. Actual fills, future volumes
+and the mark cannot determine the schedule. The [calibration](../Meridian.Backtesting.Sdk/README.md#frozen-conformal-intervals-ex-math-07)
+precedes all sessions, including the first `PlaceboLag` held-out sessions reserved for lag history.
+
+```csharp
+using Meridian.Backtesting.Research;
+using Meridian.Backtesting.Sdk;
+using Meridian.Execution.PaperMatching;
+
+var fit = ConformalCalibration.Fit(split, calibrationRows);
+var design = new ExecutionDesign("depth-release/1", TimeSpan.FromMinutes(1), 5m,
+    new(BlockLength: 5, Replications: 4999, Seed: 77), PlaceboLag: 2, ReferenceTilt: 0.10m);
+var fills = new ExecutionAssumptions(TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1),
+    QueueAhead: 0.25m, Participation: 0.10m, Levels: 3, FeePerShare: 0.01m);
+var report = ExecutionExperiment.Run(sessions, design, fit, fills);
+var stressed = ExecutionExperiment.Run(sessions, design, fit, fills with { QueueAhead = 0.5m });
+```
+
+Choose all inputs before replay. Each arm independently starts with the same account and frame tape.
+`ExecutionComparison.Run` applies IOC depth, latency, fees and funds checks. Its `Study` measures
+both children from the same decision price and values missed shares at the horizon. Misses stay in
+the sample. No retry, live order, ledger entry or strategy promotion occurs.
+
+| Arm | First child, as a share of the parent before whole-share rounding |
+| --- | --- |
+| A Twap | Half |
+| B ReferenceWithSignal | Half plus or minus the reference tilt. Zero by default makes B a fixed-schedule negative control |
+| C MatchedControl | Same two requested sizes as D, in seeded random order |
+| D Adaptive | Half plus the adaptive tilt for an adverse forecast, minus for favorable, unchanged for zero or missing |
+| E ShiftedPlacebo | D's rule using an earlier point, without wrapping across the sample |
+| Vwap | Prior volume weight, rounded and bounded to leave a positive second child |
+| Conformal | D when the gate accepts, otherwise A |
+| Mpc | Two-period ExecutionOptimizer with the same child cap, forecast delay cost and quadratic impact. The second request is the remaining planned size |
+
+Positive savings favor the alternative. Activity is A minus C, signal is A minus B and their interaction
+reconciles both to A minus D. Shapley shares split the interaction equally. Compare C minus D for signal
+value at matched requested activity and E minus D for sensitivity to timing. Matching controls intended
+volume and intensity, though exposure through time can differ. Inspect `Balance` for missing forecasts,
+placebo size differences and realized fill mismatches. Affected control contrasts retain means and
+withhold bounds. Serial dependence can preserve information in lagged forecasts.
+
+Costs are bps of requested decision notional. The summaries report equally weighted session means,
+sample variance, nearest-rank p95, total traded notional, fully completed session fraction and pooled
+share fill fraction. Paired means use 12 decimal places. Pointwise circular block intervals reuse
+the same seeded session draws. Check status before interpreting bounds. Small, constant or degenerate
+samples provide no reliable interval. Coverage includes rejected wide intervals and reports gaps.
+Neither the intervals nor the [synthetic tests](../../tests/Meridian.Backtesting.Tests/ExecutionExperimentTests.cs)
+establish performance on a specific market.
+
 ### Controlled strategy attribution and paired comparisons
 
 Use [StrategyStudy](StrategyBuilder/StrategyStudyModels.cs) with completed native
