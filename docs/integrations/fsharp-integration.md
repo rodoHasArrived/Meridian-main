@@ -83,7 +83,10 @@ Version 2 requires unique priorities, distinct source keys and nonnegative age l
 If quotation metadata is supplied, the basis, convention, status, settlement date and
 settlement basis must be complete and agree with the price unit. A malformed latest
 quote stays visible as `InvalidQuotation` with no comparison percentage. It cannot
-corroborate another price or support close approval. A selected currency that cannot
+corroborate another price or support close approval. Tied quotes from one source
+can conflict. A close checks the price, units, quotation, currency and dispersion
+of all retained observations, including rows present only in `QualityEvidence.Sources`.
+A selected currency that cannot
 be expressed in the security's currency gets `UnsupportedCurrency` and no median.
 Consensus in the wrong currency cannot authorize a risk reference. The exact GBX
 conversion for GBP instruments remains available. Closing a book still requires a
@@ -190,8 +193,19 @@ from 1 through 12. Use the same face basis for prices and payments. For example,
 `solveYield 100m [0.5m, 105m] 2` returns approximately `Ok 0.10m`. The annual rate
 is a fraction. Negative yields are valid when the discount base stays positive.
 
-The F# adapter calls `BondPricingMath.TrySolveYield`, which brackets the yield and
-reprices the rounded result. An invalid schedule, unbracketed target or excessive
+For new F# yield and scenario calculations, retain `bond-pricing-math-v2` with the
+inputs. `SecurityCalculations.YieldModelVersion` and `FixedIncome.BondPricingModelVersion`
+expose that identity. `BondPricingMathV2` validates the entire schedule before
+removing zero payments. It delegates to the shared pricing and yield routines
+and only publishes a solved rate after repricing the rounded result.
+
+The original `BondPricingMath` entry points keep `bond-pricing-math-v1` semantics
+for retained analytics versions 1 through 3, settlement replay and lot calculations.
+A v1 computation can refuse a price if a zero row has an unsupported discount
+factor. Reproduce those decisions with the recorded model. Always check the
+return value before using a v1 rate.
+
+An invalid schedule, unbracketed target or excessive
 price residual returns `Error` with a reason. `purchaseYield` and `bookYield` preserve
 their option return type. Zero payments contribute neither discounted value nor
 sensitivity and cannot restrict the simple-yield domain. Every row still needs

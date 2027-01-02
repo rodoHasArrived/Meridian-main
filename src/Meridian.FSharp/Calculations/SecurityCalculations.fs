@@ -234,6 +234,10 @@ module SecurityCalculations =
     // Yield solvers
     // -----------------------------------------------------------------------
 
+    /// Pricing identity to retain with purchase and book yield inputs.
+    [<Literal>]
+    let YieldModelVersion = BondPricingMathV2.ModelVersion
+
     /// Nominal annual yield from a dirty price and (years from settlement, cash amount)
     /// pairs on the same basis. Retain the canonical solver's refusal for diagnostics.
     /// It validates the schedule and frequency, brackets the root and reprices the result.
@@ -246,7 +250,7 @@ module SecurityCalculations =
             |> Seq.map (fun (years, amount) -> BondPricingCashFlow(amount, years))
             |> Seq.toArray
         let solved, annualYield, refusal =
-            BondPricingMath.TrySolveYield(flows, dirtyPrice, BondYieldConvention.NominalPeriodic, compoundingFrequency)
+            BondPricingMathV2.TrySolveYield(flows, dirtyPrice, BondYieldConvention.NominalPeriodic, compoundingFrequency)
         if solved then Ok annualYield else Error refusal
 
     /// Purchase/amortization yield. Use solveYield to distinguish invalid inputs from

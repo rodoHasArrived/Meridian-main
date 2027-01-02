@@ -16,6 +16,10 @@ public sealed record BondPriceMeasures(
 /// Fractional powers use double precision; results are rounded to twelve decimal places and
 /// every solve is checked against its target price before it is reported as converged.
 /// </summary>
+/// <remarks>
+/// This model is frozen for the analytics and settlement receipts that name v1.
+/// New schedule calculations can use <see cref="BondPricingMathV2"/>.
+/// </remarks>
 public static class BondPricingMath
 {
     public const string ModelVersion = "bond-pricing-math-v1";
@@ -40,10 +44,6 @@ public static class BondPricingMath
         var secondDerivative = 0d;
         foreach (var flow in flows)
         {
-            // A zero coupon contributes neither price nor risk, even when the
-            // discount factor for its date would overflow.
-            if (flow.Amount == 0m)
-                continue;
             var time = (double)flow.TimeInYears;
             if (!DiscountMath.TryYieldFactor(y, time, convention, m, out var discount, out var modified, out var convexity))
             {
@@ -102,7 +102,7 @@ public static class BondPricingMath
         {
             BondYieldConvention.NominalPeriodic => -(double)paymentsPerYear,
             BondYieldConvention.AnnualEffective => -1d,
-            _ => -1d / (double)flows.Where(static flow => flow.Amount > 0m).Max(static flow => flow.TimeInYears)
+            _ => -1d / (double)flows.Max(static flow => flow.TimeInYears)
         };
         var low = lowerBound + Math.Max(Math.Abs(lowerBound) * 1e-12d, 1e-14d);
         var high = 1d;
@@ -131,18 +131,17 @@ public static class BondPricingMath
             else
                 high = mid;
         }
-        var candidate = Round(mid);
-        if (!TryPrice(flows, candidate, convention, paymentsPerYear, out var solved, out refusal)
+        annualYield = Round(mid);
+        if (!TryPrice(flows, annualYield, convention, paymentsPerYear, out var solved, out refusal)
             || Math.Abs(solved!.DirtyPrice - dirtyPrice) > Math.Max(0.00000001m, dirtyPrice * 0.000000001m))
         {
             refusal = "Yield solver did not converge to the requested price tolerance.";
             return false;
         }
-        annualYield = candidate;
         return true;
     }
 
-    private static bool Validate(IReadOnlyList<BondPricingCashFlow> flows, BondYieldConvention convention,
+    internal static bool Validate(IReadOnlyList<BondPricingCashFlow> flows, BondYieldConvention convention,
         int frequency, out string? refusal)
     {
         refusal = null;
@@ -161,8 +160,6 @@ public static class BondPricingMath
         var sum = 0d;
         foreach (var flow in flows)
         {
-            if (flow.Amount == 0m)
-                continue;
             if (!DiscountMath.TryYieldFactor(yield, (double)flow.TimeInYears, convention, frequency,
                     out var discount, out _, out _))
                 return double.PositiveInfinity;

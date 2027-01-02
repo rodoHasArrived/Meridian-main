@@ -14,6 +14,19 @@ public sealed partial class BondAnalyticsServiceTests
     private static readonly DateTimeOffset AsOf = new(2026, 1, 15, 0, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("bond-analytics-v1")]
+    [InlineData("bond-analytics-v2")]
+    public async Task RetainedAnalyticsVersions_KeepTheirOriginalPricingModel(string version)
+    {
+        var request = Request(yield: 0.05m) with { CalculationVersion = version };
+        var result = (await Service(Bond()).CalculateAsync(request))!;
+        result.Blockers.Should().BeEmpty();
+        result.ModelVersion.Should().Be(version);
+        result.Inputs.Single(input => input.Kind == "PricingModel").Key.Should().Be("bond-pricing-math-v1");
+        result.DirtyPrice.Should().BeApproximately(100m, 0.00000001m);
+    }
+
+    [Theory]
     [InlineData("FixedToFloat", "BondResetTermsRequired")]
     [InlineData("Convertible", "BondConversionTermsRequired")]
     public async Task UnsupportedStructures_NeverReportVanillaRisk(string subclass, string code)

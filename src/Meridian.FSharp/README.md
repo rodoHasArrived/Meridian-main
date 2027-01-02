@@ -25,7 +25,7 @@ This layer should keep functional domain calculations reusable and testable from
 
 - `Meridian.FSharp.fsproj` - main F# project boundary.
 - `Validation/ReplayAvailability.fs` checks receipt, exchange, provider and correction times and completed bars before tick conversion.
-- `Calculations/SecurityCalculations.fs` adapts purchase and book yields to the shared bracketed bond solver. Use `solveYield` for the refusal reason.
+- `Calculations/SecurityCalculations.fs` uses the shared bracketed bond solver through `BondPricingMathV2` for purchase and book yields. Retain `YieldModelVersion` with inputs and use `solveYield` for the refusal reason.
 - `Operations/OperationsContinuityRules.fs` - pure status precedence rules for Operations Continuity.
 - `Operations/ReportPackValidationRules.fs` - data-driven report-pack validation rules.
 - `Operations/SensitiveActionPolicy.fs` - pure sensitive-action approval and segregation-of-duties policy.

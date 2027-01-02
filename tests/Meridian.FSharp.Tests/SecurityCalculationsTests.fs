@@ -262,7 +262,7 @@ let ``Yield refusal retains the shared calculator's diagnostics and both compati
           102.6m, [ 0.001m, 100m ], 1
           1m, [ 1m, Decimal.MaxValue ], 1 ] do
         let schedule = flows |> List.map (fun (time, amount) -> BondPricingCashFlow(amount, time)) |> List.toArray
-        let ok, _, reason = BondPricingMath.TrySolveYield(schedule, price, BondYieldConvention.NominalPeriodic, frequency)
+        let ok, _, reason = BondPricingMathV2.TrySolveYield(schedule, price, BondYieldConvention.NominalPeriodic, frequency)
         Assert.False(ok)
         Assert.False(String.IsNullOrWhiteSpace(reason))
         Assert.Equal<Result<decimal,string>>(Error reason, SecurityCalculations.solveYield price flows frequency)
@@ -289,12 +289,12 @@ let ``Coupon schedules round trip through the shared solver and reprice within i
             [ for i in 1 .. periods ->
                   decimal i / decimal frequency, coupon + (if i = periods then 100m else 0m) ]
         let schedule = flows |> List.map (fun (t, a) -> BondPricingCashFlow(a, t)) |> List.toArray
-        let price y = BondPricingMath.TryPrice(schedule, y, BondYieldConvention.NominalPeriodic, frequency)
+        let price y = BondPricingMathV2.TryPrice(schedule, y, BondYieldConvention.NominalPeriodic, frequency)
         let ok, original, _ = price annualYield
         if not ok then false
         else
             let target = original.DirtyPrice
-            let solved, canonical, _ = BondPricingMath.TrySolveYield(schedule, target, BondYieldConvention.NominalPeriodic, frequency)
+            let solved, canonical, _ = BondPricingMathV2.TrySolveYield(schedule, target, BondYieldConvention.NominalPeriodic, frequency)
             let priced, check, _ = price canonical
             let bumped, higherRatePrice, _ = price (annualYield + 0.0001m)
             solved && priced && bumped && higherRatePrice.DirtyPrice < target &&
@@ -313,11 +313,11 @@ let ``Zero cash rows never change a price, sensitivity or recovered yield under 
         let cash = BondPricingCashFlow(100m, time)
         let padded = [| BondPricingCashFlow(0m, 2000m); cash; BondPricingCashFlow(0m, 0.01m) |]
         let roundTrip convention =
-            let price flows = BondPricingMath.TryPrice(flows, rate, convention, frequency)
+            let price flows = BondPricingMathV2.TryPrice(flows, rate, convention, frequency)
             let ok, original, _ = price [| cash |]
             let priced, measured, _ = price padded
             ok && priced && original = measured &&
-            (let solved, actual, _ = BondPricingMath.TrySolveYield(padded, original.DirtyPrice, convention, frequency)
+            (let solved, actual, _ = BondPricingMathV2.TrySolveYield(padded, original.DirtyPrice, convention, frequency)
              solved && abs (actual - rate) < 0.000001m)
         [ BondYieldConvention.Simple; BondYieldConvention.NominalPeriodic; BondYieldConvention.AnnualEffective ]
         |> List.forall roundTrip

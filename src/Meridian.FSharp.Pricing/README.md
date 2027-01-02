@@ -77,7 +77,10 @@ dividends. No discrete ex-date schedule is inferred.
 total variance within the grid, checks that variance does not fall with maturity at a
 fixed strike and refuses extrapolation. Callers still need to check strike convexity.
 
-`FixedIncome.Revalue` preserves the schedule's compounding convention. Clean price
+`FixedIncome.Revalue` uses `BondPricingMathV2` for both the baseline and shock.
+Retain `FixedIncome.BondPricingModelVersion` with scenario inputs. Zero payments
+must have valid dates and leave price, risk and the discount domain unchanged.
+The schedule keeps its compounding convention. Clean price
 equals dirty price less accrued interest. Rate and spread changes are in basis points.
 `FixedIncome.Discount` rebases stored factors at valuation. Equal short and long moves
 apply a parallel shift. A twist interpolates the shift between valuation and the final
