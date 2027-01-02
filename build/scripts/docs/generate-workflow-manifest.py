@@ -6,10 +6,14 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workflow_commands import parse_make_targets, script_paths
 
 HELP_BLOCK_START = "<!-- BEGIN AUTO-GENERATED: WORKFLOW-MANIFEST-HELP -->"
 HELP_BLOCK_END = "<!-- END AUTO-GENERATED: WORKFLOW-MANIFEST-HELP -->"
@@ -155,37 +159,6 @@ def collect_declared_commands(workflows: list[dict[str, Any]]) -> list[WorkflowR
             if command:
                 refs.append(WorkflowRef(workflow_id=workflow_id, command=command))
     return refs
-
-
-def parse_make_targets(repo_root: Path) -> set[str]:
-    makefiles = sorted((repo_root / "make").glob("*.mk"))
-    makefiles.append(repo_root / "Makefile")
-
-    targets: set[str] = set()
-    target_pattern = re.compile(r"^([A-Za-z0-9_.-]+):")
-    for makefile in makefiles:
-        if not makefile.exists():
-            continue
-        for line in makefile.read_text(encoding="utf-8", errors="replace").splitlines():
-            match = target_pattern.match(line)
-            if not match:
-                continue
-            target = match.group(1)
-            if target in {".PHONY", ".DEFAULT_GOAL"}:
-                continue
-            targets.add(target)
-    return targets
-
-
-def parse_script_paths(repo_root: Path) -> set[str]:
-    tracked: set[str] = set()
-    for base in (repo_root / "scripts", repo_root / "build" / "scripts"):
-        if not base.exists():
-            continue
-        for path in base.rglob("*"):
-            if path.suffix.lower() in {".py", ".ps1", ".sh"}:
-                tracked.add(path.relative_to(repo_root).as_posix())
-    return tracked
 
 
 def command_make_target(command: str) -> str | None:
@@ -374,7 +347,9 @@ def main() -> int:
     declared_scripts = sorted({script for ref in declared if (script := command_script_path(ref.command))})
 
     existing_make = parse_make_targets(repo_root)
-    existing_scripts = parse_script_paths(repo_root)
+    existing_scripts = {
+        path for path in script_paths(repo_root) if Path(path).suffix.lower() in {".py", ".ps1", ".sh"}
+    }
 
     missing_make = [target for target in declared_make if target not in existing_make]
     missing_scripts = [script for script in declared_scripts if script not in existing_scripts]

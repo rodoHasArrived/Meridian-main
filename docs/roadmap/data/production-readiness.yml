@@ -496,7 +496,7 @@ items:
   title: Resolve unused dashboard and maintenance surfaces
   status: open
   release_status: open
-  remaining_gate: Prove reference/startup graphs before archiving the inline dashboard or wiring/archiving unused health/maintenance services.
+  remaining_gate: ProviderHealthService and ScheduledMaintenanceService were removed in 1fe146573f. Check PortablePackagerService callers before retiring shared ArchiveHealthService. Verify inline dashboard consumers and preserve login, startup, styles and WPF archive health.
   decision_ids: []
   evidence_links: []
   pr_references: []
@@ -507,7 +507,7 @@ items:
   title: Remove obsolete execution and strategy lifecycle surfaces
   status: in_progress
   release_status: open
-  remaining_gate: 'Static WPF BacktestService singleton removed (#4110); translated IOrderGateway update stream, duplicate ExecutionMode/OrderStatus and PositionLotSelector removed (#4242). Remaining: orphan StrategyLifecycleManager, in-memory promotion scaffold and promotion compatibility surface.'
+  remaining_gate: 'Static WPF BacktestService singleton removed (#4110); translated IOrderGateway update stream, duplicate ExecutionMode/OrderStatus and PositionLotSelector removed (#4242). UiServer uses StrategyLifecycleManager. Review in-memory promotion and compatibility after PRD-006 and PRD-106.'
   decision_ids: []
   evidence_links: []
   pr_references:

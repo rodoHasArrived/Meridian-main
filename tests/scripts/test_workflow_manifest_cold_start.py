@@ -80,6 +80,25 @@ class WorkflowManifestColdStartTests(unittest.TestCase):
         self.assertEqual('clean', report['status'])
         self.assertFalse(any(report['governance'].values()))
 
+    def test_manifest_checks_declared_commands_but_excludes_data_from_script_candidates(self):
+        for path in self.outer_outputs:
+            self.write(path, '{}')
+        self.write('make/docs.mk', 'docs.check: build\n')
+        self.write('scripts/check.sh', 'exit 0')
+        self.write('build/scripts/probe.py', '')
+        self.write('scripts/input.json', '{}')
+        self.workflow['executionCommands'] = ['make docs.check', 'bash scripts/check.sh']
+        self.write(self.manifest_args.manifest, json.dumps({'workflows': [self.workflow]}))
+        self.assertEqual(0, self.run_manifest())
+        drift = (self.root / self.outputs[1]).read_text()
+        self.assertIn('build/scripts/probe.py', drift)
+        self.assertNotIn('scripts/input.json', drift)
+
+        (self.root / 'scripts/check.sh').unlink()
+        self.assertEqual(1, self.run_manifest())
+        report = json.loads((self.root / self.outputs[0]).read_text())
+        self.assertEqual(['scripts/check.sh'], report['missing']['scriptPaths'])
+
     def test_real_missing_upstream_artifact_still_fails(self):
         for path in self.outer_outputs:
             self.write(path, '{}\n')

@@ -13,6 +13,9 @@ from pathlib import Path
 from typing import Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "build/scripts/docs"))
+from workflow_commands import parse_make_targets, script_paths
+
 DOC_GLOBS = (
     "docs/HELP.md",
     "docs/development/*.md",
@@ -57,39 +60,10 @@ class Finding:
 class ParityChecker:
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.known_make_targets = self._collect_make_targets()
-        self.known_scripts = self._collect_scripts()
+        self.known_make_targets = parse_make_targets(root)
+        self.known_scripts = script_paths(root)
         self.known_projects = self._collect_csproj_paths()
         self.known_cli_flags = self._collect_cli_flags_from_source()
-
-    def _collect_make_targets(self) -> set[str]:
-        makefile = self.root / "Makefile"
-        targets: set[str] = set()
-        for path in [makefile, *(self.root / "make").glob("*.mk")]:
-            if not path.exists():
-                continue
-            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-                stripped = line.strip()
-                if stripped.startswith("#"):
-                    continue
-                match = re.match(r"^([A-Za-z0-9_.-]+):", stripped)
-                if not match:
-                    continue
-                target = match.group(1)
-                if target in {".PHONY", ".DEFAULT_GOAL"}:
-                    continue
-                targets.add(target)
-        return targets
-
-    def _collect_scripts(self) -> set[str]:
-        scripts: set[str] = set()
-        for path in (self.root / "scripts").rglob("*"):
-            if path.is_file():
-                scripts.add(str(path.relative_to(self.root)).replace("\\", "/"))
-        for path in (self.root / "build" / "scripts").rglob("*"):
-            if path.is_file():
-                scripts.add(str(path.relative_to(self.root)).replace("\\", "/"))
-        return scripts
 
     def _collect_csproj_paths(self) -> set[str]:
         paths: set[str] = set()
@@ -104,16 +78,17 @@ class ParityChecker:
         return paths
 
     def _collect_cli_flags_from_source(self) -> set[str]:
-        flags: set[str] = set()
-        roots = [self.root / "src" / "Meridian", self.root / "src" / "Meridian.Application"]
-        for source_root in roots:
-            if not source_root.exists():
-                continue
-            for path in source_root.rglob("*.cs"):
-                text = path.read_text(encoding="utf-8", errors="replace")
-                for match in FLAG_RE.findall(text):
-                    flags.add(match)
-        flags.update({"--help"})
+        return self._flags_in(
+            path
+            for name in ("Meridian", "Meridian.Application")
+            for path in (self.root / "src" / name).rglob("*.cs")
+        )
+
+    @staticmethod
+    def _flags_in(sources: Iterable[Path]) -> set[str]:
+        flags = {"--help"}
+        for path in sources:
+            flags.update(FLAG_RE.findall(path.read_text(encoding="utf-8", errors="replace")))
         return flags
 
     def discover_doc_files(self) -> list[Path]:
@@ -187,7 +162,7 @@ class ParityChecker:
     def validate_example(self, example: CommandExample) -> list[Finding]:
         findings: list[Finding] = []
         try:
-            tokens = shlex.split(example.text)
+            tokens = shlex.split(example.text, comments=True)
         except ValueError:
             return [self.classify(example, "Could not parse command line syntax.", None)]
         if not tokens:
@@ -223,15 +198,30 @@ class ParityChecker:
     def _validate_dotnet(self, example: CommandExample, tokens: list[str]) -> list[Finding]:
         findings: list[Finding] = []
 
-        for i, token in enumerate(tokens):
-            if token == "--project" and i + 1 < len(tokens):
-                project = tokens[i + 1]
-                if not PLACEHOLDER_RE.match(project) and project not in self.known_projects:
-                    suggestion = self._closest(project, self.known_projects)
-                    findings.append(self.classify(example, f"Project path `{project}` does not exist.", suggestion))
+        # Only arguments before the separator select the executable.
+        sep = tokens.index("--") if "--" in tokens else len(tokens)
+        flags = self.known_cli_flags
+        for i, token in enumerate(tokens[:sep]):
+            if token not in {"--project", "--file"}:
+                continue
+            if i + 1 >= sep:
+                return [self.classify(example, f"Missing path for {token}.", None)]
+            target = tokens[i + 1].removeprefix("./")
+            if PLACEHOLDER_RE.match(target):
+                continue
+            path = self.root / target
+            if token == "--file":
+                if (path.suffix != ".cs" or not path.resolve().is_relative_to(self.root.resolve())
+                        or not path.is_file()):
+                    return [self.classify(example, f"Invalid C# file path `{target}`.", None)]
+                flags = self._flags_in([path])
+            elif target not in self.known_projects:
+                suggestion = self._closest(target, self.known_projects)
+                return [self.classify(example, f"Project path `{target}` does not exist.", suggestion)]
+            elif target != "src/Meridian/Meridian.csproj" and sep < len(tokens):
+                flags = self._flags_in(path.parent.rglob("*.cs"))
 
-        if "--" in tokens:
-            sep = tokens.index("--")
+        if sep < len(tokens):
             cli_tokens = tokens[sep + 1 :]
             for token in cli_tokens:
                 if not token.startswith("--"):
@@ -239,8 +229,8 @@ class ParityChecker:
                 if PLACEHOLDER_RE.match(token):
                     continue
                 flag_name = token.split("=", 1)[0]
-                if flag_name not in self.known_cli_flags:
-                    suggestion = self._closest(flag_name, self.known_cli_flags)
+                if flag_name not in flags:
+                    suggestion = self._closest(flag_name, flags)
                     findings.append(self.classify(example, f"CLI flag `{flag_name}` not found in current CLI options.", suggestion))
         return findings
 

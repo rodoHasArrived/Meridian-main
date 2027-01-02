@@ -8,28 +8,14 @@ import re
 import sys
 from pathlib import Path
 
+from workflow_commands import parse_make_targets
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
-MAKE_TARGET_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_-]*):")
-DOC_MAKE_LINE_RE = re.compile(r"^\s*(?:\$|PS>)?\s*make\s+([A-Za-z0-9][A-Za-z0-9_-]*)\b")
+DOC_MAKE_LINE_RE = re.compile(r"^\s*(?:\$|PS>)?\s*make\s+([A-Za-z0-9][A-Za-z0-9_.-]*)\b")
 DOC_PWSH_FILE_RE = re.compile(r"\b(?:pwsh|powershell)\b[^\n`]*?\s+-File\s+([./A-Za-z0-9_-]+\.ps1)\b")
 DOC_PWSH_DIRECT_RE = re.compile(r"\b(?:pwsh|powershell)\s+([./]*scripts/[A-Za-z0-9_./-]+\.ps1)\b")
 FENCED_BLOCK_RE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
-
-
-def collect_make_targets() -> set[str]:
-    targets: set[str] = set()
-    makefiles = [REPO_ROOT / "Makefile", *(REPO_ROOT / "make").glob("*.mk")]
-    for mk in makefiles:
-        for line in mk.read_text(encoding="utf-8").splitlines():
-            m = MAKE_TARGET_RE.match(line)
-            if not m:
-                continue
-            target = m.group(1)
-            if target == ".PHONY":
-                continue
-            targets.add(target)
-    return targets
 
 
 def normalize_script_path(raw: str) -> Path:
@@ -56,7 +42,7 @@ def validate_docs(docs: list[Path], make_targets: set[str]) -> tuple[list[str], 
                 script_hits = DOC_PWSH_FILE_RE.findall(line) + DOC_PWSH_DIRECT_RE.findall(line)
                 for script in script_hits:
                     script_path = normalize_script_path(script)
-                    if not script_path.exists():
+                    if not script_path.is_file():
                         missing_scripts.append(f"{doc}: {script}")
 
     return missing_targets, missing_scripts
@@ -82,11 +68,16 @@ def main() -> int:
     for doc_input in args.docs:
         path = REPO_ROOT / doc_input
         if path.is_dir():
-            docs.extend(sorted(path.rglob("*.md")))
+            matches = sorted(path.rglob("*.md"))
+            if not matches:
+                parser.error(f"No Markdown files in {path}")
+            docs.extend(matches)
         elif path.is_file():
             docs.append(path)
+        else:
+            parser.error(f"Documentation path does not exist: {path}")
 
-    make_targets = collect_make_targets()
+    make_targets = parse_make_targets(REPO_ROOT)
     missing_targets, missing_scripts = validate_docs(docs, make_targets)
 
     if missing_targets or missing_scripts:
