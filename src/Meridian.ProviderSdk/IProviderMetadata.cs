@@ -179,6 +179,8 @@ public sealed record ProviderCapabilities
     /// </summary>
     public IReadOnlyList<MarketDataCapabilityProfile> MarketDataCapabilities => BuildMarketDataCapabilities();
 
+    public IReadOnlyList<Meridian.ProviderSdk.HistoricalMeasurementCapability> HistoricalMeasurements { get; init; } = [];
+
     /// <summary>Optional explicit product declarations for adapters with feed-level knowledge.</summary>
     public IReadOnlyList<MarketDataCapabilityProfile>? DeclaredMarketDataCapabilities { get; init; }
 
@@ -429,6 +431,7 @@ public sealed record ProviderCapabilities
             SupportsIntraday = caps.Intraday,
             SupportsDividends = caps.Dividends,
             SupportsSplits = caps.Splits,
+            HistoricalMeasurements = caps.Measurements,
             SupportsHistoricalQuotes = caps.Quotes,
             SupportsHistoricalTrades = caps.Trades,
             SupportsHistoricalAuctions = caps.Auctions,
@@ -478,6 +481,8 @@ public sealed record ProviderCapabilities
             dict["SupportsDividends"] = true;
         if (SupportsSplits)
             dict["SupportsSplits"] = true;
+        if (HistoricalMeasurements.Count > 0)
+            dict["HistoricalMeasurements"] = HistoricalMeasurements;
         if (SupportsHistoricalQuotes)
             dict["SupportsQuotes"] = true;
         if (SupportsHistoricalTrades)

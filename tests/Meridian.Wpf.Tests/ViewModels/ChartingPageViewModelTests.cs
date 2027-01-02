@@ -8,6 +8,33 @@ namespace Meridian.Wpf.Tests.ViewModels;
 public sealed class ChartingPageViewModelTests
 {
     [Fact]
+    public async Task ChartShowsFractionalVolumeWithoutRoundingToWholeShares()
+    {
+        var viewModel = CreateViewModel(out _, out var client);
+        client.LastVolume = 0.75m;
+        await viewModel.InitializeAsync();
+        viewModel.SelectedSymbol = "AAPL";
+        await viewModel.RefreshChartAsync();
+        viewModel.Volume.Should().Be("0.75");
+        viewModel.PeriodVolume.Should().Be("1,000.75");
+        viewModel.VolumeItems.Last().Tooltip.Should().Contain("0.75");
+    }
+
+    [Theory]
+    [InlineData(true, "Unavailable")]
+    [InlineData(false, "101.11")]
+    public async Task VwapDisplayRequiresLatestCandle(bool missing, string expected)
+    {
+        var viewModel = CreateViewModel(out _, out var client);
+        client.AppendMissingVolume = missing;
+        await viewModel.InitializeAsync();
+        viewModel.SelectedSymbol = "AAPL";
+        await viewModel.RefreshChartAsync();
+        viewModel.IndicatorToggles.Single(toggle => toggle.Id == "vwap").IsEnabled = true;
+        viewModel.IndicatorValues.Should().ContainSingle(value => value.Name == "VWAP" && value.Value == expected);
+    }
+
+    [Fact]
     public async Task InitializeAsync_LoadsSymbolsAndExplainsMissingSelection()
     {
         var viewModel = CreateViewModel(out _, out _);
@@ -162,8 +189,8 @@ public sealed class ChartingPageViewModelTests
                 Timeframe = timeframe,
                 HighestPrice = 103m,
                 LowestPrice = 99m,
-                TotalVolume = 3000m,
-                AverageVolume = 1500m
+                TotalVolume = AppendMissingVolume ? null : 1000m + LastVolume,
+                AverageVolume = AppendMissingVolume ? null : (1000m + LastVolume) / 2m
             };
             data.Candles.Add(new Candlestick
             {
@@ -181,9 +208,11 @@ public sealed class ChartingPageViewModelTests
                 High = 103m,
                 Low = 100m,
                 Close = 102m,
-                Volume = 2000m
+                Volume = LastVolume
             });
 
+            if (AppendMissingVolume)
+                data.Candles.Add(new Candlestick { Timestamp = data.Candles[^1].Timestamp.AddDays(1), Open = 102m, High = 103m, Low = 100m, Close = 102m });
             return Task.FromResult(data);
         }
 
@@ -203,7 +232,10 @@ public sealed class ChartingPageViewModelTests
 
         public IndicatorData CalculateEma(CandlestickData data, int period) => Indicator("EMA(20)", 101m);
 
-        public IndicatorData CalculateVwap(CandlestickData data) => Indicator("VWAP", 101m);
+        public decimal LastVolume { get; set; } = 2000m;
+        public bool AppendMissingVolume { get; set; }
+
+        public IndicatorData CalculateVwap(CandlestickData data) => new ChartingService().CalculateVwap(data);
 
         public IndicatorData CalculateAtr(CandlestickData data, int period = 14) => Indicator("ATR(14)", 2m);
 

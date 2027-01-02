@@ -39,9 +39,19 @@ public sealed record HistoricalBar : MarketEventPayload
     public decimal Close { get; }
 
     /// <summary>
-    /// Gets the total trading volume for the session.
+    /// Whole-unit projection. Use TradedQuantity to distinguish missing values and fractions.
     /// </summary>
     public long Volume { get; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus
+    {
+        get;
+        init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(VolumeStatus));
+    }
+
+    [JsonIgnore]
+    public decimal? TradedQuantity => VolumeStatus == VolumeAvailability.Available ? ExactVolume ?? Volume : null;
 
     /// <summary>
     /// Gets the volume the source reported when <see cref="Volume"/> had to drop a fraction of it,
@@ -57,9 +67,10 @@ public sealed record HistoricalBar : MarketEventPayload
             : throw new ArgumentOutOfRangeException(nameof(ExactVolume), "Volume cannot be negative.");
     }
 
-    /// <summary>Gets the most precise volume available.</summary>
+    /// <summary>Gets the most precise numeric volume for a measured bar.</summary>
+    /// <exception cref="InvalidOperationException">No trade quantity was established.</exception>
     [JsonIgnore]
-    public decimal Quantity => ExactVolume ?? Volume;
+    public decimal Quantity => TradedQuantity ?? throw new InvalidOperationException("Trade volume is not available.");
 
     /// <summary>
     /// Gets the data source identifier (e.g., "stooq", "alpaca").
@@ -174,7 +185,7 @@ public sealed record HistoricalBar : MarketEventPayload
     public string MeasurementIdentitySuffix()
         => AggregateWindow?.MeasurementIdentitySuffix() + (ExactVolume is { } exact
             ? FormattableString.Invariant($"|exact-volume:v1|{exact:G29}")
-            : string.Empty);
+            : string.Empty) + (VolumeStatus == VolumeAvailability.Available ? string.Empty : $"|volume-status:v1|{VolumeStatus}");
 
     /// <summary>
     /// Gets the trading range (High minus Low) for this bar.
@@ -215,5 +226,9 @@ public sealed record HistoricalBar : MarketEventPayload
     /// Gets the approximate dollar volume (Close price multiplied by the most precise volume).
     /// Useful for liquidity analysis and position sizing.
     /// </summary>
-    public decimal Notional => Close * Quantity;
+    public decimal? Notional => Close * TradedQuantity;
+
+    // The compiler-generated record formatter would read Quantity even for an unavailable bar.
+    public override string ToString() => FormattableString.Invariant(
+        $"HistoricalBar {{ {Symbol} {SessionDate:yyyy-MM-dd}, OHLC = {Open}/{High}/{Low}/{Close}, Volume = {TradedQuantity?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? VolumeStatus.ToString()}, Source = {Source} }}");
 }

@@ -136,6 +136,20 @@ public sealed partial class CorporateActionAdjustmentServiceTests
     }
 
     [Fact]
+    public async Task Apply_ReverseSplitDoesNotInventWholeShares()
+    {
+        var id = Guid.NewGuid();
+        _mockResolver.SetResolveResult(id);
+        _mockQueryService.SetCorporateActions([BasisAction(id, "StockSplit", new DateOnly(2024, 2, 1), split: 0.5m)]);
+        var original = new HistoricalBar("SPY", new DateOnly(2024, 1, 2), 10m, 10m, 10m, 10m, 1, "fixture",
+            PriceBasis: HistoricalPriceBasis.Raw);
+        var plan = await _service.PrepareAsync([original], "SPY", BasisCutoff);
+        var adjusted = plan.Apply(original);
+        adjusted.Volume.Should().Be(0);
+        adjusted.TradedQuantity.Should().Be(0.5m);
+    }
+
+    [Fact]
     public async Task Apply_AdjustsTheExactVolumeAndBindsItIntoThePlan()
     {
         SetBasisActions(splits: true, dividends: false);

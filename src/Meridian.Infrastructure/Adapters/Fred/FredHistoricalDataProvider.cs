@@ -138,6 +138,11 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
     protected override string NormalizeSymbol(string symbol)
         => symbol.Trim().ToUpperInvariant();
 
+    internal TimeProvider RateClock { get; init; } = TimeProvider.System;
+
+    private DateOnly CurrentFredDay => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
+        RateClock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("America/Chicago")).DateTime);
+
     /// <summary>Dedicated rate/fixing ingress. FRED's realtime dates are vintages, never fabricated publication timestamps.</summary>
     public async Task<IReadOnlyList<SecurityRateObservationDto>> GetRateObservationsAsync(
         string seriesId, DateOnly? from, DateOnly? to, CancellationToken ct = default)
@@ -146,65 +151,74 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
         ValidateSymbol(seriesId);
         if (string.IsNullOrWhiteSpace(_apiKey))
             throw new InvalidOperationException("FRED API key is required. Configure the connection before loading rate observations.");
+        ct.ThrowIfCancellationRequested();
+        var start = from ?? FredEarliestRealtimeDate;
+        var end = to ?? DateOnly.MaxValue;
+        if (start < FredEarliestRealtimeDate || end < start)
+            throw new ArgumentException("FRED rate observation dates must be ordered and within the provider range.");
+
         var normalized = NormalizeSymbol(seriesId);
-        using var metadataResponse = await ExecuteGetAsync(
-            $"{ApiBaseUrl}/series?series_id={Uri.EscapeDataString(normalized)}&api_key={Uri.EscapeDataString(_apiKey)}&file_type=json",
-            normalized, "typed series metadata", ct).ConfigureAwait(false);
-        metadataResponse.EnsureSuccessStatusCode();
-        var metadata = JsonSerializer.Deserialize<FredSeriesResponse>(await metadataResponse.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-        var series = metadata?.Series?.SingleOrDefault() ?? throw new InvalidOperationException("FRED did not return a unique series with units.");
-        var unit = series.Units?.Trim() switch
+        var metadata = await ReadSeriesDayAsync(normalized, CurrentFredDay, ct).ConfigureAwait(false);
+        var unit = NativeRateUnit(metadata.Units);
+        var kind = RateKind(normalized);
+        ValidateBenchmark(metadata, kind);
+
+        var snapshot = await ReadSnapshotAsync(metadata, start, end, 100000, AsOfMaxPages, RateClock, ct)
+            .ConfigureAwait(false);
+        var rates = new List<SecurityRateObservationDto>();
+        foreach (var row in snapshot.Observations)
         {
-            "Percent" => SecurityRateUnit.Percent,
-            "Basis Points" => SecurityRateUnit.BasisPoints,
-            { } units when units.StartsWith("Index", StringComparison.OrdinalIgnoreCase) => SecurityRateUnit.IndexLevel,
-            _ => throw new InvalidOperationException($"FRED units '{series.Units}' are not a supported rate or index convention. Review the series before ingestion.")
+            ct.ThrowIfCancellationRequested();
+            if (row.Value is not { } value)
+                continue; // Only FRED's explicit "." marker maps to null.
+            if (kind != SecurityRateObservationKind.EconomicObservation && row.RealtimeStart < row.ObservationDate)
+                throw new InvalidDataException("FRED benchmark vintage predates the observation.");
+            rates.Add(new(Name, normalized, value, row.OriginalValue, unit, metadata.Units, row.ObservationDate,
+                PublishedAt: null, row.RealtimeStart, row.RealtimeEnd, snapshot.RetrievedAt,
+                "lin (untransformed provider level)", kind,
+                Currency: kind == SecurityRateObservationKind.EconomicObservation ? null : "USD"));
+        }
+        ct.ThrowIfCancellationRequested();
+        return rates;
+    }
+
+    private static void ValidateBenchmark(SeriesDay metadata, SecurityRateObservationKind kind)
+    {
+        if (kind == SecurityRateObservationKind.EconomicObservation)
+            return;
+
+        var frequency = metadata.Series switch
+        {
+            "DFF" => "Daily, 7-Day",
+            _ when metadata.Series.StartsWith("GS", StringComparison.Ordinal) => "Monthly",
+            _ => "Daily"
         };
-        // lin retains the original level; transformations are explicit evidence, never heuristics.
-        using var response = await ExecuteGetAsync(BuildRequestUrl(normalized, from, to) + "&units=lin",
-            normalized, "typed rate observations", ct).ConfigureAwait(false);
-        var result = await HandleHttpResponseAsync(response, normalized, "typed rate observations", ct).ConfigureAwait(false);
-        if (result.IsNotFound)
-            return [];
-        if (result.IsRateLimited)
-            throw CreateRateLimitException($"FRED rate limit exceeded for {normalized}", normalized,
-                result.RetryAfter ?? TimeSpan.FromSeconds(60), response);
-        if (!result.IsSuccess)
-            throw new InvalidOperationException($"Unable to load FRED rate observations: {result.ErrorMessage}");
-        var payload = DeserializeResponse<FredObservationsResponse>(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false), normalized);
-        var retrievedAt = DateTimeOffset.UtcNow;
-        var kind = normalized.StartsWith("DGS", StringComparison.Ordinal) || normalized.StartsWith("GS", StringComparison.Ordinal)
-            ? SecurityRateObservationKind.TreasuryConstantMaturityYield
-            : normalized is "SOFR" or "EFFR" or "DFF" or "OBFR" or "SOFR30DAYAVG" or "SOFR90DAYAVG" or "SOFR180DAYAVG"
-                ? SecurityRateObservationKind.ObservedFixing
-                : SecurityRateObservationKind.EconomicObservation;
-        return (payload?.Observations ?? []).Where(observation =>
-                DateOnly.TryParseExact(observation.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
-                (!from.HasValue || date >= from.Value) && (!to.HasValue || date <= to.Value) &&
-                decimal.TryParse(observation.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-            .Select(observation => new SecurityRateObservationDto(Name, normalized,
-                decimal.Parse(observation.Value!, NumberStyles.Float, CultureInfo.InvariantCulture), observation.Value!, unit,
-                series.Units!, DateOnly.ParseExact(observation.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                PublishedAt: null, ParseVintage(observation.RealtimeStart), ParseVintage(observation.RealtimeEnd),
-                retrievedAt, "lin (untransformed provider level)", kind,
-                Currency: kind is SecurityRateObservationKind.ObservedFixing or SecurityRateObservationKind.TreasuryConstantMaturityYield ? "USD" : null))
-            .OrderBy(observation => observation.ObservationDate).ThenBy(observation => observation.VintageDate).ToArray();
+        if (metadata.Units != "Percent" || metadata.Frequency != frequency ||
+            metadata.SeasonalAdjustment != "Not Seasonally Adjusted")
+            throw new InvalidDataException("FRED benchmark units, frequency or seasonal adjustment conflict with the series.");
     }
 
-    private static DateOnly? ParseVintage(string? value)
-        => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
-
-    private sealed class FredSeriesResponse
+    private static SecurityRateUnit NativeRateUnit(string units) => units switch
     {
-        [JsonPropertyName("seriess")]
-        public List<FredSeries>? Series { get; set; }
-    }
+        "Percent" => SecurityRateUnit.Percent,
+        "Basis Points" => SecurityRateUnit.BasisPoints,
+        "Annual Fraction" => SecurityRateUnit.Fraction,
+        "Index" => SecurityRateUnit.IndexLevel,
+        _ when units.StartsWith("Index ", StringComparison.Ordinal) => SecurityRateUnit.IndexLevel,
+        _ => throw new InvalidOperationException("FRED units are not a supported rate or index convention.")
+    };
 
-    private sealed class FredSeries
+    // A shared prefix does not establish a Treasury instrument or a USD fixing.
+    private static SecurityRateObservationKind RateKind(string series) => series switch
     {
-        [JsonPropertyName("units")]
-        public string? Units { get; set; }
-    }
+        "DGS1MO" or "DGS3MO" or "DGS6MO"
+            or "DGS1" or "DGS2" or "DGS3" or "DGS5" or "DGS7" or "DGS10" or "DGS20" or "DGS30"
+            or "GS1M" or "GS3M" or "GS6M" or "GS1" or "GS2" or "GS3" or "GS5" or "GS7" or "GS10" or "GS20" or "GS30"
+            => SecurityRateObservationKind.TreasuryConstantMaturityYield,
+        "SOFR" or "EFFR" or "DFF" or "OBFR" or "SOFR30DAYAVG" or "SOFR90DAYAVG" or "SOFR180DAYAVG"
+            => SecurityRateObservationKind.ObservedFixing,
+        _ => SecurityRateObservationKind.EconomicObservation
+    };
 
     private string BuildRequestUrl(string seriesId, DateOnly? from, DateOnly? to)
     {
@@ -217,9 +231,9 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
         };
 
         if (from.HasValue)
-            query.Add($"observation_start={from.Value:yyyy-MM-dd}");
+            query.Add($"observation_start={AsOfDateText(from.Value)}");
         if (to.HasValue)
-            query.Add($"observation_end={to.Value:yyyy-MM-dd}");
+            query.Add($"observation_end={AsOfDateText(to.Value)}");
 
         return $"{ApiBaseUrl}/series/observations?{string.Join("&", query)}";
     }
@@ -251,8 +265,8 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
             Source: Name,
             SequenceNumber: sessionDate.DayNumber,
             // Economic observations are not evidence of raw exchange prices.
-            PriceBasis: HistoricalPriceBasis.Unknown
-        );
+            PriceBasis: HistoricalPriceBasis.Unknown)
+        { VolumeStatus = VolumeAvailability.NotApplicable };
     }
 
     private sealed class FredObservationsResponse
@@ -268,11 +282,5 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
 
         [JsonPropertyName("value")]
         public string? Value { get; set; }
-
-        [JsonPropertyName("realtime_start")]
-        public string? RealtimeStart { get; set; }
-
-        [JsonPropertyName("realtime_end")]
-        public string? RealtimeEnd { get; set; }
     }
 }

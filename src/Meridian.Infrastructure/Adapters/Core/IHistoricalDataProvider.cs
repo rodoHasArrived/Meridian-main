@@ -33,6 +33,16 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
     /// </summary>
     string Name { get; }
 
+    /// <summary>Request typed observations over inclusive session dates. Inspect Capabilities.Measurements first.</summary>
+    Task<IReadOnlyList<HistoricalObservation>> GetDailyMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateOnly from, DateOnly to, CancellationToken ct = default)
+        => throw new NotSupportedException($"{Name} does not support typed daily history.");
+
+    /// <summary>Request typed observations over an intraday interval.</summary>
+    Task<IReadOnlyList<HistoricalObservation>> GetIntradayMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateTimeOffset start, DateTimeOffset end, string barSize, CancellationToken ct = default)
+        => throw new NotSupportedException($"{Name} does not support typed intraday history.");
+
     /// <summary>
     /// Human-readable display name.
     /// </summary>
@@ -203,10 +213,15 @@ public interface IHistoricalDataProvider : IProviderMetadata, IDisposable
         CancellationToken ct = default)
     {
         var bars = await GetDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
+        return ProjectPrimaryBars(bars);
+    }
+
+    internal static IReadOnlyList<AdjustedHistoricalBar> ProjectPrimaryBars(IReadOnlyList<HistoricalBar> bars)
+    {
         return bars.Select(b => new AdjustedHistoricalBar(
             b.Symbol, b.SessionDate, b.Open, b.High, b.Low, b.Close, b.Volume, b.Source, b.SequenceNumber,
-            PriceBasis: b.PriceBasis
-        )).ToList();
+            PriceBasis: b.PriceBasis)
+        { VolumeStatus = b.VolumeStatus, ExactVolume = b.ExactVolume, AggregateWindow = b.AggregateWindow }).ToList();
     }
 
 

@@ -714,7 +714,7 @@ public sealed partial class StrategyBuilderDiscoveryService(
         }
         var bases = selectedBases.Distinct().Order().ToArray();
         var bars = chosen.Select(bar => new StrategyBuilderDiscoveryBar(bar.SessionDate, (double)bar.Close, bar.Volume)
-        { ExactVolume = bar.ExactVolume }).ToArray();
+        { ExactVolume = bar.ExactVolume, VolumeStatus = bar.VolumeStatus }).ToArray();
 
         var findings = new List<string>();
         if (excluded is not null)

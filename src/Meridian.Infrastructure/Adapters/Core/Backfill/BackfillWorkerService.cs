@@ -1156,7 +1156,7 @@ public sealed class BackfillWorkerService : IDisposable, IAsyncDisposable
                 ? bar
                 : new HistoricalBar(request.Symbol, bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close,
                     bar.Volume, source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)
-                { ExactVolume = bar.ExactVolume, AggregateWindow = bar.AggregateWindow };
+                { AggregateWindow = bar.AggregateWindow, VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume };
         }).ToArray();
         // Persist earlier corrections before new sessions from the same
         // response, including providers returning newest first.

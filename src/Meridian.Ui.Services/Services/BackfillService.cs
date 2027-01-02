@@ -605,7 +605,15 @@ public sealed class BackfillService
                     if (sessionDate < fromDate || sessionDate > toDate)
                         continue;
 
-                    var volume = root.TryGetProperty("Volume", out var v) && v.TryGetInt64(out var vol) ? vol : 0L;
+                    var hasVolume = root.TryGetProperty("Volume", out var v) || root.TryGetProperty("volume", out v);
+                    var volume = hasVolume ? v.GetInt64() : 0L;
+                    var volumeStatus = hasVolume ? VolumeAvailability.Available : VolumeAvailability.Unavailable;
+                    if (root.TryGetProperty("VolumeStatus", out var status) || root.TryGetProperty("volumeStatus", out status))
+                    {
+                        if (!Enum.TryParse<VolumeAvailability>(status.GetString(), out volumeStatus) ||
+                            !Enum.IsDefined(volumeStatus) || (!hasVolume && volumeStatus == VolumeAvailability.Available))
+                            continue;
+                    }
                     var source = root.TryGetProperty("Source", out var src) ? src.GetString() ?? "storage" : "storage";
                     if (root.EnumerateObject().Count(property => property.Name.Equals("PriceBasis", StringComparison.OrdinalIgnoreCase)) > 1 ||
                         root.EnumerateObject().Count(property => property.Name.Equals("IsAdjusted", StringComparison.OrdinalIgnoreCase)) > 1)
@@ -645,7 +653,9 @@ public sealed class BackfillService
                         IsAdjusted: isAdjusted,
                         PriceBasis: priceBasis)
                     {
-                        ExactVolume = TryGetDecimal(root, "ExactVolume", out var exactVolume) ? exactVolume : null
+                        VolumeStatus = volumeStatus,
+                        ExactVolume = TryGetDecimal(root, "ExactVolume", out var exactVolume) ||
+                            TryGetDecimal(root, "exactVolume", out exactVolume) ? exactVolume : null
                     });
                 }
                 catch

@@ -244,3 +244,18 @@ let ``Queue priority reserves whole units without manufacturing liquidity`` () =
     Check.One(config, property)
     Assert.Equal(0L, FillLiquidity.VisibleQuantity(-1m, 0m))
     Assert.Equal(Int64.MaxValue, FillLiquidity.VisibleQuantity(Decimal.MaxValue, 0m))
+
+[<Fact>]
+let ``Fractional liquidity retains the whole order grid and bounds impact for tiny trades`` () =
+    Assert.Equal(0L, FillLiquidity.BarQuantityExact(2L, 0.75m, 2L, 1m, true))
+    Assert.Equal(1L, FillLiquidity.BarQuantityExact(2L, 1.75m, 2L, 0.6m, true))
+    Assert.Equal(0L, FillLiquidity.BarQuantityExact(2L, 1.75m, 2L, 0.6m, false))
+    let plan = FillLiquidity.PlanImpactExact(100L, 0.0000000000000000000000000001m, 0.1m, 5)
+    Assert.Equal(5, plan.Slices)
+    Assert.Equal(0.5m, plan.Fraction)
+
+[<Fact>]
+let ``Participation never rounds up to the next share`` () =
+    Assert.Equal(0L, FillLiquidity.ParticipationCapacity(1.9999999999999999999999999999m, 0.5m))
+    Assert.Equal(1L, FillLiquidity.ParticipationCapacity(2.0000000000000000000000000001m, 0.5m))
+    Assert.Equal(Int64.MaxValue, FillLiquidity.ParticipationCapacity(Decimal.MaxValue, 1m))

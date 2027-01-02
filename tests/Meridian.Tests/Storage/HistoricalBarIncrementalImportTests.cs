@@ -91,6 +91,26 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
         (await StoredSessionsAsync()).Should().Equal(D(3), D(4), D(5), D(8), D(9));
     }
 
+    [Theory]
+    [InlineData(VolumeAvailability.Unavailable)]
+    [InlineData(VolumeAvailability.NotApplicable)]
+    public async Task MissingStoredVolume_IsNotAMeasuredZero(VolumeAvailability status)
+    {
+        await StoreFixtureAsync(new HistoricalBar(Symbol, D(3), 10m, 10.6m, 9.9m, 10.5m, 0, "fixture",
+            PriceBasis: HistoricalPriceBasis.Raw)
+        { VolumeStatus = status });
+        var csv = WriteCsv("""
+            date,open,high,low,close,volume
+            2024-01-03,10,10.6,9.9,10.5,0
+            """);
+
+        var plan = await PlanAsync(csv);
+        var revision = Assert.Single(plan.Revisions);
+        Assert.Equal(status, revision.Stored.VolumeStatus);
+        Assert.Equal(VolumeAvailability.Available, revision.Incoming.VolumeStatus);
+        Assert.Contains(HistoricalBarImportBlocker.UnresolvedRevisions, plan.Blockers);
+    }
+
     [Fact]
     public async Task SameWholeVolume_DifferentQuantity_IsAnUnappliedRevisionWithEvidence()
     {
@@ -119,14 +139,17 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
         (await StoredBarsAsync()).Single(b => b.SessionDate == D(3)).Quantity.Should().Be(bar.Quantity);
     }
 
-    [Fact]
-    public async Task FractionalOnlyRevision_DoesNotHideAnAdjustedPriceRebase()
+    [Theory]
+    [InlineData(VolumeAvailability.Available)]
+    [InlineData(VolumeAvailability.Unavailable)]
+    [InlineData(VolumeAvailability.NotApplicable)]
+    public async Task FractionalOnlyRevision_DoesNotHideAnAdjustedPriceRebase(VolumeAvailability status)
     {
         await StoreFixtureAsync(new HistoricalBar(Symbol, D(3), 100m, 100m, 100m, 100m, 1000, "fixture",
             PriceBasis: HistoricalPriceBasis.SplitAdjusted));
         await StoreFixtureAsync(new HistoricalBar(Symbol, D(4), 40m, 40m, 40m, 40m, 1200, "fixture",
             PriceBasis: HistoricalPriceBasis.SplitAdjusted)
-        { ExactVolume = 1200.5m });
+        { VolumeStatus = status, ExactVolume = status == VolumeAvailability.Available ? 1200.5m : null });
         var csv = WriteCsv("""
             date,open,high,low,close,volume
             2024-01-03,50,50,50,50,1000

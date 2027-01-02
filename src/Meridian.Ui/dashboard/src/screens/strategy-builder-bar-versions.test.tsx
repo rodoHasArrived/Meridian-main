@@ -98,6 +98,27 @@ describe("Revised daily bars", () => {
     expect(within(table).getByText("As traded")).toBeInTheDocument();
   });
 
+  it("distinguishes missing, inapplicable, zero and exact fractional volume across revisions", async () => {
+    const bar = listing.bars[0];
+    const unmeasured = { ...bar.versions[0], volume: 0 };
+    list.mockResolvedValueOnce({ changedSessions: 1, bars: [
+      { ...bar, versions: [
+        { ...unmeasured, volumeStatus: "Unavailable" },
+        { ...unmeasured, volumeStatus: "NotApplicable" },
+        { ...unmeasured, volumeStatus: "Available" },
+        { ...bar.versions[1], exactVolume: "1200.0000000000000001" }
+      ] }
+    ] });
+    render(<ChangedBarsPanel form={dated} symbols={["AAPL"]} />);
+    await check();
+
+    const [missing, inapplicable, zero, fractional] = within(await screen.findByRole("table")).getAllByRole("listitem");
+    expect(missing).toHaveTextContent("Volume unavailable");
+    expect(inapplicable).toHaveTextContent("Volume not applicable");
+    expect(zero).toHaveTextContent("Volume 0");
+    expect(fractional).toHaveTextContent("Volume 1200.0000000000000001");
+  });
+
   it("keeps distinct feeds and decimal revisions when the displayed prices are unchanged", async () => {
     const first = listing.bars[0];
     const version = { ...first.versions[0], volume: 0 };

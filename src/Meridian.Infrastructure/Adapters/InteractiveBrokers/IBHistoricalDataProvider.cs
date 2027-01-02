@@ -1,8 +1,11 @@
 #if IBAPI
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading;
 using IBApi;
+using Meridian.Contracts.Integrity;
+using Kind = Meridian.ProviderSdk.HistoricalMeasurement;
+using Unit = Meridian.ProviderSdk.HistoricalMeasurementUnit;
+using Meridian.ProviderSdk;
 using Meridian.Core.Config;
 using Meridian.Core.Logging;
 using Meridian.Contracts.Domain.Models;
@@ -19,9 +22,9 @@ namespace Meridian.Infrastructure.Adapters.InteractiveBrokers;
 /// <summary>
 /// Historical data provider using Interactive Brokers TWS API.
 /// Implements rate limiting based on IB's pacing rules:
-/// - Max 60 requests per 10-minute window
-/// - Max 6 requests per 2 seconds for same contract
-/// - Min 15 seconds between identical requests
+/// - Max 60 weighted units per rolling 10-minute window
+/// - Max 5 units per 2 seconds for the same small-bar stream
+/// - Min 15 seconds between identical small-bar requests
 /// - Max 50 concurrent requests
 /// </summary>
 /// <remarks>
@@ -35,27 +38,19 @@ namespace Meridian.Infrastructure.Adapters.InteractiveBrokers;
 [ImplementsAdr("ADR-001", "Interactive Brokers historical data provider implementation")]
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
-public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLimitAwareProvider, IBackfillRequestMeteredProvider, IDisposable
+public sealed class IBHistoricalDataProvider : IHistoricalAcquisitionEvidenceProvider, IRateLimitAwareProvider, IBackfillRequestMeteredProvider, IDisposable
 {
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    internal Meridian.Contracts.Services.IOperationalTradingCalendar? Calendar { get; init; }
     private readonly EnhancedIBConnectionManager _connectionManager;
-    private readonly RateLimiter _globalRateLimiter;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _lastRequestByContract = new();
-    private readonly SemaphoreSlim _concurrentRequestsSemaphore;
     private readonly ILogger _log;
     private readonly int _priority;
-    private int _requestCount;
-    private DateTimeOffset _windowStart;
-    private DateTimeOffset? _rateLimitResetsAt;
-    private bool _isRateLimited;
     private bool _disposed;
 
     public string Name => "ibkr";
+    public HistoricalPriceBasis DeclaredDailyPriceBasis => HistoricalPriceBasis.FullyAdjusted;
     public string DisplayName => "Interactive Brokers";
     public string Description => "Historical OHLCV data via TWS API. Requires active streaming subscription for US equities.";
-
-    // IB-mandated cooldown after a pacing-violation response (error 162). Centralised here so both
-    // GetDailyBarsAsync / GetAdjustedDailyBarsAsync and GetIntradayBarsAsync use the same value. [P1]
-    private static readonly TimeSpan PacingViolationCooldown = TimeSpan.FromSeconds(30);
 
     internal int? ConnectionClientId => _connectionManager.ClientId;
 
@@ -65,12 +60,13 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
     public TimeSpan RateLimitWindow => IBApiLimits.HistoricalRequestWindow;
 
     /// <summary>
-    /// IB supports adjusted bars with intraday data for global markets.
+    /// Daily ADJUSTED_LAST is restricted to SMART/USD stocks.
     /// </summary>
     public HistoricalDataCapabilities Capabilities { get; } = (HistoricalDataCapabilities.BarsOnly with
     {
-        Intraday = true
-    }).WithMarkets("US", "EU", "APAC");
+        Intraday = true,
+        Measurements = MeasurementRoutes
+    }).WithMarkets("US");
 
     /// <summary>
     /// Event raised when the provider hits a rate limit (pacing violation).
@@ -91,46 +87,10 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         _connectionManager = connectionManager ?? throw new ArgumentNullException(nameof(connectionManager));
         _priority = priority;
         _log = log ?? LoggingSetup.ForContext<IBHistoricalDataProvider>();
-
-        // Global rate limiter: 60 requests per 10 minutes
-        _globalRateLimiter = new RateLimiter(
-            IBApiLimits.MaxHistoricalRequestsPer10Min,
-            IBApiLimits.HistoricalRequestWindow,
-            TimeSpan.FromMilliseconds(200), // Min delay between requests
-            _log);
-
-        // Concurrent requests semaphore
-        _concurrentRequestsSemaphore = new SemaphoreSlim(
-            IBApiLimits.MaxConcurrentHistoricalRequests,
-            IBApiLimits.MaxConcurrentHistoricalRequests);
-
-        _windowStart = DateTimeOffset.UtcNow;
     }
 
-    /// <summary>
-    /// Get current rate limit usage information.
-    /// </summary>
-    public RateLimitInfo GetRateLimitInfo()
-    {
-        // Reset window if expired
-        if (DateTimeOffset.UtcNow - _windowStart > RateLimitWindow)
-        {
-            _requestCount = 0;
-            _windowStart = DateTimeOffset.UtcNow;
-            _isRateLimited = false;
-            _rateLimitResetsAt = null;
-        }
-
-        return new RateLimitInfo(
-            Name,
-            _requestCount,
-            MaxRequestsPerWindow,
-            RateLimitWindow,
-            _rateLimitResetsAt,
-            _isRateLimited,
-            _rateLimitResetsAt.HasValue ? _rateLimitResetsAt.Value - DateTimeOffset.UtcNow : null
-        );
-    }
+    /// <summary>Rolling weighted usage shared by all historical bar callers on this connection.</summary>
+    public RateLimitInfo GetRateLimitInfo() => _connectionManager.HistoricalAdmission.Snapshot();
 
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
@@ -159,7 +119,7 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
                 true,
                 ct).ConfigureAwait(false);
 
-            return bars.Count > 0;
+            return bars.Bars.Count > 0;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -178,9 +138,27 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct = default)
+        => (await AcquireDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    public async Task<HistoricalDailyBarAcquisition> AcquireDailyBarsAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct = default)
     {
-        var adjustedBars = await GetAdjustedDailyBarsAsync(symbol, from, to, ct).ConfigureAwait(false);
-        return adjustedBars.Select(b => b.ToHistoricalBar(preferAdjusted: true)).ToList();
+        var (adjustedBars, duplicates) = await AcquireAdjustedAsync(symbol, from, to, ct).ConfigureAwait(false);
+        var result = new List<HistoricalBar>(adjustedBars.Count);
+        foreach (var bar in adjustedBars)
+        {
+            ct.ThrowIfCancellationRequested();
+            result.Add(bar.ToHistoricalBar(preferAdjusted: true));
+        }
+        // Only requested observations enter the attestation. Present-anchored
+        // overfetch is logged at the transport boundary, never counted as rejected.
+        var evidence = new HistoricalAcquisitionAttestation(Name,
+            result.Count == 0 ? HistoricalAcquisitionCompleteness.Empty : HistoricalAcquisitionCompleteness.Complete,
+            result.Count + duplicates, result.Count, 0, duplicates,
+            new Dictionary<string, int>(), [], HistoricalEvidenceRetention.NotRetained);
+        ct.ThrowIfCancellationRequested();
+        return new(result, HistoricalAcquisitionEvidence.WithOpenDays(evidence,
+            result.Where(static bar => bar.AggregateWindow is { IsPartial: true }).Select(static bar => bar.SessionDate)));
     }
 
     public async Task<IReadOnlyList<AdjustedHistoricalBar>> GetAdjustedDailyBarsAsync(
@@ -188,8 +166,13 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         DateOnly? from,
         DateOnly? to,
         CancellationToken ct = default)
+        => (await AcquireAdjustedAsync(symbol, from, to, ct).ConfigureAwait(false)).Bars;
+
+    private async Task<(IReadOnlyList<AdjustedHistoricalBar> Bars, int Duplicates)> AcquireAdjustedAsync(
+        string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
 
         if (string.IsNullOrWhiteSpace(symbol))
             throw new ArgumentException("Symbol is required", nameof(symbol));
@@ -197,101 +180,371 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         if (!_connectionManager.IsConnected)
             throw new InvalidOperationException("Not connected to IB Gateway/TWS. Call ConnectAsync first.");
 
+        var requestedAt = Clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(requestedAt.UtcDateTime);
+        var easternToday = UsEquityTradeDate.CalendarDate(requestedAt);
+        var end = to ?? today;
+        var start = from ?? today.AddYears(-1).AddDays(1);
+        var window = IBHistoricalWindow.Daily(start, end, today);
         var cfg = CreateSymbolConfig(symbol);
-        var allBars = new List<AdjustedHistoricalBar>();
+        var rows = new SortedDictionary<DateTimeOffset, Bar>();
+        var duplicates = await AcquireWindowAsync(cfg, window, rows, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (today != DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime))
+            throw new InvalidDataException("IBKR adjusted history crossed UTC midnight. Retry with a fresh request anchor.");
 
-        // Calculate duration based on date range
-        var endDate = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        var startDate = from ?? endDate.AddYears(-1);
-        var totalDays = endDate.DayNumber - startDate.DayNumber;
-
-        // IB has maximum duration limits per bar size
-        // For daily bars: max 1 year per request
-        const int maxDaysPerRequest = 365;
-        var currentEnd = endDate;
-
-        while (currentEnd > startDate && !ct.IsCancellationRequested)
+        // An absent session can be a holiday, halt, listing boundary or truncated
+        // response. Never manufacture a price or certify a missing closed session.
+        if (Calendar is { } calendar)
         {
-            var daysToFetch = Math.Min(maxDaysPerRequest, currentEnd.DayNumber - startDate.DayNumber + 1);
-            var durationStr = $"{daysToFetch} D";
-            var endDateTime = currentEnd.ToDateTime(new TimeOnly(23, 59, 59)).ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
-
-            try
+            for (var day = start; day <= end && day < easternToday; day = day.AddDays(1))
             {
-                var bars = await RequestHistoricalBarsWithPacingAsync(
-                    cfg,
-                    endDateTime,
-                    durationStr,
-                    IBBarSizes.Day1,
-                    IBWhatToShow.AdjustedLast, // Use adjusted prices
-                    true, // RTH only
-                    ct).ConfigureAwait(false);
-
-                foreach (var bar in bars)
-                {
-                    var sessionDate = ParseBarDate(bar.Time);
-                    if (sessionDate < startDate || sessionDate > endDate) continue;
-
-                    // Validate OHLC
-                    if (bar.Open <= 0 || bar.High <= 0 || bar.Low <= 0 || bar.Close <= 0)
-                        continue;
-
-                    allBars.Add(new AdjustedHistoricalBar(
-                        Symbol: symbol.ToUpperInvariant(),
-                        SessionDate: sessionDate,
-                        Open: (decimal)bar.Open,
-                        High: (decimal)bar.High,
-                        Low: (decimal)bar.Low,
-                        Close: (decimal)bar.Close,
-                        Volume: ConvertVolume(bar.Volume),
-                        Source: Name,
-                        SequenceNumber: sessionDate.DayNumber,
-                        // IB returns adjusted prices when using ADJUSTED_LAST
-                        AdjustedOpen: (decimal)bar.Open,
-                        AdjustedHigh: (decimal)bar.High,
-                        AdjustedLow: (decimal)bar.Low,
-                        AdjustedClose: (decimal)bar.Close,
-                        AdjustedVolume: ConvertVolume(bar.Volume),
-                        PriceBasis: HistoricalPriceBasis.FullyAdjusted,
-                        AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted
-                    ));
-                }
-
-                // Move to earlier period
-                if (bars.Count > 0)
-                {
-                    var earliestBar = bars.OrderBy(b => b.Time).First();
-                    var earliestDate = ParseBarDate(earliestBar.Time);
-                    currentEnd = earliestDate.AddDays(-1);
-                }
-                else
-                {
-                    break; // No more data available
-                }
-            }
-            catch (Exception ex) when (ex.Message.Contains("pacing", StringComparison.OrdinalIgnoreCase))
-            {
-                // Pacing violation - wait and retry using the shared cooldown constant [P1]
-                _isRateLimited = true;
-                _rateLimitResetsAt = DateTimeOffset.UtcNow + PacingViolationCooldown;
-                OnRateLimitHit?.Invoke(GetRateLimitInfo());
-                HistoricalBackfillRequestScope.Current?.Throttled(Name, "provider-rate-limit", PacingViolationCooldown);
-
-                _log.Warning("IB pacing violation for {Symbol}, waiting {Seconds}s",
-                    symbol, (int)PacingViolationCooldown.TotalSeconds);
-                await Task.Delay(PacingViolationCooldown, ct).ConfigureAwait(false);
-                // Don't move currentEnd, retry same period
+                ct.ThrowIfCancellationRequested();
+                if (calendar.IsTradingDay(day) && !rows.ContainsKey(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)))
+                    throw new InvalidDataException($"Missing IBKR RTH session for {symbol} on {day:yyyy-MM-dd}.");
             }
         }
 
-        _log.Information("Fetched {Count} bars for {Symbol} from IB", allBars.Count, symbol);
-        return allBars.OrderBy(b => b.SessionDate).ToList();
+        var result = new List<AdjustedHistoricalBar>(rows.Count);
+        foreach (var (time, bar) in rows)
+        {
+            ct.ThrowIfCancellationRequested();
+            var date = DateOnly.FromDateTime(time.UtcDateTime);
+            var (whole, exact) = ConvertVolume(bar.Volume);
+            result.Add(new AdjustedHistoricalBar(
+                cfg.Symbol, date, (decimal)bar.Open, (decimal)bar.High, (decimal)bar.Low,
+                (decimal)bar.Close, whole, Name, date.DayNumber,
+                AdjustedOpen: (decimal)bar.Open, AdjustedHigh: (decimal)bar.High,
+                AdjustedLow: (decimal)bar.Low, AdjustedClose: (decimal)bar.Close,
+                AdjustedVolume: whole,
+                PriceBasis: HistoricalPriceBasis.FullyAdjusted,
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                // ADJUSTED_LAST supplies one observation for both price sets.
+                ExactVolume = exact,
+                ExactAdjustedVolume = exact,
+                AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(date), "1 day", TimeSpan.FromDays(1), "RTH", false)
+                { IsPartial = date >= easternToday }
+            });
+        }
+        ct.ThrowIfCancellationRequested();
+        return (result, duplicates);
+    }
+
+    // Adapter subset of https://www.interactivebrokers.com/docs/tws-api/doc/md/historical-bars
+    private static readonly IReadOnlyList<string> QuoteTypes = Array.AsReadOnly<string>(["STK", "CASH", "CRYPTO"]);
+    private static readonly IReadOnlyList<string> Underlyings = Array.AsReadOnly<string>(["STK", "IND"]);
+    private static readonly IReadOnlyList<string> Bonds = Array.AsReadOnly<string>(["BOND"]);
+    private static readonly IReadOnlyList<HistoricalMeasurementCapability> MeasurementRoutes =
+        Array.AsReadOnly<HistoricalMeasurementCapability>(
+        [
+            new(Kind.Bid, IBWhatToShow.Bid, Unit.QuoteCurrency, QuoteTypes, true),
+            new(Kind.Ask, IBWhatToShow.Ask, Unit.QuoteCurrency, QuoteTypes, true),
+            new(Kind.BidAsk, IBWhatToShow.BidAsk, Unit.QuoteCurrency, QuoteTypes, true),
+            new(Kind.Midpoint, IBWhatToShow.Midpoint, Unit.QuoteCurrency, QuoteTypes, true),
+            new(Kind.LastYield, "YIELD_LAST", Unit.NativeYield, Bonds, false),
+            new(Kind.BidYield, "YIELD_BID", Unit.NativeYield, Bonds, false),
+            new(Kind.AskYield, "YIELD_ASK", Unit.NativeYield, Bonds, false),
+            new(Kind.BidAskYield, "YIELD_BID_ASK", Unit.NativeYield, Bonds, false),
+            new(Kind.HistoricalVolatility, IBWhatToShow.HistoricalVolatility, Unit.NativeVolatility, Underlyings, false),
+            new(Kind.OptionImpliedVolatility, IBWhatToShow.OptionImpliedVolatility, Unit.NativeVolatility, Underlyings, false),
+            new(Kind.BorrowFeeRate, "FEE_RATE", Unit.NativeFeeRate, Array.AsReadOnly<string>(["STK"]), false),
+            new(Kind.AggregateTrades, "AGGTRADES", Unit.QuoteCurrency, Array.AsReadOnly<string>(["CRYPTO"]), false),
+            new(Kind.TradingSchedule, IBWhatToShow.Schedule, Unit.Session,
+                Array.AsReadOnly<string>([.. QuoteTypes, "IND", "BOND"]), false)
+        ]);
+
+    public Task<IReadOnlyList<HistoricalObservation>> GetDailyMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var route = ResolveRoute(request, false);
+        var today = DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
+        var window = IBHistoricalWindow.Daily(from, to, today, route.ProviderField, request.RegularHours);
+        return AcquireMeasurementsAsync(request.Instrument, route, [window], today, ct);
+    }
+
+    public Task<IReadOnlyList<HistoricalObservation>> GetIntradayMeasurementsAsync(HistoricalMeasurementRequest request,
+        DateTimeOffset start, DateTimeOffset end, string barSize, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var route = ResolveRoute(request, true);
+        var windows = IBHistoricalWindow.Intraday(start, end, barSize, Clock.GetUtcNow())
+            .Select(w => w with { Measurement = route.ProviderField, RegularHours = request.RegularHours });
+        return AcquireMeasurementsAsync(request.Instrument, route, windows, null, ct);
+    }
+
+    private static HistoricalMeasurementCapability ResolveRoute(HistoricalMeasurementRequest request, bool intraday)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var cfg = request.Instrument;
+        ArgumentNullException.ThrowIfNull(cfg);
+        var type = ContractFactory.ResolveSecType(cfg);
+        var route = MeasurementRoutes.SingleOrDefault(r => r.Measurement == request.Measurement);
+        if (route is null || !route.SecurityTypes.Contains(type) || (intraday && !route.SupportsIntraday))
+            throw new NotSupportedException($"Unsupported IBKR {request.Measurement} request for {type} (intraday={intraday}).");
+        if (string.IsNullOrWhiteSpace(cfg.Exchange) || string.IsNullOrWhiteSpace(cfg.Currency) || cfg.ConId <= 0)
+            throw new ArgumentException("IBKR requires exchange, currency and a positive contract ID when supplied.");
+        if (route.Unit == Unit.NativeYield && (!request.CorporateBond || cfg.ConId is null))
+            throw new NotSupportedException("IBKR yields require an identified corporate bond and ConId.");
+        if ((request.CorporateBond && type != "BOND") ||
+            (type == "CASH" && cfg.Exchange != "IDEALPRO") ||
+            (type == "CRYPTO" && cfg.Exchange is not ("PAXOS" or "ZEROHASH")))
+            throw new NotSupportedException($"Incompatible IBKR contract or venue for {type}.");
+        return route;
+    }
+
+    private async Task<IReadOnlyList<HistoricalObservation>> AcquireMeasurementsAsync(SymbolConfig cfg,
+        HistoricalMeasurementCapability route, IEnumerable<IBHistoricalWindow> windows, DateOnly? anchor, CancellationToken ct)
+    {
+        var observations = new SortedDictionary<DateTimeOffset, HistoricalObservation>();
+        var type = ContractFactory.ResolveSecType(cfg);
+        var contractKey = EnhancedIBConnectionManager.HistoricalContractIdentity(ContractFactory.Create(cfg));
+        foreach (var window in windows)
+        {
+            var response = await RequestWindowAsync(cfg, window, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var receipt = Clock.GetUtcNow();
+            if (anchor.HasValue && anchor != DateOnly.FromDateTime(receipt.UtcDateTime))
+                throw new InvalidDataException("IBKR daily request crossed its UTC anchor. Replan the window.");
+
+            var identity = FormattableString.Invariant(
+                $"ibkr|{type}|{contractKey}|{cfg.Exchange}|{cfg.Currency}|{route.ProviderField}|{window.BarSize}|{window.RegularHours}");
+            var descriptor = $"{identity}|{window.EndDateTime}|{window.Duration}";
+            var before = observations.Count;
+
+            HistoricalObservationContext Context(DateTimeOffset time, DateOnly? session, string nativeId, string payload)
+            {
+                var evidence = new ProviderDataProvenance(Name, _connectionManager.ClientId.ToString(CultureInfo.InvariantCulture),
+                    time, receipt, "Unverified", "TWS/Gateway", "Historical", descriptor, nativeId,
+                    response.RequestId.ToString(CultureInfo.InvariantCulture),
+                    Sha256Digest.ComputeUtf8(FormattableString.Invariant($"{identity}|{time:O}|{session:yyyyMMdd}|{payload}")))
+                {
+#if IBAPI_VENDOR
+                    DataProvenance = null // The connection alone does not attest to data origin.
+#else
+                    DataProvenance = Meridian.Contracts.Operations.DataProvenance.Simulated
+#endif
+                };
+                return new(cfg.Symbol, type, cfg.ConId, cfg.Exchange, cfg.Currency, route.Measurement, route.Unit,
+                    window.BarSize, window.RegularHours, session, evidence);
+            }
+
+            void Add(DateTimeOffset time, HistoricalObservation item)
+            {
+                if (observations.TryGetValue(time, out var prior))
+                {
+                    if (prior.Context.Provenance.StableDeduplicationKey != item.Context.Provenance.StableDeduplicationKey)
+                        throw new InvalidDataException($"Conflicting IBKR {route.ProviderField} at {time:O}.");
+                    return;
+                }
+                observations.Add(time, item);
+            }
+
+            if (response.Schedule is { } schedule)
+            {
+                var zone = TimeZoneInfo.FindSystemTimeZoneById(schedule.TimeZone);
+                var first = SessionInstant(schedule.Start, zone);
+                var last = SessionInstant(schedule.End, zone);
+                if (last <= first)
+                    throw new InvalidDataException("Invalid IBKR schedule bounds.");
+                foreach (var session in schedule.Sessions)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var date = ParseBarDate(session.RefDate);
+                    if (!InWindow(date, window))
+                        continue;
+                    var start = SessionInstant(session.StartDateTime, zone);
+                    var end = SessionInstant(session.EndDateTime, zone);
+                    if (end <= start || start < first || end > last ||
+                        date < DateOnly.FromDateTime(start.Date) || date > DateOnly.FromDateTime(end.Date))
+                        throw new InvalidDataException("Invalid IBKR session interval.");
+                    var context = Context(start, date, session.RefDate, FormattableString.Invariant($"{end:O}|{zone.Id}"));
+                    Add(start, new HistoricalTradingSession(context, start, end, zone.Id));
+                }
+            }
+            else
+            {
+                foreach (var bar in response.Bars)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    DateOnly? date = anchor.HasValue ? ParseBarDate(bar.Time) : null;
+                    var time = date.HasValue
+                        ? new DateTimeOffset(date.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+                        : ParseBarTimestamp(bar.Time).ToUniversalTime();
+                    if (time < window.Start || time > window.End)
+                        continue;
+                    var payload = FormattableString.Invariant($"{bar.Open:R}|{bar.High:R}|{bar.Low:R}|{bar.Close:R}");
+                    if (route.Measurement == Kind.AggregateTrades)
+                        payload += "|" + bar.Volume.ToString("G29", CultureInfo.InvariantCulture);
+                    Add(time, Project(Context(time, date, bar.Time, payload), bar));
+                }
+            }
+
+            if (observations.Count == before)
+                throw new InvalidDataException($"No new in-window IBKR {route.ProviderField} evidence. Coverage unknown.");
+        }
+
+        DateTimeOffset? previousEnd = null;
+        foreach (var session in observations.Values.OfType<HistoricalTradingSession>())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (session.Start < previousEnd)
+                throw new InvalidDataException("Overlapping IBKR sessions.");
+            previousEnd = session.End;
+        }
+        var result = observations.Values.ToArray();
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
+    private static bool InWindow(DateOnly date, IBHistoricalWindow window) =>
+        date >= DateOnly.FromDateTime(window.Start.UtcDateTime) && date <= DateOnly.FromDateTime(window.End.UtcDateTime);
+
+    private static DateTimeOffset SessionInstant(string value, TimeZoneInfo zone)
+    {
+        if (!DateTime.TryParseExact(value, "yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+            throw new InvalidDataException("Malformed IBKR session time.");
+        if (zone.IsInvalidTime(local) || zone.IsAmbiguousTime(local))
+            throw new InvalidDataException($"Indeterminate IBKR session time {value} in {zone.Id}.");
+        return new DateTimeOffset(local, zone.GetUtcOffset(local));
+    }
+
+    private static HistoricalObservation Project(HistoricalObservationContext context, Bar bar)
+    {
+        static decimal Number(double value)
+        {
+            if (!double.IsFinite(value) || Math.Abs(value) >= (double)decimal.MaxValue)
+                throw new InvalidDataException("Invalid or unset IBKR measurement.");
+            return (decimal)value;
+        }
+
+        var open = Number(bar.Open);
+        var high = Number(bar.High);
+        var low = Number(bar.Low);
+        var close = Number(bar.Close);
+        if (context.Measurement is Kind.BidAsk or Kind.BidAskYield)
+        {
+            // Bid and ask yields may be inverted relative to prices.
+            if (low > open || high < close || (context.Unit == Unit.QuoteCurrency && (low <= 0 || close <= 0)))
+                throw new InvalidDataException("Invalid combined IBKR sides.");
+            return new HistoricalTwoSidedRange(context, open, high, low, close);
+        }
+
+        if (low > Math.Min(open, close) || high < Math.Max(open, close) ||
+            (context.Unit == Unit.QuoteCurrency && low <= 0) || (context.Unit == Unit.NativeVolatility && low < 0))
+            throw new InvalidDataException($"Invalid IBKR {context.Measurement} range.");
+
+        var range = new HistoricalRange(open, high, low, close);
+        return context.Measurement switch
+        {
+            Kind.Bid or Kind.Ask or Kind.Midpoint => new HistoricalQuoteRange(context, range),
+            Kind.BidYield or Kind.AskYield or Kind.LastYield => new HistoricalBondYield(context, range),
+            Kind.HistoricalVolatility or Kind.OptionImpliedVolatility => new HistoricalVolatility(context, range),
+            Kind.BorrowFeeRate => new HistoricalBorrowFee(context, range),
+            Kind.AggregateTrades when bar.Volume is >= 0 and < decimal.MaxValue =>
+                new HistoricalAggregateTrades(context, range, bar.Volume),
+            _ => throw new InvalidDataException($"Missing or invalid IBKR {context.Measurement} payload.")
+        };
+    }
+
+    private async Task<EnhancedIBConnectionManager.HistoryResponse> RequestWindowAsync(
+        SymbolConfig cfg, IBHistoricalWindow window, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            _log.Information("IBKR history {Symbol} {Window} attempt {Attempt}", cfg.Symbol, window, attempt);
+            try
+            {
+                return await RequestHistoricalBarsWithPacingAsync(cfg, window.EndDateTime,
+                    window.Duration, window.BarSize, window.Measurement, window.RegularHours, ct).ConfigureAwait(false);
+            }
+            catch (IBPacingViolationException)
+            {
+                OnRateLimitHit?.Invoke(GetRateLimitInfo());
+                HistoricalBackfillRequestScope.Current?.Throttled(Name, "provider-rate-limit", IBHistoricalAdmission.Cooldown);
+                if (attempt >= 3)
+                    throw;
+                // Retry through the same shared cooldown and admission checks.
+            }
+        }
+    }
+
+    private async Task<int> AcquireWindowAsync(SymbolConfig cfg, IBHistoricalWindow window,
+        SortedDictionary<DateTimeOffset, Bar> rows, CancellationToken ct)
+    {
+        var response = (await RequestWindowAsync(cfg, window, ct).ConfigureAwait(false)).Bars;
+        ct.ThrowIfCancellationRequested();
+        var daily = window.BarSize == IBBarSizes.Day1;
+        var before = rows.Count;
+        var duplicates = 0;
+        foreach (var bar in response)
+        {
+            ct.ThrowIfCancellationRequested();
+            var time = daily
+                ? new DateTimeOffset(ParseBarDate(bar.Time).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+                : ParseBarTimestamp(bar.Time).ToUniversalTime();
+            if (time < window.Start || time > window.End)
+                continue;
+
+            if (!double.IsFinite(bar.Open) || !double.IsFinite(bar.High) ||
+                !double.IsFinite(bar.Low) || !double.IsFinite(bar.Close) ||
+                bar.Low <= 0 || bar.Low > Math.Min(bar.Open, bar.Close) || bar.High < Math.Max(bar.Open, bar.Close))
+                throw new InvalidDataException($"Invalid IBKR OHLC for {cfg.Symbol} at {time:O}.");
+
+            // Compare source fields before any lossy conversion to legacy volume.
+            if (rows.TryGetValue(time, out var prior))
+            {
+                if (prior.Open != bar.Open || prior.High != bar.High || prior.Low != bar.Low ||
+                    prior.Close != bar.Close || prior.Volume != bar.Volume ||
+                    prior.WAP != bar.WAP || prior.Count != bar.Count)
+                    throw new InvalidDataException($"Conflicting IBKR {window.Measurement} for {cfg.Symbol} at {time:O}.");
+                duplicates++;
+                continue;
+            }
+            rows.Add(time, bar);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        _log.Information("IBKR history {Symbol} {Window} received {Received}, added {Added}, duplicates {Duplicates}",
+            cfg.Symbol, window, response.Count, rows.Count - before, duplicates);
+        if (rows.Count != before)
+            return duplicates;
+
+        if (duplicates != 0 || !IsClosed(window, daily))
+            throw new InvalidDataException($"Unverified IBKR coverage for {cfg.Symbol} in {window}.");
+
+        _log.Information("IBKR {Symbol} closed market {Window}", cfg.Symbol, window);
+        return 0;
+    }
+
+    private bool IsClosed(IBHistoricalWindow window, bool daily)
+    {
+        // With no host calendar only the weekend is known. Include the next
+        // trading date for extended hours that may span midnight Eastern.
+        var first = daily ? DateOnly.FromDateTime(window.Start.UtcDateTime)
+            : UsEquityTradeDate.CalendarDate(window.Start);
+        var last = daily ? DateOnly.FromDateTime(window.End.UtcDateTime)
+            : UsEquityTradeDate.CalendarDate(window.End);
+        if (!daily && TimeZoneInfo.ConvertTimeBySystemTimeZoneId(window.End, "America/New_York").Hour >= 20 &&
+            last.DayOfWeek is not (DayOfWeek.Friday or DayOfWeek.Saturday))
+            last = last.AddDays(1);
+
+        for (var date = first; date <= last; date = date.AddDays(1))
+        {
+            if (Calendar?.IsTradingDay(date) ?? date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>
     /// Request historical bars with proper pacing to avoid violations.
     /// </summary>
-    private async Task<List<Bar>> RequestHistoricalBarsWithPacingAsync(
+    private async Task<EnhancedIBConnectionManager.HistoryResponse> RequestHistoricalBarsWithPacingAsync(
         SymbolConfig cfg,
         string endDateTime,
         string durationStr,
@@ -300,68 +553,9 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         bool useRTH,
         CancellationToken ct)
     {
-        // Wait for concurrent request slot
-        await _concurrentRequestsSemaphore.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            // Enforce per-contract rate limiting
-            var contractKey = $"{cfg.Symbol}:{cfg.Exchange}:{whatToShow}";
-            await EnforcePerContractPacingAsync(contractKey, ct).ConfigureAwait(false);
-
-            var observation = HistoricalBackfillRequestScope.Current;
-            if (observation is not null && _rateLimitResetsAt is { } reset && reset - DateTimeOffset.UtcNow is var wait && wait > TimeSpan.Zero)
-            {
-                observation.Throttled(Name, "provider-backoff", wait);
-                await Task.Delay(wait, ct).ConfigureAwait(false);
-            }
-
-            await _globalRateLimiter.WaitForUnitsAsync(1, observation?.HeadroomPercent(this) ?? 0,
-                observation is null ? null : delay => observation.Throttled(Name, "quota-admission", delay), ct).ConfigureAwait(false);
-
-            // Track request count
-            Interlocked.Increment(ref _requestCount);
-            observation?.RequestStarted(Name);
-
-            // Make the request
-            var bars = await _connectionManager.RequestHistoricalDataAsync(
-                cfg,
-                endDateTime,
-                durationStr,
-                barSize,
-                whatToShow,
-                useRTH,
-                ct).ConfigureAwait(false);
-
-            // Record successful request
-            _lastRequestByContract[contractKey] = DateTimeOffset.UtcNow;
-            _isRateLimited = false;
-
-            return bars;
-        }
-        finally
-        {
-            _concurrentRequestsSemaphore.Release();
-        }
-    }
-
-    /// <summary>
-    /// Enforce per-contract pacing: max 6 requests per 2 seconds for same contract.
-    /// </summary>
-    private async Task EnforcePerContractPacingAsync(string contractKey, CancellationToken ct)
-    {
-        if (_lastRequestByContract.TryGetValue(contractKey, out var lastRequest))
-        {
-            var elapsed = DateTimeOffset.UtcNow - lastRequest;
-            var minDelay = IBApiLimits.SameContractWindow / IBApiLimits.MaxSameContractRequestsPer2Sec;
-
-            if (elapsed < minDelay)
-            {
-                var waitTime = minDelay - elapsed;
-                _log.Debug("Enforcing per-contract pacing for {Contract}, waiting {WaitMs}ms",
-                    contractKey, waitTime.TotalMilliseconds);
-                await Task.Delay(waitTime, ct).ConfigureAwait(false);
-            }
-        }
+        var observation = HistoricalBackfillRequestScope.Current;
+        return await _connectionManager.RequestHistoryAsync(cfg, endDateTime, durationStr, barSize,
+            whatToShow, useRTH, observation?.HeadroomPercent(this) ?? 0, observation, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -375,82 +569,28 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ct.ThrowIfCancellationRequested();
 
         if (!_connectionManager.IsConnected)
             throw new InvalidOperationException("Not connected to IB Gateway/TWS");
 
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
         var cfg = CreateSymbolConfig(symbol);
-        var bars = new List<IntradayBar>();
+        var rows = new SortedDictionary<DateTimeOffset, Bar>();
+        foreach (var window in IBHistoricalWindow.Intraday(start, end, barSize, Clock.GetUtcNow()))
+            await AcquireWindowAsync(cfg, window, rows, ct).ConfigureAwait(false);
 
-        // IB has duration limits for small bars:
-        // - 1 min bars: max 1 day per request
-        // - 5 min bars: max 1 week per request
-        var maxDuration = barSize switch
+        var result = new List<IntradayBar>(rows.Count);
+        foreach (var (time, bar) in rows)
         {
-            IBBarSizes.Min1 or IBBarSizes.Secs30 => TimeSpan.FromDays(1),
-            IBBarSizes.Mins5 or IBBarSizes.Mins3 => TimeSpan.FromDays(7),
-            IBBarSizes.Mins15 or IBBarSizes.Mins30 => TimeSpan.FromDays(30),
-            _ => TimeSpan.FromDays(30)
-        };
-
-        var currentEnd = end;
-        while (currentEnd > start && !ct.IsCancellationRequested)
-        {
-            var chunkStart = currentEnd - maxDuration;
-            if (chunkStart < start) chunkStart = start;
-
-            var duration = currentEnd - chunkStart;
-            var durationStr = FormatDuration(duration);
-            // The dash form is read by IB as UTC, so format the UTC instant rather than the
-            // offset-local clock time (which shifted the window by the offset).
-            var endDateTime = currentEnd.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
-
-            try
-            {
-                var ibBars = await RequestHistoricalBarsWithPacingAsync(
-                    cfg,
-                    endDateTime,
-                    durationStr,
-                    barSize,
-                    IBWhatToShow.Trades,
-                    false, // Include extended hours
-                    ct).ConfigureAwait(false);
-
-                foreach (var bar in ibBars)
-                {
-                    var timestamp = ParseBarTimestamp(bar.Time);
-                    if (timestamp < start || timestamp > end) continue;
-
-                    bars.Add(new IntradayBar(
-                        Symbol: symbol.ToUpperInvariant(),
-                        Timestamp: timestamp,
-                        Open: (decimal)bar.Open,
-                        High: (decimal)bar.High,
-                        Low: (decimal)bar.Low,
-                        Close: (decimal)bar.Close,
-                        Volume: ConvertVolume(bar.Volume),
-                        VWAP: bar.WAP,
-                        TradeCount: bar.Count,
-                        Source: Name
-                    ));
-                }
-
-                currentEnd = chunkStart;
-            }
-            catch (Exception ex) when (ex.Message.Contains("pacing", StringComparison.OrdinalIgnoreCase))
-            {
-                _isRateLimited = true;
-                _rateLimitResetsAt = DateTimeOffset.UtcNow + PacingViolationCooldown;
-                OnRateLimitHit?.Invoke(GetRateLimitInfo());
-                HistoricalBackfillRequestScope.Current?.Throttled(Name, "provider-rate-limit", PacingViolationCooldown);
-
-                _log.Warning("IB pacing violation for {Symbol} intraday, waiting {Seconds}s",
-                    symbol, (int)PacingViolationCooldown.TotalSeconds);
-                await Task.Delay(PacingViolationCooldown, ct).ConfigureAwait(false);
-            }
+            ct.ThrowIfCancellationRequested();
+            var (whole, exact) = ConvertVolume(bar.Volume);
+            result.Add(new IntradayBar(cfg.Symbol, time, (decimal)bar.Open, (decimal)bar.High,
+                (decimal)bar.Low, (decimal)bar.Close, whole, bar.WAP, bar.Count, Name)
+            { ExactVolume = exact });
         }
-
-        return bars.OrderBy(b => b.Timestamp).ToList();
+        ct.ThrowIfCancellationRequested();
+        return result;
     }
 
     private static SymbolConfig CreateSymbolConfig(string symbol)
@@ -465,8 +605,8 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
     private static DateOnly ParseBarDate(string ibDate)
     {
         // IB returns dates in format: "yyyyMMdd" for daily bars
-        if (ibDate.Length >= 8 &&
-            ProviderDateParsing.TryParseProviderDate(ibDate.Substring(0, 8), "yyyyMMdd", out var date))
+        if (ibDate.Length == 8 &&
+            ProviderDateParsing.TryParseProviderDate(ibDate, "yyyyMMdd", out var date))
         {
             return date;
         }
@@ -530,30 +670,19 @@ public sealed class IBHistoricalDataProvider : IHistoricalDataProvider, IRateLim
         }
     }
 
-    private static string FormatDuration(TimeSpan duration)
+    private static (long Whole, decimal? Exact) ConvertVolume(decimal volume)
     {
-        if (duration.TotalSeconds < 3600)
-            return $"{(int)duration.TotalSeconds} S";
-        if (duration.TotalDays < 1)
-            return $"{(int)duration.TotalSeconds} S";
-        if (duration.TotalDays <= 7)
-            return $"{(int)duration.TotalDays} D";
-        if (duration.TotalDays <= 30)
-            return $"{(int)Math.Ceiling(duration.TotalDays / 7)} W";
-        if (duration.TotalDays <= 365)
-            return $"{(int)Math.Ceiling(duration.TotalDays / 30)} M";
-        return $"{(int)Math.Ceiling(duration.TotalDays / 365)} Y";
-    }
+        if (volume is < 0m or > long.MaxValue)
+            throw new InvalidDataException("Invalid IBKR historical trade volume.");
 
-    private static long ConvertVolume(decimal volume)
-        => volume <= 0 ? 0L : decimal.ToInt64(decimal.Truncate(volume));
+        var whole = decimal.ToInt64(volume);
+        return (whole, volume == whole ? null : volume);
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _globalRateLimiter.Dispose();
-        _concurrentRequestsSemaphore.Dispose();
     }
 }
 
@@ -571,7 +700,20 @@ public sealed record IntradayBar(
     decimal VWAP,
     int TradeCount,
     string Source = "ibkr"
-);
+)
+{
+    public HistoricalPriceBasis PriceBasis => HistoricalPriceBasis.SplitAdjusted;
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal Quantity => ExactVolume ?? Volume;
+
+    // Only trade bars are admitted by the current IBKR intraday planner.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public decimal? TradedQuantity => Quantity;
+}
 #else
 
 using Meridian.Core.Logging;

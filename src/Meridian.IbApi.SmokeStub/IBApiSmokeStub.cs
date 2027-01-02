@@ -5,6 +5,9 @@ namespace IBApi;
 /// </summary>
 public interface EWrapper { }
 
+/// <summary>Schedule callback fields exposed by the C# TWS API.</summary>
+public sealed record HistoricalSession(string StartDateTime, string EndDateTime, string RefDate);
+
 /// <summary>
 /// Defines the reader signal contract required by IB integration smoke tests.
 /// </summary>
@@ -102,6 +105,11 @@ public sealed class EClientSocket
 
     public void reqMktDepthExchanges() { }
 
+    public sealed record HistoryRequest(int Id, Contract Contract, string End, string Duration,
+        string Size, string Measurement, int RegularHours, int Format, bool Streaming);
+
+    public Action<HistoryRequest>? OnHistoryRequest { get; set; }
+
     public void reqHistoricalData(
         int reqId,
         Contract contract,
@@ -113,7 +121,8 @@ public sealed class EClientSocket
         int formatDate,
         bool keepUpToDate,
         IList<TagValue>? chartOptions)
-    { }
+        => OnHistoryRequest?.Invoke(new(reqId, contract, endDateTime, durationStr,
+            barSizeSetting, whatToShow, useRth, formatDate, keepUpToDate));
 
     public void cancelHistoricalData(int reqId) { }
 
@@ -245,7 +254,7 @@ public sealed class Bar
     public double High { get; set; }
     public double Low { get; set; }
     public double Close { get; set; }
-    public long Volume { get; set; }
+    public decimal Volume { get; set; }
     public int Count { get; set; }
     public decimal WAP { get; set; }
     public decimal Wap { get => WAP; set => WAP = value; }

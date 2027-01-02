@@ -1159,7 +1159,7 @@ public sealed class HistoricalBackfillService : IDisposable
                 bar.SequenceNumber,
                 bar.IsAdjusted,
                 bar.PriceBasis)
-            { AggregateWindow = bar.AggregateWindow, ExactVolume = bar.ExactVolume })
+            { AggregateWindow = bar.AggregateWindow, VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume })
             .ToArray();
     }
 

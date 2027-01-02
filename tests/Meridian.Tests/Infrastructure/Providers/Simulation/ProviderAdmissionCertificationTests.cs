@@ -1,3 +1,4 @@
+using static Meridian.Tests.Infrastructure.Providers.FredFixedIncomeFixture;
 using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
@@ -44,18 +45,21 @@ public sealed class ProviderAdmissionCertificationTests
     [InlineData("future-vintage")]
     public async Task Fred_TypedContractualFixing_RejectsDefectiveResponse(string defect)
     {
+        const string day = "2026-11-05";
+        const string asOf = "2026-11-06";
         var body = defect switch
         {
-            "schema-drift" => """{"data":[{"date":"2026-11-05","value":"5.0"}]}""",
-            "conflicting-duplicate" => """{"observations":[{"date":"2026-11-05","value":"5.0","realtime_start":"2026-11-06"},{"date":"2026-11-05","value":"5.1","realtime_start":"2026-11-06"}]}""",
-            _ => """{"observations":[{"date":"2026-11-05","value":"5.0","realtime_start":"2026-11-07"}]}"""
+            "schema-drift" => """{"data":[]}""",
+            "conflicting-duplicate" => Page(asOf, day, day, Row(day, "5.0", asOf), Row(day, "5.1", asOf)),
+            _ => Page(asOf, day, day, Row(day, "5.0", "2026-11-07"))
         };
         var vintage = Date.AddDays(1);
         using var sim = new ProviderSimulation(new("fred-typed-" + defect, 1, "api.stlouisfed.org", [
+            new("GET", "/fred/series", 200, Metadata(asOf), "series_id", "SOFR"),
             new("GET", "/fred/series/observations", 200, body, "realtime_start", vintage.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
         ]));
         using var client = sim.CreateClient();
-        using var provider = new FredHistoricalDataProvider(Secret, client);
+        using var provider = new FredHistoricalDataProvider(Secret, client) { RateClock = OnDay(asOf) };
         var definition = new FredEconomicSeriesDefinition("SOFR", "SOFR", BondMarketObservationKind.Fixing,
             BondMarketValueUnit.Percent, "synthetic-fred", "USD");
         Func<Task> fetch = () => provider.GetEconomicObservationsAsync(definition, Date, Date, vintage);

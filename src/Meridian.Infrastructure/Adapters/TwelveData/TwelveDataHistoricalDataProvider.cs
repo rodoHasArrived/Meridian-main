@@ -286,10 +286,8 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
             if (!IsValidOhlc(open, high, low, close) || low > high || open < low || open > high || close < low || close > high)
                 throw InvalidResponse(symbol, "inconsistent daily prices");
 
-            long volume = 0;
-            if (!string.IsNullOrEmpty(value.Volume)
-                && (!long.TryParse(value.Volume, NumberStyles.Integer, CultureInfo.InvariantCulture, out volume) || volume < 0))
-                throw InvalidResponse(symbol, "invalid daily volume");
+            var volume = ParseVolume(value.Volume, symbol);
+            var whole = decimal.ToInt64(volume ?? 0m);
 
             bars.Add(new HistoricalBar(
                 Symbol: symbol.ToUpperInvariant(),
@@ -298,15 +296,37 @@ public sealed partial class TwelveDataHistoricalDataProvider : BaseHistoricalDat
                 High: high,
                 Low: low,
                 Close: close,
-                Volume: volume,
+                Volume: whole,
                 Source: Name,
                 SequenceNumber: sessionDate.DayNumber,
-                PriceBasis: HistoricalPriceBasis.SplitAdjusted));
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted)
+            {
+                VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+                ExactVolume = volume == whole ? null : volume
+            });
         }
 
         if (response.Values.Count > 0 && bars.Count == 0)
             throw InvalidResponse(symbol, "response contained no usable daily bars");
         return new HistoricalPage(bars, UnknownSymbol: false, Identity: identity);
+    }
+
+    private decimal? ParseVolume(string? text, string symbol)
+    {
+        if (string.IsNullOrEmpty(text))
+            return null;
+
+        // TryParse can silently round an over-precise decimal. Require enough
+        // scale for every significant fractional digit in the wire value.
+        var input = text.AsSpan().Trim();
+        var point = input.IndexOf('.');
+        var scale = point < 0 ? 0 : input[(point + 1)..].TrimEnd('0').Length;
+        if (!decimal.TryParse(input, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out var volume)
+            || volume is < 0m or > long.MaxValue || volume.Scale < scale)
+            throw InvalidResponse(symbol, "invalid daily volume");
+
+        return volume;
     }
 
     private HistoricalInstrumentIdentity VerifyMetadata(TwelveDataMetadata? meta, string symbol)

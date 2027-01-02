@@ -868,7 +868,8 @@ public sealed partial class ParquetStorageSink : IReclaimableStorageSink, IRecov
     private static bool RetainEnvelope(MarketEvent evt) =>
         evt.Payload is Trade { Origin: not null } or Trade { ExactSize: not null } or BboQuotePayload { Origin: not null } ||
         evt.Payload is HistoricalBar bar &&
-            (bar.AggregateWindow is { } window && window.MeasurementIdentitySuffix().Length > 0 ||
+            (bar.VolumeStatus != VolumeAvailability.Available ||
+             bar.AggregateWindow is { } window && window.MeasurementIdentitySuffix().Length > 0 ||
              !FitsBarColumn(bar.Open) || !FitsBarColumn(bar.High) || !FitsBarColumn(bar.Low) ||
              !FitsBarColumn(bar.Close) || !FitsBarColumn(bar.Quantity));
 

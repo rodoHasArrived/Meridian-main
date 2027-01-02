@@ -69,9 +69,9 @@ public static class IBApiLimits
 
     /// <summary>
     /// Maximum requests for the same Contract/Exchange/TickType within 2 seconds.
-    /// Exceeding this causes pacing violation.
+    /// Six or more small-bar requests in the window violate pacing.
     /// </summary>
-    public const int MaxSameContractRequestsPer2Sec = 6;
+    public const int MaxSameContractRequestsPer2Sec = 5;
 
     /// <summary>
     /// 2-second window for same-contract rate limiting.
@@ -458,7 +458,7 @@ public sealed record IBApiError(
 )
 {
     public bool IsPacingViolation =>
-        ErrorCode == IBApiLimits.ErrorPacingViolation ||
+        // Code 162 also covers non-pacing historical service errors.
         ErrorCode == IBApiLimits.ErrorMaxMessageRateExceeded ||
         ErrorMessage.Contains("pacing", StringComparison.OrdinalIgnoreCase) ||
         ErrorMessage.Contains("max rate", StringComparison.OrdinalIgnoreCase) ||

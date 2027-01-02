@@ -60,8 +60,8 @@ public sealed record BreadthConstituent(PriceSeries Series, DateOnly? From = nul
 /// <param name="Declining">Constituents whose close fell.</param>
 /// <param name="Unchanged">Constituents whose close did not change.</param>
 /// <param name="NotCompared">Constituents with a bar on this date but none on the previous universe date.</param>
-/// <param name="AdvancingVolume">Whole shares in the total advancing volume on this date.</param>
-/// <param name="DecliningVolume">Whole shares in the total declining volume on this date.</param>
+/// <param name="AdvancingVolume">Measured advancing volume on this date.</param>
+/// <param name="DecliningVolume">Measured declining volume on this date.</param>
 /// <param name="MissingSymbols">Expected constituents with no bar on this date; non-empty means not computed.</param>
 public sealed record BreadthObservation(
     DateOnly Date,
@@ -69,15 +69,15 @@ public sealed record BreadthObservation(
     int Declining,
     int Unchanged,
     int NotCompared,
-    long AdvancingVolume,
-    long DecliningVolume,
+    decimal? AdvancingVolume,
+    decimal? DecliningVolume,
     IReadOnlyList<string> MissingSymbols)
 {
     /// <summary>Advancing volume with any fractional shares, summed before conversion.</summary>
-    public decimal AdvancingQuantity { get; init; } = AdvancingVolume;
+    public decimal? AdvancingQuantity => AdvancingVolume;
 
     /// <summary>Declining volume with any fractional shares, summed before conversion.</summary>
-    public decimal DecliningQuantity { get; init; } = DecliningVolume;
+    public decimal? DecliningQuantity => DecliningVolume;
 
     /// <summary>True when every expected constituent had a bar and at least one could be compared.</summary>
     public bool IsComplete => MissingSymbols.Count == 0 && Advancing + Declining + Unchanged > 0;
@@ -136,7 +136,7 @@ public static class MarketBreadth
             var date = dates[i];
             var missing = new List<string>();
             int advancing = 0, declining = 0, unchanged = 0, notCompared = 0;
-            decimal advancingVolume = 0, decliningVolume = 0;
+            decimal? advancingVolume = 0, decliningVolume = 0;
             foreach (var member in members)
             {
                 var symbol = member.Series.Symbol;
@@ -159,12 +159,12 @@ public static class MarketBreadth
                 else if (bar.Close > previous.Close)
                 {
                     advancing++;
-                    advancingVolume += bar.Quantity;
+                    advancingVolume += bar.TradedQuantity;
                 }
                 else if (bar.Close < previous.Close)
                 {
                     declining++;
-                    decliningVolume += bar.Quantity;
+                    decliningVolume += bar.TradedQuantity;
                 }
                 else
                 {
@@ -174,8 +174,7 @@ public static class MarketBreadth
 
             result.Add(missing.Count > 0
                 ? new BreadthObservation(date, 0, 0, 0, 0, 0, 0, missing)
-                : new BreadthObservation(date, advancing, declining, unchanged, notCompared, (long)advancingVolume, (long)decliningVolume, [])
-                { AdvancingQuantity = advancingVolume, DecliningQuantity = decliningVolume });
+                : new BreadthObservation(date, advancing, declining, unchanged, notCompared, advancingVolume, decliningVolume, []));
         }
 
         return result;
@@ -204,7 +203,7 @@ public static class MarketBreadth
         IReadOnlyList<BreadthObservation> observations) =>
         Map(observations, static o =>
             Ratio(o.Advancing, o.Declining) is { } ad && Ratio(o.AdvancingQuantity, o.DecliningQuantity) is { } volume && volume != 0m
-                ? ad / volume
+                ? Ratio(ad, volume)
                 : null);
 
     /// <summary>
@@ -285,8 +284,18 @@ public static class MarketBreadth
         return result;
     }
 
-    private static decimal? Ratio(decimal numerator, decimal denominator) =>
-        denominator == 0m ? null : numerator / denominator;
+    private static decimal? Ratio(decimal? numerator, decimal? denominator)
+    {
+        try
+        {
+            return denominator == 0m ? null : numerator / denominator;
+        }
+        catch (OverflowException)
+        {
+            // A measured fractional denominator can produce an unrepresentable ratio.
+            return null;
+        }
+    }
 
     private static IReadOnlyList<(DateOnly Date, double? Value)> Map(
         IReadOnlyList<BreadthObservation> observations,

@@ -186,13 +186,14 @@ public static class StreamingMinuteReconciliation
                 var latest = (AggregateBarPayload)current.Payload;
                 bool Same(AggregateBarPayload value) =>
                     (!alpaca || !value.VwapUnavailable && !value.TradeCountUnavailable) &&
-                    value.Open == history.Open && value.High == history.High && value.Low == history.Low &&
+                    value.TradedQuantity.HasValue && value.Open == history.Open && value.High == history.High && value.Low == history.Low &&
                     value.Close == history.Close && value.Volume == history.Volume &&
                     (value.VwapUnavailable || history.AggregateWindow!.Vwap is null || history.AggregateWindow.Vwap == value.Vwap) &&
                     (value.TradeCountUnavailable || history.AggregateWindow!.TradeCount is null || history.AggregateWindow.TradeCount == value.TradeCount);
 
                 // The REST aggregate endpoint's whole volume cannot certify decimal shares.
-                if (history.AggregateWindow!.Delayed || latest.ExactVolume is not null && Same(latest) ||
+                if (history.TradedQuantity is null || latest.TradedQuantity is null ||
+                    history.AggregateWindow!.Delayed || latest.ExactVolume is not null && Same(latest) ||
                     alpaca && (latest.VwapUnavailable || latest.TradeCountUnavailable))
                     outcome = MinuteAgreement.Incomparable;
                 else if (Same(latest))

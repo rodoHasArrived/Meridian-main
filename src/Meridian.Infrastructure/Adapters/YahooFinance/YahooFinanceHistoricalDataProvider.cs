@@ -27,6 +27,8 @@ namespace Meridian.Infrastructure.Adapters.YahooFinance;
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvider, IHistoricalAggregateBarProvider
 {
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     private const string ApiBaseUrl = "https://query1.finance.yahoo.com/v8/finance/chart";
 
     private static readonly IReadOnlyList<DataGranularity> IntradayGranularities =
@@ -116,6 +118,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var normalizedSymbol = NormalizeSymbol(symbol);
         var url = BuildRequestUrl(normalizedSymbol, from, to, "1d", includePrePost: false, includeEvents: true);
 
+        var requestedAt = Clock.GetUtcNow();
         using var response = await ExecuteGetAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
         var httpResult = await HandleHttpResponseAsync(response, symbol, "daily bars", ct).ConfigureAwait(false);
         if (httpResult.IsNotFound)
@@ -147,6 +150,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             return Array.Empty<AdjustedHistoricalBar>();
 
         var result = chart.Result.Count == 1 ? chart.Result[0] : null;
+        if (result?.Meta?.Symbol is { } actual && !MatchesDailySymbol(normalizedSymbol, actual))
+            throw new DataProviderException($"Unexpected Yahoo daily identity for {symbol}.", provider: Name, symbol: symbol);
         var timestamps = result?.Timestamp;
         var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
         // Yahoo represents an unknown symbol with metadata, null timestamps and an empty quote.
@@ -163,12 +168,26 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         // Preserve the established adapter exception for invalid corporate-action evidence.
         try
         {
-            return ParseChartResult(result!, symbol, from, to).OrderBy(bar => bar.SessionDate).ToList();
+            var bars = ParseChartResult(result!, symbol, from, to, requestedAt, ct).OrderBy(bar => bar.SessionDate).ToList();
+            ct.ThrowIfCancellationRequested();
+            return bars;
         }
         catch (DataProviderException ex)
         {
             throw new InvalidOperationException($"Failed to parse Yahoo Finance data for {symbol}: {ex.Message}", ex);
         }
+    }
+
+    private static bool MatchesDailySymbol(string requested, string reported)
+    {
+        if (reported.Equals(requested, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Yahoo can return the canonical preferred symbol for a request
+        // in Nasdaq Integrated notation. Only convert the explicitly
+        // identified preferred series, never a bare class-share response.
+        return PreferredSeriesSymbol.TryParse(reported, PreferredSymbolConvention.Canonical, out var preferred) &&
+            preferred.Format(PreferredSymbolConvention.NasdaqIntegrated).Equals(requested, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<IReadOnlyList<AggregateBar>> GetAggregateBarsAsync(
@@ -188,12 +207,8 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         }
 
         var normalizedSymbol = NormalizeSymbol(symbol);
-        var sourceGranularity = granularity == DataGranularity.Hour4 ? DataGranularity.Hour1 : granularity;
-        var directBars = await FetchIntradayBarsAsync(symbol, normalizedSymbol, sourceGranularity, from, to, ct).ConfigureAwait(false);
-
-        return granularity == DataGranularity.Hour4
-            ? RollUpFourHourBars(directBars)
-            : directBars;
+        ct.ThrowIfCancellationRequested();
+        return await FetchIntradayBarsAsync(symbol, normalizedSymbol, granularity, from, to, ct).ConfigureAwait(false);
     }
 
     private static string BuildRequestUrl(string normalizedSymbol, DateOnly? from, DateOnly? to, string interval, bool includePrePost, bool includeEvents)
@@ -206,9 +221,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
         // Exchange metadata arrives with the response. Fetch a UTC day on either
-        // side of daily date bounds so positive-offset sessions (such as Sydney)
+        // side of daily and hourly date bounds so positive-offset sessions (such as Sydney)
         // are not excluded before we can filter by their exchange-local date.
-        if (interval == "1d")
+        if (interval is "1d" or "60m")
         {
             if (from.HasValue && from.Value > DateOnly.MinValue)
                 period1 -= (long)TimeSpan.FromDays(1).TotalSeconds;
@@ -220,8 +235,12 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         return includeEvents ? $"{url}&events=div,splits" : url;
     }
 
-    private List<AdjustedHistoricalBar> ParseChartResult(YahooChartResult chartResult, string symbol, DateOnly? from, DateOnly? to)
+    private List<AdjustedHistoricalBar> ParseChartResult(YahooChartResult chartResult, string symbol,
+        DateOnly? from, DateOnly? to, DateTimeOffset requestedAt, CancellationToken ct)
     {
+        // Without an exchange clock, the UTC label can still be today's session
+        // west of Greenwich. Only close it once that date has ended everywhere.
+        var exchangeToday = GetExchangeLocalDate(requestedAt, chartResult.Meta, fallbackOffsetSeconds: -12 * 3600);
         var timestamps = chartResult.Timestamp ?? Array.Empty<long>();
         if (chartResult.Indicators?.Quote is not { Count: > 0 })
             throw new DataProviderException("Yahoo Finance response missing indicator data");
@@ -245,6 +264,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         for (var i = 0; i < timestamps.Length; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var sessionDate = GetExchangeLocalDate(DateTimeOffset.FromUnixTimeSeconds(timestamps[i]), chartResult.Meta);
             if (from.HasValue && sessionDate < from.Value)
                 continue;
@@ -256,7 +276,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             var high = GetDecimalValue(quote.High, i);
             var low = GetDecimalValue(quote.Low, i);
             var close = GetDecimalValue(quote.Close, i);
-            var volume = GetLongValue(quote.Volume, i);
+            var volume = ReadVolume(quote.Volume, i, timestamps[i]);
             if (open is null || high is null || low is null || close is null || !IsValidOhlc(open.Value, high.Value, low.Value, close.Value))
                 continue;
 
@@ -273,7 +293,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 High: high.Value,
                 Low: low.Value,
                 Close: close.Value,
-                Volume: volume ?? 0,
+                Volume: decimal.ToInt64(volume ?? 0),
                 Source: Name,
                 SequenceNumber: sessionDate.DayNumber,
                 AdjustedOpen: adjCloseValue.HasValue ? open.Value * (adjCloseValue.Value / close.Value) : null,
@@ -285,7 +305,13 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 DividendAmount: dividendAmount,
                 // Yahoo's ordinary historical OHLC already incorporates stock splits.
                 PriceBasis: HistoricalPriceBasis.SplitAdjusted,
-                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted)
+            {
+                AggregateWindow = new(DateTimeOffset.FromUnixTimeSeconds(timestamps[i]), "1d", TimeSpan.FromDays(1), "daily", false)
+                { IsPartial = sessionDate >= exchangeToday },
+                ExactVolume = volume % 1m != 0m ? volume : null,
+                VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable
+            });
         }
 
         if (hasRequestedQuote && bars.Count == 0)
@@ -352,32 +378,33 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     {
         var spec = GetIntradaySpec(granularity);
         var effectiveFrom = from ?? new DateOnly(2000, 1, 1);
-        var effectiveTo = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var effectiveTo = to ?? DateOnly.FromDateTime(Clock.GetUtcNow().UtcDateTime);
 
         if (effectiveTo < effectiveFrom)
             return Array.Empty<AggregateBar>();
 
         var bars = new List<AggregateBar>();
-        var seenStartTimes = new HashSet<DateTimeOffset>();
         var chunkStart = effectiveFrom;
 
         while (chunkStart <= effectiveTo)
         {
-            var chunkEnd = chunkStart.AddDays(spec.MaxDaysPerRequest - 1);
-            if (chunkEnd > effectiveTo)
-                chunkEnd = effectiveTo;
+            // Leave room for both UTC guard days within the hourly request cap.
+            var days = spec.MaxDaysPerRequest - (spec.Interval == "60m" ? 2 : 0);
+            var chunkEnd = chunkStart.AddDays(Math.Min(days - 1, effectiveTo.DayNumber - chunkStart.DayNumber));
 
             var chunkBars = await FetchIntradayChunkAsync(symbol, normalizedSymbol, granularity, spec, chunkStart, chunkEnd, ct).ConfigureAwait(false);
-            foreach (var bar in chunkBars.OrderBy(b => b.StartTime))
-            {
-                if (seenStartTimes.Add(bar.StartTime))
-                    bars.Add(bar);
-            }
-
+            ct.ThrowIfCancellationRequested();
+            if (granularity == DataGranularity.Hour4 && chunkBars.Count == 0 &&
+                (chunkStart != effectiveFrom || chunkEnd != effectiveTo))
+                throw new DataProviderException($"No Yahoo coverage for chunk [{chunkStart}..{chunkEnd}].", provider: Name, symbol: symbol);
+            bars.AddRange(chunkBars);
+            if (chunkEnd == effectiveTo)
+                break;
             chunkStart = chunkEnd.AddDays(1);
         }
 
-        return bars.OrderBy(b => b.StartTime).ToList();
+        ct.ThrowIfCancellationRequested();
+        return bars;
     }
 
     private async Task<IReadOnlyList<AggregateBar>> FetchIntradayChunkAsync(
@@ -421,27 +448,29 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (!httpResult.IsSuccess)
             throw new InvalidOperationException($"Failed to fetch Yahoo Finance data for {symbol}: {httpResult.ErrorMessage ?? "HTTP error"}");
 
+        if (CorporateActionFetchResult.IsPartialResponse(response) || response.StatusCode == HttpStatusCode.Accepted)
+            throw new DataProviderException("Yahoo Finance returned incomplete intraday data.", provider: Name, symbol: symbol);
+
         var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         try
         {
-            var data = DeserializeResponse<YahooChartResponse>(json, symbol);
-            var chartResult = data?.Chart?.Result?.FirstOrDefault();
-
-            if (chartResult is null)
+            ct.ThrowIfCancellationRequested();
+            var chart = DeserializeResponse<YahooChartResponse>(json, symbol)?.Chart;
+            if (chart?.Result is null || chart.Error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
-                if (TryExtractYahooErrorDescription(json, out var vendorMessage))
-                {
-                    throw new InvalidOperationException(
-                        $"Yahoo Finance returned an intraday error for {symbol} [{from}..{to}]: {vendorMessage}");
-                }
-
-                return Array.Empty<AggregateBar>();
+                var reason = TryExtractYahooErrorDescription(json, out var message)
+                    ? RuntimeDiagnosticRedactor.SanitizeText(message) : "missing chart result";
+                throw new DataProviderException($"Yahoo intraday error [{from}..{to}]: {reason}");
             }
-
-            if (chartResult.Indicators?.Quote?.FirstOrDefault() is null)
+            if (chart.Result.Count == 0)
                 return Array.Empty<AggregateBar>();
+            if (chart.Result.Count != 1 || chart.Result[0] is not { } result ||
+                (result.Meta?.Symbol is { } actual && !string.Equals(actual, normalizedSymbol, StringComparison.OrdinalIgnoreCase)))
+                throw new DataProviderException($"Unexpected Yahoo intraday identity for {symbol}.");
 
-            return ParseAggregateChartResult(chartResult, symbol, granularity, from, to);
+            if (spec.Interval == "60m" && result.Meta?.DataGranularity is { } cadence && cadence is not ("60m" or "1h"))
+                throw new DataProviderException($"Unexpected Yahoo interval {cadence} for hourly data.");
+            return ParseAggregateChartResult(result, symbol, granularity, from, to, ct);
         }
         catch (DataProviderException ex)
         {
@@ -451,48 +480,47 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         }
     }
 
-    private List<AggregateBar> ParseAggregateChartResult(
-        YahooChartResult chartResult,
-        string symbol,
-        DataGranularity granularity,
-        DateOnly? from,
-        DateOnly? to)
+    private IReadOnlyList<AggregateBar> ParseAggregateChartResult(
+        YahooChartResult chartResult, string symbol, DataGranularity granularity,
+        DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var timestamps = chartResult.Timestamp ?? Array.Empty<long>();
-        if (chartResult.Indicators?.Quote is not { Count: > 0 })
-            throw new DataProviderException("Yahoo Finance response missing indicator data");
+        if (chartResult.Timestamp is not { } timestamps ||
+            chartResult.Indicators?.Quote is not [{ } quote] ||
+            quote.Open?.Length != timestamps.Length || quote.High?.Length != timestamps.Length ||
+            quote.Low?.Length != timestamps.Length || quote.Close?.Length != timestamps.Length ||
+            (quote.Volume is not null && quote.Volume.Length != timestamps.Length))
+            throw new DataProviderException($"Misaligned Yahoo intraday fields for {symbol} [{from}..{to}].");
 
-        var quote = chartResult.Indicators.Quote[0];
+        var rollUp = granularity == DataGranularity.Hour4;
         var timeframe = GetIntradaySpec(granularity).Timeframe;
-        var interval = granularity.ToTimeSpan();
-        var sessionWindows = BuildSessionWindows(chartResult.Meta);
-        var bars = new List<AggregateBar>();
+        var interval = rollUp ? TimeSpan.FromHours(1) : granularity.ToTimeSpan();
+        var windows = BuildSessionWindows(chartResult.Meta);
+        var rows = new SortedDictionary<DateTimeOffset, AggregateBar>();
+        var now = Clock.GetUtcNow();
 
         for (var i = 0; i < timestamps.Length; i++)
         {
+            ct.ThrowIfCancellationRequested();
             var startTime = DateTimeOffset.FromUnixTimeSeconds(timestamps[i]);
             var sessionDate = GetExchangeLocalDate(startTime, chartResult.Meta);
-
-            if (from.HasValue && sessionDate < from.Value)
-                continue;
-            if (to.HasValue && sessionDate > to.Value)
+            if (sessionDate < from || sessionDate > to)
                 continue;
 
             var open = GetDecimalValue(quote.Open, i);
             var high = GetDecimalValue(quote.High, i);
             var low = GetDecimalValue(quote.Low, i);
             var close = GetDecimalValue(quote.Close, i);
-            var volume = GetLongValue(quote.Volume, i);
+            var volume = ReadVolume(quote.Volume, i, timestamps[i]);
+            if (open is null || high is null || low is null || close is null ||
+                !IsValidOhlc(open.Value, high.Value, low.Value, close.Value) ||
+                low > Math.Min(open.Value, close.Value) || high < Math.Max(open.Value, close.Value))
+                throw new DataProviderException($"Invalid Yahoo OHLC at {startTime:O}. Coverage rejected.");
 
-            if (open is null || high is null || low is null || close is null || !IsValidOhlc(open.Value, high.Value, low.Value, close.Value))
-                continue;
-
-            var sessionWindow = FindSessionWindow(startTime, sessionWindows, chartResult.Meta);
+            var sessionWindow = FindSessionWindow(startTime, windows, chartResult.Meta);
+            if (rollUp && sessionWindow is null && windows.ContainsKey(sessionDate))
+                throw new DataProviderException($"Yahoo hour outside the declared session at {startTime:O}.");
             var endTime = ResolveBarEndTime(startTime, interval, sessionWindow);
-            if (endTime <= startTime)
-                continue;
-
-            bars.Add(new AggregateBar(
+            var bar = new AggregateBar(
                 Symbol: symbol.ToUpperInvariant(),
                 StartTime: startTime,
                 EndTime: endTime,
@@ -500,74 +528,92 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 High: high.Value,
                 Low: low.Value,
                 Close: close.Value,
-                Volume: volume ?? 0,
+                Volume: decimal.ToInt64(volume ?? 0),
                 Vwap: 0m,
                 TradeCount: 0,
                 Timeframe: timeframe,
                 Source: Name,
-                SequenceNumber: startTime.ToUnixTimeSeconds()));
+                SequenceNumber: startTime.ToUnixTimeSeconds())
+            {
+                ExactVolume = volume % 1m != 0m ? volume : null,
+                IsPartial = endTime - startTime < interval || endTime > now,
+                VolumeStatus = volume.HasValue ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+                TradeCountUnavailable = true,
+                VwapUnavailable = true
+            };
+
+            if (!rows.TryAdd(startTime, bar) && rows[startTime] != bar)
+                throw new DataProviderException($"Conflicting Yahoo rows at {startTime:O}.");
         }
 
-        return bars;
-    }
+        if (!rollUp)
+            return rows.Values.ToArray();
 
-    private IReadOnlyList<AggregateBar> RollUpFourHourBars(IReadOnlyList<AggregateBar> hourlyBars)
-    {
-        if (hourlyBars.Count == 0)
-            return Array.Empty<AggregateBar>();
-
-        var orderedBars = hourlyBars.OrderBy(b => b.StartTime).ToList();
-        var rolledBars = new List<AggregateBar>();
-        var sessionBars = new List<AggregateBar>();
-
-        foreach (var bar in orderedBars)
+        // Never infer a new session from a gap. Without a declared period the
+        // first observation anchors that exchange date, with an unverified tail.
+        var output = new List<AggregateBar>();
+        var groups = rows.Values.ToLookup(bar => (
+            Date: GetExchangeLocalDate(bar.StartTime, chartResult.Meta),
+            Window: FindSessionWindow(bar.StartTime, windows, chartResult.Meta)));
+        foreach (var (date, periods) in windows)
         {
-            if (sessionBars.Count > 0 && bar.StartTime - sessionBars[^1].StartTime > TimeSpan.FromMinutes(90))
+            if (date < from || date > to)
+                continue;
+            foreach (var period in periods)
             {
-                FlushFourHourSession(sessionBars, rolledBars);
-                sessionBars.Clear();
+                if (period.Start < now && !groups.Contains((date, period)))
+                    throw new DataProviderException($"Missing Yahoo session starting at {period.Start:O}.");
+            }
+        }
+
+        foreach (var group in groups)
+        {
+            var expected = group.Key.Window?.Start ?? group.First().StartTime;
+            var bucket = new List<AggregateBar>(4);
+            foreach (var bar in group)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (bar.StartTime != expected)
+                    throw new DataProviderException($"Expected Yahoo hour at {expected:O}, received {bar.StartTime:O}.");
+                expected = bar.EndTime;
+                bucket.Add(bar);
+                if (bucket.Count == 4)
+                {
+                    output.Add(BuildRolledBar(bucket, group.Key.Window.HasValue && expected <= now));
+                    bucket.Clear();
+                }
             }
 
-            sessionBars.Add(bar);
+            if (group.Key.Window is { } session && expected < session.End && expected < now)
+                throw new DataProviderException($"Missing Yahoo hour at {expected:O} before close {session.End:O}.");
+            if (bucket.Count != 0)
+                output.Add(BuildRolledBar(bucket, group.Key.Window?.End == expected && expected <= now));
         }
-
-        FlushFourHourSession(sessionBars, rolledBars);
-        return rolledBars;
+        return output;
     }
 
-    private void FlushFourHourSession(List<AggregateBar> sessionBars, List<AggregateBar> rolledBars)
+    internal static AggregateBar BuildRolledBar(IReadOnlyList<AggregateBar> sourceBars, bool covered = true)
     {
-        if (sessionBars.Count == 0)
-            return;
-
-        var anchor = sessionBars[0].StartTime;
-        var bucketBars = new List<AggregateBar>();
-        var bucketIndex = -1;
-
-        foreach (var bar in sessionBars)
+        var complete = covered && sourceBars.All(static bar => bar.TradedQuantity.HasValue);
+        var volume = 0m;
+        if (complete)
         {
-            var currentBucketIndex = (int)Math.Floor((bar.StartTime - anchor).TotalHours / 4d);
-            if (currentBucketIndex != bucketIndex && bucketBars.Count > 0)
+            foreach (var row in sourceBars)
             {
-                rolledBars.Add(BuildRolledBar(bucketBars));
-                bucketBars.Clear();
+                var quantity = row.TradedQuantity!.Value;
+                var sum = volume + quantity;
+                if (sum - volume != quantity || sum - quantity != volume)
+                    throw new DataProviderException($"Inexact Yahoo aggregate quantity at {row.StartTime:O}.");
+                volume = sum;
             }
-
-            bucketIndex = currentBucketIndex;
-            bucketBars.Add(bar);
         }
-
-        if (bucketBars.Count > 0)
-            rolledBars.Add(BuildRolledBar(bucketBars));
-    }
-
-    private AggregateBar BuildRolledBar(IReadOnlyList<AggregateBar> sourceBars)
-    {
-        var volume = sourceBars.Sum(static bar => bar.Volume);
-        var tradeCount = sourceBars.Sum(static bar => bar.TradeCount);
-        var weightedPrice = sourceBars.Sum(bar => bar.Volume > 0 && bar.Vwap > 0m ? bar.Vwap * bar.Volume : 0m);
-        var weightedVolume = sourceBars.Sum(static bar => bar.Volume > 0 && bar.Vwap > 0m ? bar.Volume : 0L);
-        var vwap = weightedVolume > 0 ? weightedPrice / weightedVolume : 0m;
+        if (volume > long.MaxValue)
+            throw new DataProviderException($"Yahoo aggregate volume exceeds the supported range at {sourceBars[0].StartTime:O}.");
+        var whole = decimal.ToInt64(volume);
+        var hasVwap = volume > 0 && sourceBars.All(static bar =>
+            bar.TradedQuantity == 0 || (!bar.VwapUnavailable && bar.Vwap > 0));
+        var vwap = hasVwap ? sourceBars.Sum(static bar => bar.Vwap * bar.TradedQuantity!.Value) / volume : 0m;
+        var hasCount = covered && sourceBars.All(static bar => !bar.TradeCountUnavailable);
 
         return new AggregateBar(
             Symbol: sourceBars[0].Symbol,
@@ -577,19 +623,52 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             High: sourceBars.Max(static bar => bar.High),
             Low: sourceBars.Min(static bar => bar.Low),
             Close: sourceBars[^1].Close,
-            Volume: volume,
+            Volume: whole,
             Vwap: vwap,
-            TradeCount: tradeCount,
+            TradeCount: hasCount ? sourceBars.Sum(static bar => bar.TradeCount) : 0,
             Timeframe: DomainAggregateTimeframe.Hour,
-            Source: Name,
-            SequenceNumber: sourceBars[0].StartTime.ToUnixTimeSeconds());
+            Source: sourceBars[0].Source,
+            SequenceNumber: sourceBars[0].StartTime.ToUnixTimeSeconds())
+        {
+            IsPartial = !covered || sourceBars.Count != 4 || sourceBars.Any(static bar => bar.IsPartial),
+            VolumeStatus = complete ? VolumeAvailability.Available : VolumeAvailability.Unavailable,
+            ExactVolume = volume == whole ? null : volume,
+            VwapUnavailable = !hasVwap,
+            TradeCountUnavailable = !hasCount
+        };
+    }
+
+    private static decimal? ReadVolume(JsonElement[]? values, int index, long timestamp)
+    {
+        if (values is null || values[index].ValueKind == JsonValueKind.Null)
+            return null;
+
+        var raw = values[index];
+        if (raw.ValueKind != JsonValueKind.Number || !raw.TryGetDecimal(out var quantity) ||
+            quantity is < 0 or > long.MaxValue)
+            throw new DataProviderException($"Invalid Yahoo volume at {timestamp}.");
+
+        // TryGetDecimal rounds excessive scale, including tiny quantities to zero.
+        // Require every significant fractional digit to survive conversion.
+        var text = raw.GetRawText().AsSpan();
+        var e = text.IndexOfAny('e', 'E');
+        var exponent = 0;
+        if (e >= 0)
+        {
+            if (!int.TryParse(text[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent))
+                throw new DataProviderException($"Invalid Yahoo volume exponent at {timestamp}.");
+            text = text[..e];
+        }
+        var point = text.IndexOf('.');
+        var fraction = point < 0 ? 0 : text.Length - point - 1;
+        var trailing = text.Length - text.TrimEnd('0').Length;
+        if (fraction - (long)exponent - trailing > quantity.Scale)
+            throw new DataProviderException($"Inexact Yahoo volume at {timestamp}.");
+        return quantity;
     }
 
     private static decimal? GetDecimalValue(decimal?[]? array, int index)
         => array is null || index >= array.Length || array[index] is null ? null : array[index]!.Value;
-
-    private static long? GetLongValue(long?[]? array, int index)
-        => array is null || index >= array.Length ? null : array[index];
 
     private static YahooIntervalSpec GetIntradaySpec(DataGranularity granularity)
         => granularity switch
@@ -608,18 +687,21 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (meta is null)
             return windows;
 
-        if (meta.TradingPeriods.ValueKind == JsonValueKind.Array)
+        var periods = meta.TradingPeriods;
+        if (periods.ValueKind == JsonValueKind.Object && periods.TryGetProperty("regular", out var regular))
+            periods = regular;
+        if (periods.ValueKind == JsonValueKind.Array)
         {
-            foreach (var container in meta.TradingPeriods.EnumerateArray())
+            foreach (var container in periods.EnumerateArray())
             {
                 if (container.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var period in container.EnumerateArray())
-                        TryAddSessionWindow(windows, period, meta.GmtOffset);
+                        TryAddSessionWindow(windows, period, meta);
                 }
                 else
                 {
-                    TryAddSessionWindow(windows, container, meta.GmtOffset);
+                    TryAddSessionWindow(windows, container, meta);
                 }
             }
         }
@@ -627,7 +709,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (meta.CurrentTradingPeriod.ValueKind == JsonValueKind.Object &&
             meta.CurrentTradingPeriod.TryGetProperty("regular", out var regularPeriod))
         {
-            TryAddSessionWindow(windows, regularPeriod, meta.GmtOffset);
+            TryAddSessionWindow(windows, regularPeriod, meta);
         }
 
         return windows;
@@ -636,7 +718,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
     private static void TryAddSessionWindow(
         IDictionary<DateOnly, List<SessionWindow>> sessionWindows,
         JsonElement period,
-        long? defaultOffsetSeconds)
+        YahooMeta meta)
     {
         if (period.ValueKind != JsonValueKind.Object)
             return;
@@ -647,7 +729,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (!period.TryGetProperty("end", out var endProperty) || !endProperty.TryGetInt64(out var endUnix))
             return;
 
-        var offsetSeconds = defaultOffsetSeconds;
+        var offsetSeconds = meta.GmtOffset;
         if (period.TryGetProperty("gmtoffset", out var offsetProperty) && offsetProperty.TryGetInt64(out var vendorOffset))
             offsetSeconds = vendorOffset;
 
@@ -656,7 +738,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         if (end <= start)
             return;
 
-        var localDate = GetExchangeLocalDate(start, offsetSeconds);
+        var localDate = string.IsNullOrWhiteSpace(meta.ExchangeTimezoneName)
+            ? GetExchangeLocalDate(start, offsetSeconds)
+            : GetExchangeLocalDate(start, meta);
         if (!sessionWindows.TryGetValue(localDate, out var dayWindows))
         {
             dayWindows = new List<SessionWindow>();
@@ -665,6 +749,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
         if (dayWindows.Any(existing => existing.Start == start && existing.End == end))
             return;
+
+        if (dayWindows.Any(existing => start < existing.End && end > existing.Start))
+            throw new DataProviderException($"Conflicting Yahoo sessions at {start:O}.");
 
         dayWindows.Add(new SessionWindow(start, end));
     }
@@ -687,7 +774,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         return null;
     }
 
-    private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, YahooMeta? meta)
+    private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, YahooMeta? meta, long? fallbackOffsetSeconds = null)
     {
         var exchangeTimezoneName = meta?.ExchangeTimezoneName;
         if (!string.IsNullOrWhiteSpace(exchangeTimezoneName))
@@ -707,7 +794,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             }
         }
 
-        return GetExchangeLocalDate(timestamp, meta?.GmtOffset);
+        return GetExchangeLocalDate(timestamp, meta?.GmtOffset ?? fallbackOffsetSeconds);
     }
 
     private static DateOnly GetExchangeLocalDate(DateTimeOffset timestamp, long? offsetSeconds)
@@ -841,6 +928,12 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
 
     private sealed class YahooMeta
     {
+        [JsonPropertyName("symbol")]
+        public string? Symbol { get; set; }
+
+        [JsonPropertyName("dataGranularity")]
+        public string? DataGranularity { get; set; }
+
         [JsonPropertyName("exchangeTimezoneName")]
         public string? ExchangeTimezoneName { get; set; }
 
@@ -911,7 +1004,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         public decimal?[]? Close { get; set; }
 
         [JsonPropertyName("volume")]
-        public long?[]? Volume { get; set; }
+        public JsonElement[]? Volume { get; set; }
     }
 
     private sealed class YahooAdjClose

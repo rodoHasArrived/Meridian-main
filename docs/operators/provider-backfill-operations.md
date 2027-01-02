@@ -301,6 +301,33 @@ with **Reset to deployment default**. A relaxation requires a reason and confirm
 affected future jobs. The panel shows saved streaming values alongside effective ones while a
 host restart is pending. Saving and auditing a change use the same configuration write.
 
+### Interpreting daily quantities
+
+Use `TradedQuantity` for measured volume, including fractions and measured zeros.
+A missing measurement is `Unavailable`. FRED economic observations have
+`NotApplicable` volume. Both return a null trade quantity. A price-only
+comparison can proceed with volume checks turned off. When volume is required,
+a missing measurement blocks reconciliation. A discrepancy with a null ratio
+can also indicate a difference too large or too small for decimal display.
+Check the reported quantities and discrepancy kind.
+
+### Yahoo Finance four-hour bars
+
+Yahoo supplies hourly observations. Meridian groups them from each reported
+regular session opening, including separate periods on split-session days.
+Hourly requests reserve two days of the 730-day limit for UTC boundary
+coverage and filter by exchange date. A missing expected hour, invalid OHLC
+or conflicting duplicate rejects the read. Inspect the timestamp in the error
+and retry the affected session.
+
+Check `IsPartial` before using a bar as a full four-hour observation. A
+shortened closing bucket can have a known quantity for the shorter interval.
+A still-open bucket or one without a verified session anchor has no certified
+total. Use `TradedQuantity` for decimal volume. A null result means the
+quantity is unknown, even when the legacy volume field contains zero. Yahoo
+chart quotes supply neither VWAP nor trade count. Respect `VwapUnavailable`
+and `TradeCountUnavailable` when reading the stored payload.
+
 ## Multi-symbol ordering and resume semantics
 
 Current `HistoricalBackfillService` behavior is deterministic only within the configured execution
@@ -341,7 +368,7 @@ mode:
   history is retained. Data-quality and quality-alert triggers remain single-symbol remediation
   signals.
 
-### Open daily observations from Alpaca and Polygon / Massive
+### Open daily observations
 
 A daily response can include a session still in progress. Check `PartialSessions` on its batch
 receipt and the `open-daily-window` acquisition gap. A queued job can also report `OpenSessions`
@@ -351,6 +378,9 @@ finishing cannot close it. Acquire the session again after the applicable bounda
 
 | Source | Earliest request eligible for a closed daily window |
 | --- | --- |
+| IBKR SMART/USD stock history | The following midnight in New York |
+| Yahoo Finance | The next exchange date using the reported zone or offset, or midnight at UTC−12 when neither is available |
+| Alpha Vantage | The next date in the reported time zone, or midnight at UTC−12 if the zone is unknown |
 | Alpaca SIP with no explicit end | 12:15 a.m. the following day in New York |
 | Other Alpaca equity requests, including SIP with an explicit end | The following midnight in New York, including daylight saving changes |
 | Polygon / Massive through December 6, 2026 | The following midnight in New York |
@@ -370,7 +400,7 @@ and `closed-daily-v1:` for other affected providers. A composite or policy route
 key to each provider's version. An unambiguous policy pinned to a different provider
 retains its earlier key. Changing a provider's permissions today cannot establish which feed was used
 on a past run. Earlier SIP checkpoints cannot prove which cutoff applied.
-The first resume on a route containing SIP may fetch dates again, including bounded requests,
+The first resume on a route containing SIP, IBKR, Yahoo Finance or Alpha Vantage may fetch dates again, including bounded requests,
 and use additional quota. Earlier receipts and sealed working sets remain available.
 
 Policy labels used to join names with commas and fields with semicolons. A single

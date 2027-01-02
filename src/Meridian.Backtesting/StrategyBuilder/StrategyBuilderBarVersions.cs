@@ -15,6 +15,9 @@ namespace Meridian.Backtesting.StrategyBuilder;
 public sealed record StrategyBuilderBarVersion(
     decimal Open, decimal High, decimal Low, decimal Close, long Volume, DateTimeOffset? ReceivedAtUtc, bool Used, bool AfterCutoff)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus { get; init; }
+
     /// <summary>Retains the feed, VWAP and count when those are what changed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HistoricalAggregateWindow? AggregateWindow { get; init; }
@@ -134,6 +137,7 @@ public sealed class StrategyBuilderBarVersionService(string dataRoot)
                             item.ReceivedAtUtc == default ? null : item.ReceivedAtUtc, problem is null && used.Contains(item), !Known(item))
                         {
                             AggregateWindow = Bar(item).AggregateWindow,
+                            VolumeStatus = Bar(item).VolumeStatus,
                             ExactVolume = Bar(item).ExactVolume,
                             SelectedWithinSeries = problem is not null && used.Contains(item)
                         })

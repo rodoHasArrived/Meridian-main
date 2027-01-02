@@ -23,6 +23,9 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
 
     private readonly EReaderSignal _signal;
     private readonly EClientSocket _clientSocket;
+#if !IBAPI_VENDOR
+    internal EClientSocket SmokeSocket => _clientSocket;
+#endif
     private EReader? _reader;
 
     private CancellationTokenSource? _cts;
@@ -48,9 +51,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     // submission retire it.
     private readonly ConcurrentDictionary<int, IBScannerRequest> _scannerSubscriptions = new();
 
-    private int _nextHistoricalReqId = 40_000;
-    private readonly ConcurrentDictionary<int, TaskCompletionSource<List<IBApi.Bar>>> _historicalDataRequests = new();
-    private readonly ConcurrentDictionary<int, List<IBApi.Bar>> _historicalDataBuffers = new();
+    internal IBHistoricalAdmission HistoricalAdmission { get; init; } = new(TimeProvider.System);
+
     private int _nextBrokerRequestId = 50_000;
     private readonly ConcurrentDictionary<int, int> _marketRuleRequests = new();
     private readonly ConcurrentQueue<int> _depthExchangeRequests = new();
@@ -683,79 +685,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         StreamingRequestSent?.Invoke(this, EventArgs.Empty);
     }
 
-    // -----------------------
-    // Historical data requests
-    // -----------------------
-
-    /// <summary>
-    /// Request historical bars for a symbol.
-    /// Requires active Level 1 streaming subscription for US equities.
-    /// </summary>
-    /// <param name="cfg">Symbol configuration.</param>
-    /// <param name="endDateTime">End date/time (empty string = now).</param>
-    /// <param name="durationStr">Duration (e.g., "1 D", "1 W", "1 M").</param>
-    /// <param name="barSizeSetting">Bar size (e.g., "1 min", "1 hour", "1 day").</param>
-    /// <param name="whatToShow">Data type (TRADES, MIDPOINT, BID, ASK, etc.).</param>
-    /// <param name="useRTH">True = Regular Trading Hours only.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>List of historical bars.</returns>
-    public async Task<List<IBApi.Bar>> RequestHistoricalDataAsync(
-        SymbolConfig cfg,
-        string endDateTime,
-        string durationStr,
-        string barSizeSetting,
-        string whatToShow,
-        bool useRTH = true,
-        CancellationToken ct = default)
-    {
-        if (cfg is null) throw new ArgumentNullException(nameof(cfg));
-        if (!IsConnected) throw new InvalidOperationException("Not connected to IB Gateway/TWS");
-
-        var contract = ContractFactory.Create(cfg);
-        var id = Interlocked.Increment(ref _nextHistoricalReqId);
-
-        var tcs = new TaskCompletionSource<List<IBApi.Bar>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _historicalDataRequests[id] = tcs;
-        _historicalDataBuffers[id] = new List<IBApi.Bar>();
-
-        // Register cancellation
-        await using var registration = ct.Register(() =>
-        {
-            if (_historicalDataRequests.TryRemove(id, out var t))
-            {
-                _historicalDataBuffers.TryRemove(id, out _);
-                t.TrySetCanceled(ct);
-                _clientSocket.cancelHistoricalData(id);
-            }
-        });
-
-        try
-        {
-            _clientSocket.reqHistoricalData(
-                id,
-                contract,
-                endDateTime,
-                durationStr,
-                barSizeSetting,
-                whatToShow,
-                useRTH ? 1 : 0,
-                // formatDate 2 = epoch seconds for intraday bars (daily bars stay "yyyyMMdd").
-                // Format 1 returns intraday times in the TWS login time zone, which the parser
-                // cannot know and used to read as UTC.
-                2,
-                false, // keepUpToDate
-                null); // chartOptions
-
-            return await tcs.Task.ConfigureAwait(false);
-        }
-        catch
-        {
-            _historicalDataRequests.TryRemove(id, out _);
-            _historicalDataBuffers.TryRemove(id, out _);
-            throw;
-        }
-    }
-
     public void RequestNextValidId()
     {
         if (!IsConnected) throw new InvalidOperationException("Not connected to IB Gateway/TWS");
@@ -1244,14 +1173,20 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     public void error(Exception e)
     {
         if (IsPacingViolation(-1, e.Message))
+        {
+            HistoricalAdmission.NotifyViolation();
             PacingViolation?.Invoke(this, -1);
+        }
         ErrorOccurred?.Invoke(this, new IBApiError(-1, -1, e.Message, null));
     }
 
     public void error(string str)
     {
         if (IsPacingViolation(-1, str))
+        {
+            HistoricalAdmission.NotifyViolation();
             PacingViolation?.Invoke(this, -1);
+        }
         ErrorOccurred?.Invoke(this, new IBApiError(-1, -1, str, null));
     }
 
@@ -1262,20 +1197,15 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
         if (IsTransportConnected)
             RecordMessageReceived();
 
-        // Handle pacing violations
-        if (IsPacingViolation(errorCode, errorMsg))
-        {
-            PacingViolation?.Invoke(this, id);
-        }
+        var pacing = IsPacingViolation(errorCode, errorMsg);
+        if (pacing && (id < 0 || errorCode == IBApiLimits.ErrorMaxMessageRateExceeded || _historicalDataRequests.ContainsKey(id)))
+            HistoricalAdmission.NotifyViolation();
 
         // Handle historical data errors - complete the request with error
         if (_historicalDataRequests.TryRemove(id, out var tcs))
         {
-            _historicalDataBuffers.TryRemove(id, out _);
-
             // For pacing violations, throw specific exception
-            if (IsPacingViolation(errorCode, errorMsg) ||
-                errorCode == IBApiLimits.ErrorHistoricalDataService)
+            if (pacing)
             {
                 tcs.TrySetException(new IBPacingViolationException(errorCode, errorMsg));
             }
@@ -1294,6 +1224,8 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
             }
         }
 
+        if (pacing)
+            PacingViolation?.Invoke(this, id);
         ErrorOccurred?.Invoke(this, new IBApiError(id, errorCode, errorMsg, advancedOrderRejectJson));
         // Forward a rejection only for ids the data-service transport issued: error() also carries
         // order and other non-data-service ids, and a colliding id must not reject an unrelated
@@ -1353,7 +1285,7 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
     }
 
     private static bool IsPacingViolation(int errorCode, string message)
-        => errorCode is IBApiLimits.ErrorPacingViolation or IBApiLimits.ErrorMaxMessageRateExceeded
+        => errorCode == IBApiLimits.ErrorMaxMessageRateExceeded
             || message.Contains("pacing", StringComparison.OrdinalIgnoreCase)
             || message.Contains("max rate", StringComparison.OrdinalIgnoreCase)
             || message.Contains("maximum rate", StringComparison.OrdinalIgnoreCase);
@@ -1645,41 +1577,6 @@ public sealed partial class EnhancedIBConnectionManager : EWrapper, IDisposable
                 return parsed;
         }
         return null;
-    }
-
-    // -----------------------
-    // EWrapper Historical Data callbacks
-    // -----------------------
-    public void historicalData(int reqId, Bar bar)
-    {
-        RecordMessageReceived();
-        if (_historicalDataBuffers.TryGetValue(reqId, out var buffer))
-        {
-            buffer.Add(bar);
-        }
-    }
-
-    // The IB API has a typo in the method name (histoicalData vs historicalData).
-    // Some versions use one or the other.
-    public void histoicalData(int reqId, Bar bar)
-    {
-        historicalData(reqId, bar);
-    }
-
-    public void historicalDataEnd(int reqId, string start, string end)
-    {
-        RecordMessageReceived();
-        if (_historicalDataRequests.TryRemove(reqId, out var tcs))
-        {
-            if (_historicalDataBuffers.TryRemove(reqId, out var buffer))
-            {
-                tcs.TrySetResult(buffer);
-            }
-            else
-            {
-                tcs.TrySetResult(new List<Bar>());
-            }
-        }
     }
 
     public void historicalDataUpdate(int reqId, Bar bar)

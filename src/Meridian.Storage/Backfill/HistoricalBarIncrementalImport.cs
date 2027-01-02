@@ -38,7 +38,17 @@ public enum HistoricalBarImportBlocker
 /// <summary>Open, high, low, close and volume of one stored or incoming session.</summary>
 public readonly record struct HistoricalBarValues(decimal Open, decimal High, decimal Low, decimal Close, long Volume)
 {
-    internal static HistoricalBarValues From(HistoricalBar bar) => new(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExactVolume { get; init; }
+
+    internal bool SamePrices(HistoricalBarValues other) =>
+        Open == other.Open && High == other.High && Low == other.Low && Close == other.Close;
+
+    internal static HistoricalBarValues From(HistoricalBar bar) => new(bar.Open, bar.High, bar.Low, bar.Close, bar.Volume)
+    { VolumeStatus = bar.VolumeStatus, ExactVolume = bar.ExactVolume };
 }
 
 /// <summary>A session the source now reports differently from the stored bar.</summary>
@@ -84,7 +94,7 @@ public sealed record HistoricalBarImportPlan
     public required IReadOnlyList<HistoricalPriceBasis> StoredPriceBases { get; init; }
     public required IReadOnlyList<HistoricalBarRevision> Revisions { get; init; }
 
-    /// <summary>Common incoming/stored close ratio when every revision shares one; otherwise null.</summary>
+    /// <summary>Common incoming/stored close ratio when every price revision shares one; otherwise null.</summary>
     public decimal? CommonRevisionCloseRatio { get; init; }
     public required int OhlcDefaultedFromCloseSessions { get; init; }
     public string? FileSymbol { get; init; }
@@ -310,19 +320,19 @@ public static class HistoricalBarIncrementalImport
             }
 
             var values = HistoricalBarValues.From(bar);
-            if (existing.Any(candidate => candidate.Quantity == bar.Quantity && HistoricalBarValues.From(candidate) == values))
+            if (existing.Any(candidate => HistoricalBarValues.From(candidate) == values))
             {
                 identical++;
                 continue;
             }
 
-            var storedBar = existing.FirstOrDefault(candidate => HistoricalBarValues.From(candidate) == values) ?? existing[0];
+            var storedBar = existing.FirstOrDefault(candidate => HistoricalBarValues.From(candidate).SamePrices(values)) ?? existing[0];
             revisions.Add(new HistoricalBarRevision(bar.SessionDate, HistoricalBarValues.From(storedBar), values));
-            // The public receipt has whole-volume fields. Retain the source quantities
-            // in its existing warnings so a volume-only revision is intelligible.
-            if (storedBar.ExactVolume.HasValue || bar.ExactVolume.HasValue)
+            if (storedBar.TradedQuantity is null)
+                warnings.Add($"Volume on {bar.SessionDate:yyyy-MM-dd} was {storedBar.VolumeStatus} in storage.");
+            else if (storedBar.ExactVolume.HasValue || bar.ExactVolume.HasValue)
                 warnings.Add(FormattableString.Invariant(
-                    $"Volume on {bar.SessionDate:yyyy-MM-dd} was {storedBar.Quantity:G29} in storage and {bar.Quantity:G29} in the file. The revision fields show whole units."));
+                    $"Volume on {bar.SessionDate:yyyy-MM-dd} was {storedBar.Quantity:G29} in storage and {bar.Quantity:G29} in the file."));
         }
 
         var storedBases = stored.Select(bar => bar.PriceBasis).Distinct().Order().ToArray();
@@ -455,9 +465,9 @@ public static class HistoricalBarIncrementalImport
         decimal? first = null;
         foreach (var revision in revisions)
         {
-            // A difference only in the retained fraction is new evidence for the
-            // receipt. Do not let its unchanged close mask a price rebase.
-            if (revision.Stored == revision.Incoming)
+            // Quantity-only revisions belong in the receipt. Their unchanged
+            // prices must not mask a rebase in the other sessions.
+            if (revision.Stored.SamePrices(revision.Incoming))
                 continue;
             if (revision.Stored.Close == 0m)
                 return null;

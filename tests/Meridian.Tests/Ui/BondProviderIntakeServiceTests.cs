@@ -1,3 +1,4 @@
+using static Meridian.Tests.Infrastructure.Providers.FredFixedIncomeFixture;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -60,6 +61,10 @@ public sealed class BondProviderIntakeServiceTests
         observation.Input.EvidenceReference.Should().Contain(first.BindingEvidenceSha256).And.NotContain("synthetic-key");
         first.EvidenceStatus.Should().Be(BondProviderEvidenceStatus.LiveUntested);
         var source = await fixture.Service.GetProviderResponseAsync(Tenant, Company, first.ResponseSha256);
+        first.MetadataSha256.Should().NotBeNullOrEmpty();
+        var metadata = await fixture.Service.GetProviderResponseAsync(Tenant, Company, first.MetadataSha256!);
+        metadata!.RawResponseJson.Should().Be(Metadata("2026-11-12"));
+        metadata.EvidenceReference.Should().Be(first.MetadataEvidenceReference);
         source.Should().NotBeNull();
         source!.RawResponseJson.Should().Be(fixture.FredResponseJson);
         source.EvidenceReference.Should().Be(first.ResponseEvidenceReference);
@@ -124,13 +129,25 @@ public sealed class BondProviderIntakeServiceTests
     }
 
     [Fact]
+    public async Task InvalidLaterFixingCannotRetainOrPublishAnEarlierObservation()
+    {
+        using var fixture = new Fixture();
+        fixture.FredResponseJson = Page("2026-11-12", "2026-11-09", "2026-11-10",
+            Row("2026-11-09", "-0.25", "2026-11-12"), Row("2026-11-10", "bad", "2026-11-12"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.ImportFredAsync(Tenant, Company, "operator", Request));
+        (await fixture.Market.QueryAsync(Tenant, new())).Should().BeEmpty();
+        var hash = Sha256Digest.ComputeUtf8(fixture.FredResponseJson);
+        (await fixture.Responses.GetAsync(Tenant, Company, hash)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task BindingRevokedDuringProviderRequest_CannotPublishReturnedObservations()
     {
         using var fixture = new Fixture();
         fixture.AfterFetch = () => fixture.Set("unreviewed");
         Func<Task> intake = () => fixture.Service.ImportFredAsync(Tenant, Company, "operator", Request);
         await intake.Should().ThrowAsync<InvalidOperationException>();
-        fixture.HttpCalls.Should().Be(1);
+        fixture.HttpCalls.Should().Be(2);
         (await fixture.Market.QueryAsync(Tenant, new())).Should().BeEmpty();
     }
 
@@ -172,7 +189,8 @@ public sealed class BondProviderIntakeServiceTests
         public int HttpCalls { get; private set; }
         public string? LastBody { get; private set; }
         public Action? AfterFetch { get; set; }
-        public string FredResponseJson { get; set; } = """{"count":2,"observations":[{"date":"2026-11-09","value":"-0.25","realtime_start":"2026-11-12"},{"date":"2026-11-10","value":".","realtime_start":"2026-11-12"}]}""";
+        public string FredResponseJson { get; set; } = Page("2026-11-12", "2026-11-09", "2026-11-10",
+            Row("2026-11-09", "-0.25", "2026-11-12"), Row("2026-11-10", ".", "2026-11-12"));
 
         public Fixture()
         {
@@ -184,11 +202,13 @@ public sealed class BondProviderIntakeServiceTests
                     LastBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
                     return Json("""[{"data":[{"figi":"BOND1","marketSector":"Govt","securityType":"US GOVERNMENT"},{"figi":"BOND2","marketSector":"Corp","securityType":"CORP BOND"},{"figi":"EQUITY","marketSector":"Equity","securityType":"Common Stock"}]}]""");
                 }
+                if (request.RequestUri!.AbsolutePath == "/fred/series")
+                    return Json(Metadata("2026-11-12"));
                 AfterFetch?.Invoke();
                 return Json(FredResponseJson);
             });
             _figi = new("synthetic-key", new HttpClient(handler, disposeHandler: false));
-            _fred = new("synthetic-key", new HttpClient(handler));
+            _fred = new("synthetic-key", new HttpClient(handler)) { RateClock = OnDay("2026-11-12") };
             Market = new(new FileBondMarketDataStore(_root), new Clock());
             Responses = new(_root);
             Service = new(_figi, _fred, _vault, Market, Responses, new Clock());

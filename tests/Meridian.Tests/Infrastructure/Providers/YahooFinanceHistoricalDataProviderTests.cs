@@ -11,6 +11,88 @@ namespace Meridian.Tests.Infrastructure.Providers;
 public sealed class YahooFinanceHistoricalDataProviderTests
 {
     [Theory]
+    [InlineData(2, 15, null, null, true)]
+    [InlineData(3, 15, null, null, false)]
+    [InlineData(3, 1, null, null, true)]
+    [InlineData(3, 11, "Unknown/Exchange", null, true)]
+    [InlineData(3, 12, null, null, false)]
+    [InlineData(3, 1, "America/New_York", 0, true)]
+    [InlineData(3, 5, "America/New_York", null, false)]
+    [InlineData(3, 1, "Unknown/Exchange", 0, false)]
+    public async Task DailyCloseUsesTheExchangeDateAtDispatch(int day, int hour, string? zone, int? offset, bool provisional)
+    {
+        using var http = CreateHttpClient(_ => CreateJsonResponse(
+            BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [1], [10], exchangeTimeZone: zone, offset: offset)));
+        using var provider = new YahooFinanceHistoricalDataProvider(http)
+        {
+            Clock = new DailyClock(new DateTimeOffset(2024, 1, day, hour, 0, 0, TimeSpan.Zero))
+        };
+        var result = await Meridian.Infrastructure.Adapters.Core.HistoricalAcquisitionEvidence.AcquireAsync(provider, "ABC", null, null);
+        Assert.Equal(provisional, Assert.Single(result.Bars).AggregateWindow!.IsPartial);
+        Assert.Equal(new DateOnly(2024, 1, 2), Assert.Single(result.Bars).SessionDate);
+        Assert.Equal(provisional, result.Attestation.Completeness == Meridian.ProviderSdk.HistoricalAcquisitionCompleteness.Partial);
+    }
+
+    private sealed class DailyClock(DateTimeOffset instant) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => instant;
+    }
+
+    [Theory]
+    [InlineData("ABC", "XYZ")]
+    [InlineData("PCG-A", "PCG-PB")]
+    [InlineData("PCG-PA", "PCG-A")]
+    [InlineData("PCG-A", "XYZ-PA")]
+    public async Task DailyChartCannotRelabelAnotherInstrument(string requested, string reported)
+    {
+        using var http = CreateHttpClient(_ => CreateJsonResponse(
+            BuildDailyResponse(reported, [1704205800], [10], [11], [9], [10], [1], [10])));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        await Assert.ThrowsAsync<Meridian.Core.Exceptions.DataProviderException>(
+            () => provider.GetDailyBarsAsync(requested, null, null));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("1.25")]
+    public async Task DailyVolumePreservesMissingAndRejectsNegative(string raw)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var body = BuildDailyResponse("ABC", [1704205800], [10], [11], [9], [10], [20202], [10])
+            .Replace("20202", raw, StringComparison.Ordinal);
+        using var http = CreateHttpClient(_ => CreateJsonResponse(body));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        var fetch = provider.GetDailyBarsAsync("ABC", day, day);
+        if (raw == "-1")
+            await Assert.ThrowsAsync<InvalidOperationException>(() => fetch);
+        else
+            Assert.Equal(raw == "null" ? (decimal?)null : raw == "1.25" ? 1.25m : 0m, Assert.Single(await fetch).TradedQuantity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingHourlyVolumeDoesNotBecomeAPartialTotal(bool rollUp)
+    {
+        var day = new DateOnly(2024, 1, 2);
+        var body = BuildDailyResponse("ABC", [1704205800, 1704209400, 1704213000, 1704216600],
+            [10, 10, 10, 10], [11, 11, 11, 11], [9, 9, 9, 9], [10, 10, 10, 10],
+            [1000, 20202, 1100, 1000], []).Replace("20202", "null", StringComparison.Ordinal);
+        using var http = CreateHttpClient(_ => CreateJsonResponse(body));
+        using var provider = new YahooFinanceHistoricalDataProvider(http);
+        var interval = rollUp ? Meridian.Infrastructure.Adapters.Core.DataGranularity.Hour4
+            : Meridian.Infrastructure.Adapters.Core.DataGranularity.Hour1;
+        var bars = await provider.GetAggregateBarsAsync("ABC", interval, day, day);
+        var bar = rollUp ? Assert.Single(bars) : bars[1];
+        Assert.Null(bar.TradedQuantity);
+        Assert.True(bar.VwapUnavailable);
+        Assert.True(bar.TradeCountUnavailable);
+        Assert.Equal(10m, bar.Close);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SplitAdjustedQuote_IsNeverRepresentedAsRaw(bool includesDividendAdjustment)

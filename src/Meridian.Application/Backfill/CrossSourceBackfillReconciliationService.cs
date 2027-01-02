@@ -149,7 +149,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 comparisonBars,
                 sessionCoverage?.ExpectedSessions,
                 request.CloseToleranceRatio,
-                request.VolumeToleranceRatio));
+                request.VolumeToleranceRatio,
+                request.CompareVolume));
         }
 
         return CreateResult(
@@ -368,7 +369,7 @@ public sealed class CrossSourceBackfillReconciliationService
                 bar.SessionDate, baselineProvider, provider,
                 isBaseline ? "BaselineOpenSession" : "ComparisonOpenSession",
                 isBaseline ? bar.Close : null, isBaseline ? null : bar.Close,
-                isBaseline ? bar.Volume : null, isBaseline ? null : bar.Volume, null, null,
+                isBaseline ? bar.TradedQuantity : null, isBaseline ? null : bar.TradedQuantity, null, null,
                 $"{provider} returned a daily bar while its window was open ({bar.SessionDate}). Check again after the window closes.");
         }
         foreach (var bar in bars.Where(bar => bar.SessionDate < request.From || bar.SessionDate > request.To ||
@@ -378,7 +379,7 @@ public sealed class CrossSourceBackfillReconciliationService
                 bar.SessionDate, baselineProvider, provider,
                 isBaseline ? "BaselineUnexpectedSession" : "ComparisonUnexpectedSession",
                 isBaseline ? bar.Close : null, isBaseline ? null : bar.Close,
-                isBaseline ? bar.Volume : null, isBaseline ? null : bar.Volume, null, null,
+                isBaseline ? bar.TradedQuantity : null, isBaseline ? null : bar.TradedQuantity, null, null,
                 $"{provider} returned a bar outside the requested range or on a confirmed non-trading date ({bar.SessionDate}); it cannot establish expected-session coverage.");
         }
     }
@@ -403,8 +404,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 isBaseline ? "BaselineSymbolMismatch" : "ComparisonSymbolMismatch",
                 isBaseline ? bar.Close : null,
                 isBaseline ? null : bar.Close,
-                isBaseline ? bar.Volume : null,
-                isBaseline ? null : bar.Volume,
+                isBaseline ? bar.TradedQuantity : null,
+                isBaseline ? null : bar.TradedQuantity,
                 null,
                 null,
                 $"{provider} returned {actualSymbol} while reconciling {requestedSymbol} for {bar.SessionDate}; cross-source closure requires symbol-scoped evidence.");
@@ -447,7 +448,8 @@ public sealed class CrossSourceBackfillReconciliationService
         IReadOnlyDictionary<DateOnly, HistoricalBar> comparisonBars,
         IReadOnlyList<DateOnly>? expectedSessions,
         decimal closeToleranceRatio,
-        decimal volumeToleranceRatio)
+        decimal volumeToleranceRatio,
+        bool compareVolume)
     {
         IEnumerable<DateOnly> sessionDates = expectedSessions is null
             ? baselineBars.Keys.Union(comparisonBars.Keys)
@@ -476,7 +478,7 @@ public sealed class CrossSourceBackfillReconciliationService
                     null,
                     comparisonBar!.Close,
                     null,
-                    comparisonBar.Volume,
+                    comparisonBar.TradedQuantity,
                     null,
                     null,
                     $"{baselineProvider} did not return a bar for {sessionDate}, but {comparisonProvider} did.");
@@ -492,7 +494,7 @@ public sealed class CrossSourceBackfillReconciliationService
                     "ComparisonMissingSession",
                     baselineBar!.Close,
                     null,
-                    baselineBar.Volume,
+                    baselineBar.TradedQuantity,
                     null,
                     null,
                     null,
@@ -512,13 +514,24 @@ public sealed class CrossSourceBackfillReconciliationService
                 yield return new CrossSourceBackfillDiscrepancy(
                     sessionDate, baselineProvider, comparisonProvider,
                     missingBasis ? "PriceBasisMissingEvidence" : "PriceBasisMismatch",
-                    baselineBar.Close, comparisonBar.Close, baselineBar.Volume, comparisonBar.Volume, null, null,
+                    baselineBar.Close, comparisonBar.Close, baselineBar.TradedQuantity, comparisonBar.TradedQuantity, null, null,
                     $"A known common price basis is required to compare {baselineProvider} ({baselineBar.PriceBasis}) and {comparisonProvider} ({comparisonBar.PriceBasis}) for {sessionDate}.");
                 continue;
             }
 
             var closeDifferenceRatio = RelativeDifference(baselineBar.Close, comparisonBar.Close);
-            var (volumeDifferenceRatio, hasVolumeDrift) = CompareVolume(baselineBar, comparisonBar, volumeToleranceRatio);
+            decimal? volumeDifferenceRatio = null;
+            var hasVolumeDrift = false;
+            if (compareVolume)
+            {
+                if (baselineBar.TradedQuantity.HasValue && comparisonBar.TradedQuantity.HasValue)
+                    (volumeDifferenceRatio, hasVolumeDrift) = CompareVolume(baselineBar, comparisonBar, volumeToleranceRatio);
+                else
+                    yield return new CrossSourceBackfillDiscrepancy(
+                        sessionDate, baselineProvider, comparisonProvider, "VolumeMissingEvidence",
+                        baselineBar.Close, comparisonBar.Close, baselineBar.TradedQuantity, comparisonBar.TradedQuantity,
+                        closeDifferenceRatio, null, $"Trade volume could not be compared for {sessionDate}.");
+            }
             var hasCloseDrift = closeDifferenceRatio > closeToleranceRatio;
 
             if (!hasCloseDrift && !hasVolumeDrift)
@@ -533,9 +546,9 @@ public sealed class CrossSourceBackfillReconciliationService
                     : "VolumeDrift";
 
             var message = $"{comparisonProvider} {kind} exceeded tolerance against {baselineProvider} for {sessionDate}.";
-            if (baselineBar.ExactVolume.HasValue || comparisonBar.ExactVolume.HasValue)
+            if (compareVolume && baselineBar.TradedQuantity.HasValue && comparisonBar.TradedQuantity.HasValue &&
+                (baselineBar.ExactVolume.HasValue || comparisonBar.ExactVolume.HasValue))
             {
-                // The compatibility fields on the discrepancy still carry whole volumes.
                 message += FormattableString.Invariant($" Volumes were {baselineBar.Quantity} ({baselineProvider}) and {comparisonBar.Quantity} ({comparisonProvider}).");
                 if (volumeDifferenceRatio is null)
                     message += " The relative volume difference is outside the decimal range.";
@@ -548,8 +561,8 @@ public sealed class CrossSourceBackfillReconciliationService
                 kind,
                 baselineBar.Close,
                 comparisonBar.Close,
-                baselineBar.Volume,
-                comparisonBar.Volume,
+                baselineBar.TradedQuantity,
+                comparisonBar.TradedQuantity,
                 closeDifferenceRatio,
                 volumeDifferenceRatio,
                 message);
@@ -653,7 +666,8 @@ public sealed record CrossSourceBackfillReconciliationRequest(
     string BaselineProvider,
     IReadOnlyList<string> ComparisonProviders,
     decimal CloseToleranceRatio = 0.01m,
-    decimal VolumeToleranceRatio = 0.05m);
+    decimal VolumeToleranceRatio = 0.05m,
+    bool CompareVolume = true);
 
 public sealed record CrossSourceBackfillBatchReconciliationRequest(
     IReadOnlyList<string> Symbols,
@@ -784,6 +798,7 @@ public sealed record CrossSourceBackfillClosureDecision(
         => string.Equals(kind, "BaselineMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "ComparisonMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SessionCalendarMissingEvidence", StringComparison.Ordinal) ||
+           string.Equals(kind, "VolumeMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "PriceBasisMissingEvidence", StringComparison.Ordinal) ||
            string.Equals(kind, "SharedMissingSession", StringComparison.Ordinal);
 }
@@ -806,8 +821,8 @@ public sealed record CrossSourceBackfillDiscrepancy(
     string Kind,
     decimal? BaselineClose,
     decimal? ComparisonClose,
-    long? BaselineVolume,
-    long? ComparisonVolume,
+    decimal? BaselineVolume,
+    decimal? ComparisonVolume,
     decimal? CloseDifferenceRatio,
     decimal? VolumeDifferenceRatio,
     string Message);

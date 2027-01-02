@@ -7,6 +7,7 @@ export interface StrategyBuilderBarVersion {
   low: number;
   close: number;
   volume: number;
+  volumeStatus?: "Available" | "Unavailable" | "NotApplicable";
   /** The host sends these decimals as text so distinct revisions stay distinct. */
   exactVolume?: string | null;
   vwapText?: string | null;

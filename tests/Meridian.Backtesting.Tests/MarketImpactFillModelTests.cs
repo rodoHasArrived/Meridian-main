@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Backtesting.FillModels;
+using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Domain.Enums;
@@ -14,6 +15,19 @@ namespace Meridian.Backtesting.Tests;
 /// </summary>
 public sealed class MarketImpactFillModelTests
 {
+    [Fact]
+    public void UnmeasuredBarsCannotSupplyExecutionCapacity()
+    {
+        var bar = new HistoricalBar("ABC", new(2024, 1, 2), 100, 100, 100, 100, 0)
+        { VolumeStatus = VolumeAvailability.Unavailable };
+        var evt = MarketEvent.HistoricalBar(DateTimeOffset.UtcNow, "ABC", bar, source: "yahoo");
+        var order = MakeMarketOrder("ABC", 2);
+        var fee = new FixedCommissionModel(0m);
+        Assert.Equal(0L, ParticipationBudget.ForEvent(evt, 0.5m)!.Remaining);
+        Assert.Empty(new BarMidpointFillModel(fee).TryFill(order, evt).Fills);
+        Assert.Empty(new MarketImpactFillModel(fee, impactCoefficient: 0m).TryFill(order, evt).Fills);
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -49,6 +63,55 @@ public sealed class MarketImpactFillModelTests
     // =========================================================================
     // Basic fill behaviour
     // =========================================================================
+
+    [Fact]
+    public void ExtremeParticipationIsDisclosedWithoutOverflow()
+    {
+        var tally = new BarParticipationTally();
+        tally.Record(new HistoricalBar("ABC", new(2024, 1, 2), 1, 1, 1, 1, 0)
+        { ExactVolume = 0.0000000000000000000000000001m }, DateTimeOffset.UnixEpoch, 8);
+        var summary = tally.Summarize(0.2m);
+        Assert.Equal(1, summary.BarsAboveThreshold);
+        Assert.True(summary.ExceedsRange);
+        Assert.Null(summary.LargestParticipation);
+    }
+
+    [Fact]
+    public void FractionalLiquidityIsMultipliedBeforeTheWholeOrderCap()
+    {
+        var bar = new HistoricalBar("ABC", new(2024, 1, 2), 100, 100, 100, 100, 1, "ibkr")
+        { ExactVolume = 1.75m };
+        var evt = MarketEvent.HistoricalBar(DateTimeOffset.UtcNow, "ABC", bar, source: "ibkr");
+        var order = MakeMarketOrder("ABC", 2);
+        var fee = new FixedCommissionModel(0m);
+        var midpoint = new BarMidpointFillModel(fee, maxParticipationRate: 0.6m);
+        var impact = new MarketImpactFillModel(fee, impactCoefficient: 0m, maxParticipationRate: 0.6m);
+        // floor(1.75 * .6) = 1, but floor(1 * .6) = 0.
+        var budget = ParticipationBudget.ForEvent(evt, 0.6m)!;
+        Assert.Equal(1L, budget.Remaining);
+        Assert.Equal(1L, midpoint.TryFill(order, evt).Fills.Sum(f => f.FilledQuantity));
+        Assert.Equal(1L, impact.TryFill(order, evt).Fills.Sum(f => f.FilledQuantity));
+        budget.Consume(1);
+        Assert.Empty(impact.TryFill(order, evt, budget.Remaining).Fills);
+
+        var tally = new BarParticipationTally();
+        tally.Record(bar, evt.Timestamp, 1);
+        var summary = tally.Summarize(0.6m);
+        Assert.Equal(1m / 1.75m, summary.LargestParticipation);
+        Assert.Equal(0, summary.BarsAboveThreshold);
+    }
+
+    [Fact]
+    public void SquareRootImpactUsesFractionalDenominator()
+    {
+        var bar = new HistoricalBar("ABC", new(2024, 1, 2), 100, 100, 100, 100, 6, "twelvedata")
+        { ExactVolume = 6.25m };
+        var evt = MarketEvent.HistoricalBar(DateTimeOffset.UtcNow, "ABC", bar, source: "twelvedata");
+        var model = new MarketImpactFillModel(new FixedCommissionModel(0m),
+            impactCoefficient: 0.1m, slippageBasisPoints: 0m, maxPartialFills: 1);
+        // 100 * (1 + 0.1 * sqrt(1 / 6.25)) = 104.
+        Assert.Equal(104m, Assert.Single(model.TryFill(MakeMarketOrder("ABC", 1), evt).Fills).FillPrice);
+    }
 
     [Fact]
     public void TryFill_AllOrNoneLimit_WhenLaterSlicesCrossLimit_FillsNothing()

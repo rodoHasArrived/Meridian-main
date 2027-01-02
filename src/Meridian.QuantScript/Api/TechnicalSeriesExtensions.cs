@@ -108,30 +108,32 @@ public static class TechnicalSeriesExtensions
 
     /// <summary>On-balance volume.</summary>
     public static IReadOnlyList<(DateOnly Date, double Obv)> Obv(this PriceSeries series) =>
-        [.. Quotes(series).GetObv().Select(static r => (Day(r.Date), r.Obv))];
+        [.. Quotes(series, requireVolume: true).GetObv().Select(static r => (Day(r.Date), r.Obv))];
 
     /// <summary>
     /// Volume-weighted average price. VWAP is conventionally an intraday measure anchored to the
     /// session open; on a daily series it accumulates from the first bar of the series instead.
     /// </summary>
     public static IReadOnlyList<(DateOnly Date, double? Vwap)> Vwap(this PriceSeries series) =>
-        [.. Quotes(series).GetVwap().Select(static r => (Day(r.Date), r.Vwap))];
+        [.. Quotes(series, requireVolume: true).GetVwap().Select(static r => (Day(r.Date), r.Vwap))];
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
     private static DateOnly Day(DateTime date) => DateOnly.FromDateTime(date);
 
-    private static IEnumerable<Quote> Quotes(PriceSeries series)
+    private static IEnumerable<Quote> Quotes(PriceSeries series, bool requireVolume = false)
     {
         ArgumentNullException.ThrowIfNull(series);
-        return series.Bars.Select(static b => new Quote
+        // Cumulative volume indicators cannot resume after an unmeasured bar.
+        var bars = requireVolume ? series.Bars.TakeWhile(b => b.TradedQuantity.HasValue) : series.Bars;
+        return bars.Select(static b => new Quote
         {
             Date = b.Date.ToDateTime(TimeOnly.MinValue),
             Open = b.Open,
             High = b.High,
             Low = b.Low,
             Close = b.Close,
-            Volume = b.Quantity
+            Volume = b.TradedQuantity ?? 0m
         });
     }
 }

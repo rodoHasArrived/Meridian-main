@@ -15,6 +15,31 @@ namespace Meridian.Tests.Application.Backfill;
 public sealed class CrossSourceBackfillReconciliationServiceTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VolumeComparisonRequiresEvidenceAndUsesExactQuantities(bool missing)
+    {
+        var date = new DateOnly(2026, 6, 29);
+        var left = Bar("SPY", date, 100m, 0, "alpaca") with { ExactVolume = 0.75m };
+        var right = Bar("SPY", date, 100m, 0, "polygon") with
+        {
+            VolumeStatus = missing ? VolumeAvailability.Unavailable : VolumeAvailability.Available
+        };
+        var service = CreateService([new FakeHistoricalDataProvider("alpaca", [left]),
+            new FakeHistoricalDataProvider("polygon", [right])]);
+        var result = await service.ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
+        var row = Assert.Single(result.Discrepancies);
+        Assert.Equal(missing ? "VolumeMissingEvidence" : "VolumeDrift", row.Kind);
+        Assert.Equal(0.75m, row.BaselineVolume);
+        Assert.Equal(missing ? (decimal?)null : 0m, row.ComparisonVolume);
+        var priceOnly = await service.ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"], CompareVolume: false));
+        Assert.True(priceOnly.IsSlaClosed);
+        Assert.Equal(missing ? (decimal?)null : 1m, row.VolumeDifferenceRatio);
+        Assert.Equal(missing ? CrossSourceBackfillClosureStatus.BlockedByMissingEvidence
+            : CrossSourceBackfillClosureStatus.BlockedByDiscrepancy, result.ClosureDecision.Status);
+    }
+
+    [Theory]
     [InlineData(true, "BaselineOpenSession")]
     [InlineData(false, "ComparisonOpenSession")]
     public async Task IdenticalValuesBeforeClose_DoNotReconcile(bool baselineOpen, string expected)
@@ -23,6 +48,7 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         HistoricalBar Observation(string source, bool open) =>
             Bar("SPY", date, 100m, 1000, source, HistoricalPriceBasis.Raw) with
             {
+                ExactVolume = 1000.75m,
                 AggregateWindow = new(UsEquityTradeDate.CalendarStartUtc(date), "1Day",
                     TimeSpan.FromDays(1), "daily", false)
                 { IsPartial = open }
@@ -32,7 +58,8 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         var result = await CreateService([baseline, comparison]).ReconcileDailyAsync(new("SPY", date, date, "alpaca", ["polygon"]));
         result.IsClean.Should().BeFalse();
         result.IsSlaClosed.Should().BeFalse();
-        result.Discrepancies.Should().Contain(item => item.Kind == expected);
+        var provisional = Assert.Single(result.Discrepancies, item => item.Kind == expected);
+        Assert.Equal(1000.75m, baselineOpen ? provisional.BaselineVolume : provisional.ComparisonVolume);
     }
 
     [Theory]
@@ -95,8 +122,8 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
         result.IsSlaClosed.Should().BeFalse();
         var difference = result.Discrepancies.Should().ContainSingle().Which;
         difference.Kind.Should().Be("VolumeDrift");
-        difference.BaselineVolume.Should().Be(0);
-        difference.ComparisonVolume.Should().Be(0);
+        difference.BaselineVolume.Should().Be(0.1m);
+        difference.ComparisonVolume.Should().Be(0.9m);
         difference.VolumeDifferenceRatio.Should().Be(8m);
         difference.Message.Should().Contain("0.1 (alpaca)").And.Contain("0.9 (polygon)");
     }
@@ -115,6 +142,10 @@ public sealed class CrossSourceBackfillReconciliationServiceTests
     {
         var zero = await ReconcileVolumeAsync(0m, 0.1m, 0.05m);
         zero.Discrepancies.Should().ContainSingle().Which.VolumeDifferenceRatio.Should().Be(1m);
+        var overflow = await ReconcileVolumeAsync(1e-28m, 10.25m, 0.05m);
+        var drift = Assert.Single(overflow.Discrepancies);
+        Assert.Equal("VolumeDrift", drift.Kind);
+        Assert.Null(drift.VolumeDifferenceRatio);
         var tiny = await ReconcileVolumeAsync(1e-28m, 1000m, decimal.MaxValue);
         tiny.IsSlaClosed.Should().BeFalse();
         var difference = tiny.Discrepancies.Should().ContainSingle().Which;

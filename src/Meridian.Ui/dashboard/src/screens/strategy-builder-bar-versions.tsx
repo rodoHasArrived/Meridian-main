@@ -123,7 +123,8 @@ function Versions({ versions }: { versions: StrategyBuilderBarVersion[] }) {
           </span>
           <div className="flex w-full flex-wrap gap-x-3 font-mono tabular-nums">
             <span className="text-muted-foreground">Open {formatPrice(version.open)}, high {formatPrice(version.high)}, low {formatPrice(version.low)}</span>
-            <span>Volume {version.exactVolume ?? formatQuantity(version.volume)}{sessionLabel(version.aggregateWindow?.volumeSession)}</span>
+            <span>Volume {version.volumeStatus === "Unavailable" ? "unavailable"
+              : version.volumeStatus === "NotApplicable" ? "not applicable" : version.exactVolume ?? formatQuantity(version.volume)}{sessionLabel(version.aggregateWindow?.volumeSession)}</span>
             {version.aggregateWindow?.tradeCount != null ? <span>Trades {formatCount(version.aggregateWindow.tradeCount)}</span> : null}
             {version.vwapText != null ? <span>VWAP {version.vwapText}{sessionLabel(version.aggregateWindow?.vwapSession)}</span> : null}
           </div>

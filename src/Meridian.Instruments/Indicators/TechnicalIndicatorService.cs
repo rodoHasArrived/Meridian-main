@@ -83,15 +83,18 @@ public sealed class TechnicalIndicatorService : IDisposable
     /// </summary>
     public HistoricalIndicatorResult CalculateHistorical(string symbol, IEnumerable<HistoricalBar> bars)
     {
-        var quotes = bars.Select(b => new Quote
+        var ordered = bars.OrderBy(b => b.SessionDate).ToList();
+        // VWAP and OBV are cumulative. After a gap their result is unknown for the rest of the series.
+        var volumePrefix = ordered.TakeWhile(b => b.TradedQuantity.HasValue).Count();
+        var quotes = ordered.Select(b => new Quote
         {
             Date = b.ToTimestampUtc().DateTime,
             Open = b.Open,
             High = b.High,
             Low = b.Low,
             Close = b.Close,
-            Volume = b.Volume
-        }).OrderBy(q => q.Date).ToList();
+            Volume = b.TradedQuantity ?? 0m // Unused by price-only indicators.
+        }).ToList();
 
         if (quotes.Count < 2)
             return new HistoricalIndicatorResult(symbol, new List<IndicatorDataPoint>());
@@ -218,9 +221,9 @@ public sealed class TechnicalIndicatorService : IDisposable
         }
 
         // Calculate VWAP (Volume Weighted Average Price)
-        if (_config.EnabledIndicators.Contains(IndicatorType.VWAP))
+        if (volumePrefix > 0 && _config.EnabledIndicators.Contains(IndicatorType.VWAP))
         {
-            var vwap = quotes.GetVwap().ToList();
+            var vwap = quotes.Take(volumePrefix).GetVwap().ToList();
             for (int i = 0; i < vwap.Count; i++)
             {
                 if (vwap[i].Vwap.HasValue)
@@ -251,9 +254,9 @@ public sealed class TechnicalIndicatorService : IDisposable
         }
 
         // Calculate OBV (On-Balance Volume)
-        if (_config.EnabledIndicators.Contains(IndicatorType.OBV))
+        if (volumePrefix > 0 && _config.EnabledIndicators.Contains(IndicatorType.OBV))
         {
-            var obv = quotes.GetObv().ToList();
+            var obv = quotes.Take(volumePrefix).GetObv().ToList();
             for (int i = 0; i < obv.Count; i++)
             {
                 results.Add(new IndicatorDataPoint(

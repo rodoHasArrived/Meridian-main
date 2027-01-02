@@ -32,7 +32,14 @@ public sealed record AggregateBarPayload(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool VwapUnavailable { get; init; }
 
-    /// <summary>Original whole-share fields remain available for legacy readers. Null means no exact evidence.</summary>
+    /// <summary>Availability of the trade volume carried by the legacy and exact fields.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public VolumeAvailability VolumeStatus
+    {
+        get;
+        init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(VolumeStatus));
+    }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public decimal? ExactVolume { get; init; }
 
@@ -51,7 +58,7 @@ public sealed record AggregateBarPayload(
     public bool EndTimeDerived { get; init; }
 
     [JsonIgnore]
-    public decimal? TradedQuantity => QuoteActivity.HasValue ? null : Quantity;
+    public decimal? TradedQuantity => QuoteActivity.HasValue || VolumeStatus != VolumeAvailability.Available ? null : Quantity;
 
     [JsonIgnore]
     public decimal Quantity => ExactVolume ?? Volume;
@@ -75,6 +82,8 @@ public sealed record AggregateBarPayload(
         // Do not change the input bytes of a historical integer-only receipt.
         if (ExactVolume.HasValue || ExactAccumulatedVolume.HasValue || AccumulatedVolume.HasValue)
             row += FormattableString.Invariant($"|quantity:v1|{ExactVolume:G29}|{AccumulatedVolume}|{ExactAccumulatedVolume:G29}");
+        if (VolumeStatus != VolumeAvailability.Available)
+            row += $"|volume-status:v1|{VolumeStatus}";
         if (VwapUnavailable || TradeCountUnavailable)
             row += $"|missing:v1|{(VwapUnavailable ? "vw" : "")}|{(TradeCountUnavailable ? "n" : "")}";
         if (QuoteActivity.HasValue || EndTimeDerived)

@@ -249,3 +249,94 @@ through the workstation; keep this evidence separate from compile/smoke output.
 ## Source and archive
 
 - Legacy source archived at [archive/docs/providers/interactive-brokers-setup.md](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/providers/interactive-brokers-setup.md)
+
+## Historical stock requests
+
+The historical adapter builds SMART/USD stock contracts. Daily requests use
+regular-hours `ADJUSTED_LAST` with an empty end time. IBKR anchors that request
+at the present, so even a single past session requires data through today.
+Both date bounds are inclusive. The adapter supports the trailing calendar
+year ending today (UTC). Older or future dates fail before dispatch. The
+adjustment vintage is the time of acquisition. Replaying an earlier vintage
+requires the retained response.
+
+Intraday requests use `TRADES` including extended hours. Stock prices reflect
+splits only. The adapter plans UTC windows by [TWS step size](https://interactivebrokers.github.io/tws-api/historical_limitations.html).
+Bars of 30 seconds or less have a six-month lookback. Identical boundary
+observations collapse into one row. Conflicts and invalid OHLC fail the read.
+
+Check the IBKR history log for each window, attempt, received count, additions
+and duplicates. An empty window requires closure evidence. The host trading
+calendar also checks prior daily sessions for omissions. Without that calendar,
+only weekends can establish closure. A nonempty intraday response does not
+establish a trade in every interval. Preserve the error or cancellation when
+a request fails and retry the requested range after investigating coverage.
+
+Run the synthetic socket checks with
+`dotnet test tests/Meridian.Tests -p:EnableIbApiSmoke=true --filter FullyQualifiedName~IBHistorical`.
+For a controlled Gateway check, use an entitled test connection and compare a
+past trading day against the same session in TWS. Verify the empty end time,
+regular hours and adjusted OHLC, then cancel a multi-window intraday read
+and confirm that the caller publishes no partial result.
+
+### Historical bar pacing
+
+Direct bar requests, provider reads and backfill retries share one budget per
+connection manager across reconnects. Meridian allows 50 open requests, up to
+50 bar submissions per second and 60 weighted units per rolling ten minutes.
+The ten-minute ceiling is a conservative local policy for all bar sizes.
+Each `BID_ASK` submission costs two units. Backfill headroom reserves a portion
+of the ten-minute budget for other callers.
+
+For bars of 30 seconds or less, the
+[TWS pacing rules](https://interactivebrokers.github.io/tws-api/historical_limitations.html)
+also require 15 seconds between identical requests and fewer than six units
+per two seconds for the same contract, exchange and tick type. A pacing
+rejection pauses bar admission for 30 seconds. Failed attempts count toward
+usage. Cancelling a queued request consumes no units.
+
+Rate-limit diagnostics show weighted units. Separate connection managers,
+other clients and other socket messages (including ticks and cancellations)
+can still consume Gateway capacity. Account for those when scheduling work.
+
+## Typed historical measurements
+
+On an IB-enabled build, inspect `IHistoricalDataProvider.Capabilities.Measurements`
+or `IProviderMetadata.ProviderCapabilities.HistoricalMeasurements`. The ordinary
+stock-bar methods retain their existing adjustment basis. The typed methods
+return `HistoricalObservation` records outside the price-bar backfill path.
+
+| TWS field | Supported security types | Interpretation |
+| --- | --- | --- |
+| BID, ASK, MIDPOINT | STK, CASH, CRYPTO | Reference quotes in the contract currency |
+| BID_ASK | STK, CASH, CRYPTO | Time-average bid, maximum ask, minimum bid and time-average ask |
+| YIELD_LAST, YIELD_BID, YIELD_ASK, YIELD_BID_ASK | Corporate BOND with ConId | Native yield ranges or combined yield sides |
+| HISTORICAL_VOLATILITY, OPTION_IMPLIED_VOLATILITY | STK, IND | Volatility on the underlying |
+| FEE_RATE | STK | Native borrow fee rate |
+| AGGTRADES | CRYPTO | Trade prices with exact decimal quantity |
+| SCHEDULE | STK, CASH, CRYPTO, IND, BOND | Reference date and zoned session intervals from the schedule callback |
+
+Daily requests use inclusive session dates within the trailing year and an
+empty end time. Only the four quote fields also support intraday requests.
+Use IDEALPRO for CASH and PAXOS or ZEROHASH for CRYPTO. Supply the contract's
+currency and venue explicitly. A ConId takes precedence over a caller's
+symbol label. For yields the caller must independently confirm corporate
+status before setting `CorporateBond: true`.
+
+```csharp
+var fx = new SymbolConfig("EUR", SecurityType: "CASH", Exchange: "IDEALPRO", Currency: "USD");
+var rows = await provider.GetIntradayMeasurementsAsync(
+    new HistoricalMeasurementRequest(fx, HistoricalMeasurement.Midpoint),
+    start, end, "1 min", ct);
+```
+
+Volume is inapplicable except for aggregate trades. Preserve the reported scale
+of yields, volatility and fees until the unit convention has been verified.
+Daily midnight timestamps label sessions. Quotes do not prove execution.
+An empty or duplicate-only window fails with unknown coverage. A successful
+read alone cannot certify every expected session or entitlement.
+
+Before operational use, compare the [TWS field definitions](https://www.interactivebrokers.com/docs/tws-api/doc/md/historical-bars)
+and each intended route against an entitled Gateway. Check the session time
+zone and bounds on TWS 10.12 or newer, units, contract identity and trading
+hours. Synthetic callbacks only establish adapter behavior.

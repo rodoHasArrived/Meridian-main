@@ -76,6 +76,12 @@ public static class HistoricalAcquisitionEvidence
             yield return legacy;
         foreach (var labels in new[] { PolicyLabels.Current, PolicyLabels.RevisionPins, PolicyLabels.Display })
         {
+            foreach (var checkSip in new[] { false, true })
+            {
+                var beforeSessionDates = DailyCheckpointFeed(provider, checkSip, labels, trackSessionDates: false);
+                if (seen.Add(beforeSessionDates))
+                    yield return beforeSessionDates;
+            }
             var beforeCutoff = DailyCheckpointFeed(provider, checkSipCutoff: false, labels);
             if (seen.Add(beforeCutoff))
                 yield return beforeCutoff;
@@ -103,13 +109,21 @@ public static class HistoricalAcquisitionEvidence
         return "policy:" + policy.Policy.Describe();
     }
 
+    // These adapters previously published date-only observations. Keep the
+    // pre-migration route digest available for adjusted replacement checks.
+    private static bool TracksSessionDate(IHistoricalDataProvider provider) =>
+        provider is YahooFinance.YahooFinanceHistoricalDataProvider or AlphaVantage.AlphaVantageHistoricalDataProvider
+            || provider is InteractiveBrokers.IBHistoricalDataProvider && provider.DeclaredDailyPriceBasis == HistoricalPriceBasis.FullyAdjusted;
+
     private static string DailyCheckpointFeed(
-        IHistoricalDataProvider provider, bool checkSipCutoff, PolicyLabels labels = PolicyLabels.Current)
+        IHistoricalDataProvider provider, bool checkSipCutoff, PolicyLabels labels = PolicyLabels.Current,
+        bool trackSessionDates = true)
     {
         const string version = "closed-daily-v1:";
         if (checkSipCutoff && provider is Alpaca.AlpacaHistoricalDataProvider { HistoricalFeed: "sip" })
             return "closed-daily-v2:" + provider.CoverageFeed;
-        if (provider is Alpaca.AlpacaHistoricalDataProvider or Polygon.PolygonHistoricalDataProvider)
+        if (provider is Alpaca.AlpacaHistoricalDataProvider or Polygon.PolygonHistoricalDataProvider ||
+            trackSessionDates && TracksSessionDate(provider))
             return version + provider.CoverageFeed;
 
         // A composite's own feed can be "default" regardless of IEX vs SIP
@@ -128,10 +142,11 @@ public static class HistoricalAcquisitionEvidence
         foreach (var member in members)
         {
             // Keep excluded members in the ordered digest. When an old label
-            // admits multiple readings, today's pins cannot exclude an earlier SIP read.
-            var mayHaveUsedSip = label != provider.CoverageFeed ||
+            // admits multiple readings, today's pins cannot exclude an earlier read.
+            var mayHaveUsedMember = label != provider.CoverageFeed ||
                 provider is not SourcePolicyHistoricalDataProvider route || AllowsSource(route, member);
-            var feed = DailyCheckpointFeed(member, checkSipCutoff && mayHaveUsedSip, labels);
+            var feed = DailyCheckpointFeed(member, checkSipCutoff && mayHaveUsedMember, labels,
+                trackSessionDates && mayHaveUsedMember);
             // A wrapper's default feed cannot identify an inner policy, even
             // if all of that policy's suppliers report only a date.
             affected |= feed != CoverageLabel(member, labels) ||
@@ -174,7 +189,7 @@ public static class HistoricalAcquisitionEvidence
                         eligible?.Contains(member.Name, StringComparer.OrdinalIgnoreCase) ?? AllowsSource(policy, member))
                     .SelectMany(member => DailySeries(member, symbol, from, to));
             default:
-                return [new(provider.Name, null, provider.DeclaredDailyPriceBasis, false)];
+                return [new(provider.Name, null, provider.DeclaredDailyPriceBasis, TracksSessionDate(provider))];
         }
     }
 

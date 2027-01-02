@@ -161,9 +161,8 @@ public static class CrossProviderToleranceEndpoints
                 var result = await service.ReconcileDailyAsync(new CrossSourceBackfillReconciliationRequest(
                     symbol, from, to, baseline, [comparison],
                     CloseToleranceRatio: (decimal)tolerances.BackfillCloseTolerancePercent / 100m,
-                    VolumeToleranceRatio: tolerances.VolumeMode == CrossProviderVolumeMode.Off
-                        ? decimal.MaxValue
-                        : (decimal)tolerances.VolumeTolerancePercent / 100m), ct).ConfigureAwait(false);
+                    VolumeToleranceRatio: (decimal)tolerances.VolumeTolerancePercent / 100m,
+                    CompareVolume: tolerances.VolumeMode != CrossProviderVolumeMode.Off), ct).ConfigureAwait(false);
                 return Results.Json(BuildPreview(symbol, from, to, baseline, comparison, resolution, result), jsonOptions);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -235,8 +234,6 @@ public static class CrossProviderToleranceEndpoints
             var drift = day.First();
             var priceFlagged = drift.Kind is "ClosePriceDrift" or "PriceAndVolumeDrift";
             var volumeFlagged = drift.Kind is "VolumeDrift" or "PriceAndVolumeDrift";
-            // A fractional baseline can yield a ratio greater than decimal.MaxValue,
-            // even when the request used that tolerance to turn off volume alerts.
             if (!priceFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Off)
                 continue;
             if (!priceFlagged && tolerances.VolumeMode == CrossProviderVolumeMode.Informational)
@@ -270,7 +267,7 @@ public static class CrossProviderToleranceEndpoints
             result.ProviderErrors.Select(error => $"{error.Provider}: {error.ErrorType}")
                 .Concat(result.HasVerifiedSessionCoverage ? [] : ["session-calendar: MissingCoverageEvidence"])
                 .Concat(result.Discrepancies
-                    .Where(discrepancy => discrepancy.Kind is "BaselineUnexpectedSession" or "ComparisonUnexpectedSession")
+                    .Where(discrepancy => discrepancy.Kind is "BaselineUnexpectedSession" or "ComparisonUnexpectedSession" or "VolumeMissingEvidence")
                     .Select(discrepancy => FormattableString.Invariant(
                         $"{discrepancy.ComparisonProvider}: {discrepancy.Kind} ({discrepancy.SessionDate:yyyy-MM-dd})")))
                 .ToArray(),

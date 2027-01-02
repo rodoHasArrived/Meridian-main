@@ -1,3 +1,4 @@
+using static Meridian.Tests.Infrastructure.Providers.FredFixedIncomeFixture;
 using System.Net;
 using System.Text;
 using FluentAssertions;
@@ -16,10 +17,15 @@ public sealed class FredEconomicObservationsTests
         string? query = null;
         using var handler = new StubHttpMessageHandler(request =>
         {
-            query = request.RequestUri!.Query;
-            return Json("""{"count":3,"observations":[{"date":"2026-11-09","value":"4.25","realtime_start":"2026-11-10"},{"date":"2026-11-10","value":".","realtime_start":"2026-11-11"},{"date":"2026-11-11","value":"-0.2","realtime_start":"2026-11-12"}]}""");
+            if (request.RequestUri!.AbsolutePath == "/fred/series")
+                return Json(Metadata("2026-11-12"));
+            query = request.RequestUri.Query;
+            return Json(Page("2026-11-12", "2026-11-09", "2026-11-11",
+                Row("2026-11-09", "4.25", "2026-11-10"),
+                Row("2026-11-10", ".", "2026-11-11"),
+                Row("2026-11-11", "-0.2", "2026-11-12")));
         });
-        using var provider = new FredHistoricalDataProvider("synthetic-key", new HttpClient(handler));
+        using var provider = new FredHistoricalDataProvider("synthetic-key", new HttpClient(handler)) { RateClock = OnDay("2026-11-12") };
         var result = await provider.GetEconomicObservationsAsync(new("SOFR", "SOFR", BondMarketObservationKind.Fixing,
             BondMarketValueUnit.Percent, "New York Fed via FRED", "USD"), new(2026, 11, 9), new(2026, 11, 11), new(2026, 11, 12));
 
@@ -41,8 +47,9 @@ public sealed class FredEconomicObservationsTests
     [InlineData("{\"count\":1,\"observations\":[{\"date\":\"2026-11-10\",\"value\":\".\",\"realtime_start\":\"2026-11-13\"}]}")]
     public async Task TruncatedOrMalformedEvidence_IsRejectedAsAWhole(string json)
     {
-        using var handler = new StubHttpMessageHandler(_ => Json(json));
-        using var provider = new FredHistoricalDataProvider("synthetic-key", new HttpClient(handler));
+        using var handler = new StubHttpMessageHandler(request => Json(
+            request.RequestUri!.AbsolutePath == "/fred/series" ? Metadata("2026-11-12") : json));
+        using var provider = new FredHistoricalDataProvider("synthetic-key", new HttpClient(handler)) { RateClock = OnDay("2026-11-12") };
         Func<Task> request = () => provider.GetEconomicObservationsAsync(new("SOFR", "SOFR", BondMarketObservationKind.Fixing,
             BondMarketValueUnit.Percent, "Synthetic FRED source"), new(2026, 11, 10), new(2026, 11, 10), new(2026, 11, 12));
         await request.Should().ThrowAsync<InvalidDataException>();
