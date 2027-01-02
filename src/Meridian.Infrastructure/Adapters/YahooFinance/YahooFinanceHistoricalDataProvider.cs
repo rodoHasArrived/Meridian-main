@@ -150,7 +150,7 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
             return Array.Empty<AdjustedHistoricalBar>();
 
         var result = chart.Result.Count == 1 ? chart.Result[0] : null;
-        if (result?.Meta?.Symbol is { } actual && !string.Equals(actual, normalizedSymbol, StringComparison.OrdinalIgnoreCase))
+        if (result?.Meta?.Symbol is { } actual && !MatchesDailySymbol(normalizedSymbol, actual))
             throw new DataProviderException($"Unexpected Yahoo daily identity for {symbol}.", provider: Name, symbol: symbol);
         var timestamps = result?.Timestamp;
         var quote = result?.Indicators?.Quote is { Count: 1 } quotes ? quotes[0] : null;
@@ -176,6 +176,18 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         {
             throw new InvalidOperationException($"Failed to parse Yahoo Finance data for {symbol}: {ex.Message}", ex);
         }
+    }
+
+    private static bool MatchesDailySymbol(string requested, string reported)
+    {
+        if (reported.Equals(requested, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        // Yahoo can return the canonical preferred symbol for a request
+        // in Nasdaq Integrated notation. Only convert the explicitly
+        // identified preferred series, never a bare class-share response.
+        return PreferredSeriesSymbol.TryParse(reported, PreferredSymbolConvention.Canonical, out var preferred) &&
+            preferred.Format(PreferredSymbolConvention.NasdaqIntegrated).Equals(requested, StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<IReadOnlyList<AggregateBar>> GetAggregateBarsAsync(

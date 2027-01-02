@@ -31,14 +31,18 @@ public sealed class YahooFinanceHistoricalDataProviderTests
         public override DateTimeOffset GetUtcNow() => instant;
     }
 
-    [Fact]
-    public async Task DailyChartCannotRelabelAnotherInstrument()
+    [Theory]
+    [InlineData("ABC", "XYZ")]
+    [InlineData("PCG-A", "PCG-PB")]
+    [InlineData("PCG-PA", "PCG-A")]
+    [InlineData("PCG-A", "XYZ-PA")]
+    public async Task DailyChartCannotRelabelAnotherInstrument(string requested, string reported)
     {
         using var http = CreateHttpClient(_ => CreateJsonResponse(
-            BuildDailyResponse("XYZ", [1704205800], [10], [11], [9], [10], [1], [10])));
+            BuildDailyResponse(reported, [1704205800], [10], [11], [9], [10], [1], [10])));
         using var provider = new YahooFinanceHistoricalDataProvider(http);
         await Assert.ThrowsAsync<Meridian.Core.Exceptions.DataProviderException>(
-            () => provider.GetDailyBarsAsync("ABC", null, null));
+            () => provider.GetDailyBarsAsync(requested, null, null));
     }
 
     [Theory]

@@ -139,14 +139,17 @@ public sealed class HistoricalBarIncrementalImportTests : IDisposable
         (await StoredBarsAsync()).Single(b => b.SessionDate == D(3)).Quantity.Should().Be(bar.Quantity);
     }
 
-    [Fact]
-    public async Task FractionalOnlyRevision_DoesNotHideAnAdjustedPriceRebase()
+    [Theory]
+    [InlineData(VolumeAvailability.Available)]
+    [InlineData(VolumeAvailability.Unavailable)]
+    [InlineData(VolumeAvailability.NotApplicable)]
+    public async Task FractionalOnlyRevision_DoesNotHideAnAdjustedPriceRebase(VolumeAvailability status)
     {
         await StoreFixtureAsync(new HistoricalBar(Symbol, D(3), 100m, 100m, 100m, 100m, 1000, "fixture",
             PriceBasis: HistoricalPriceBasis.SplitAdjusted));
         await StoreFixtureAsync(new HistoricalBar(Symbol, D(4), 40m, 40m, 40m, 40m, 1200, "fixture",
             PriceBasis: HistoricalPriceBasis.SplitAdjusted)
-        { ExactVolume = 1200.5m });
+        { VolumeStatus = status, ExactVolume = status == VolumeAvailability.Available ? 1200.5m : null });
         var csv = WriteCsv("""
             date,open,high,low,close,volume
             2024-01-03,50,50,50,50,1000
