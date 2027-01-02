@@ -77,6 +77,37 @@ public sealed class AccountingRuleBookTests
 
     [LedgerDatabaseFact]
     [Trait("Category", "Integration")]
+    public async Task DecisionPages_PreserveSubjectAndValidateTheFirstRevisionAfterABoundary()
+    {
+        await using var db = await LedgerPostgresTestDatabase.CreateAsync();
+        var store = new PostgresClassificationStore(db.Options);
+        var scope = new ClassificationSubject("tenant", "company", "fund", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var changes = Enumerable.Range(0, 513).Select(i =>
+            new ClassificationChange(Guid.NewGuid(), $"digest-{i}", "writer", Now, "decision", "policy", [Draft()])).ToArray();
+        await store.AppendAsync(changes.Select((change, i) => new ClassificationAppend(scope, i, change)).ToArray(), default);
+
+        var history = await store.ReadAsync(scope, default);
+        history.Changes.Select(c => c.CommandId).Should().Equal(changes.Select(c => c.CommandId));
+        (await store.ReadAsync(scope with { CompanyId = "elsewhere" }, default)).Changes.Should().BeEmpty();
+        (await store.ReadAsync(scope with { FundAccountId = Guid.NewGuid() }, default)).Changes.Should().BeEmpty();
+
+        await using var connection = new NpgsqlConnection(db.Options.ConnectionString);
+        await connection.OpenAsync();
+        var table = new NpgsqlCommandBuilder().QuoteIdentifier(db.Options.SchemaName) + ".statement_accounting_decisions";
+        await using var insert = new NpgsqlCommand($"""
+            insert into {table} (tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id,
+                revision, command_id, payload, payload_digest)
+            select tenant_id, company_id, fund_profile_id, ledger_book_id, entity_id, fund_account_id,
+                515, @command, payload, payload_digest from {table} where command_id = @last
+            """, connection);
+        insert.Parameters.AddWithValue("command", Guid.NewGuid());
+        insert.Parameters.AddWithValue("last", changes[^1].CommandId);
+        (await insert.ExecuteNonQueryAsync()).Should().Be(1);
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.ReadAsync(scope, default));
+    }
+
+    [LedgerDatabaseFact]
+    [Trait("Category", "Integration")]
     public async Task LedgerMigrationKeepsDecisionsAcrossRestartAndSerializesConcurrentVersions()
     {
         await using var db = await LedgerPostgresTestDatabase.CreateAsync();

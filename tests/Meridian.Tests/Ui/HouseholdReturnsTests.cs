@@ -83,6 +83,9 @@ public sealed class HouseholdReturnsTests
         var owner = await new HouseholdReturns(_history, [_one, _two, outside], "USD", null, null)
             .MeasureAsync("Entity", "e", "Owner", [_one, _two], CancellationToken.None);
         AssertReview(owner, "unique complete pairing");
+        var reasons = TimeWeighted(owner).Reasons;
+        reasons.Should().Contain(text => text.Contains("Possible opposite entries in this period include Two, 2026-07-10"));
+        reasons.Should().NotContain(text => text.Contains("Another owner"));
     }
 
     [Fact]
@@ -192,6 +195,34 @@ public sealed class HouseholdReturnsTests
         one.NetPaidIn.Should().Be(-500m);
         // 100 gained on 1,000 held for 9 days and 500 for the other 21: 100 / (1,000 - 500 x 21 / 30).
         TimeWeighted(one).Value.Should().BeApproximately(100m / 650m, 0.0001m);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DenseHistoricalActivity_CannotBlockAConfirmedPairOrClearUnconfirmedEvidence(bool unconfirmed)
+    {
+        Values(_one, (July1, 1_000m), (July31, 1_000m));
+        Values(_two, (July1, 1_000m), (July31, 1_100m));
+        var current = July1.AddDays(10);
+        for (int i = 0; i < 300; i++)
+        {
+            _history.Flows.Add(new(_one.Id, $"old-{i}", current.AddDays(-1_000), -100m, true));
+            _history.Flows.Add(new(_two.Id, $"old-{i}", current.AddDays(-999), 100m, true));
+        }
+        _history.Flows.Add(new(_one.Id, "current", current, -100m, true));
+        _history.Flows.Add(new(_two.Id, "current", current.AddDays(1), 100m, true) { TransferUnconfirmed = unconfirmed });
+
+        var total = await MeasureAsync(_one, _two);
+        if (unconfirmed)
+        {
+            AssertReview(total, "requires confirmed activity");
+            return;
+        }
+
+        total.NetPaidIn.Should().Be(0m);
+        TimeWeighted(total).Value.Should().Be(0.05m);
+        total.Notes.Should().Contain(note => note.StartsWith("1 internal transfer"));
     }
 
     [Fact]
@@ -322,6 +353,26 @@ public sealed class HouseholdReturnsTests
         blocked.MissingHistory.Should().Equal("Two, 2026-07-01 to 2026-07-31: Cash activity is not confirmed.");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PartialJournalIdentity_NeverFallsBackToABrokerPair(bool emptyJournal)
+    {
+        Values(_one, (July1, 1_000m), (July31, 500m));
+        Values(_two, (July1, 1_000m), (July31, 1_500m));
+        _history.Flows.Add(new(_one.Id, "a", July1.AddDays(1), -500m, true)
+        {
+            TransferJournal = emptyJournal ? Guid.Empty : null,
+            EconomicId = "a",
+            OtherEconomicId = "different",
+            Counterparty = Guid.NewGuid()
+        });
+        Flow(_two, 2, 500m);
+        var total = await MeasureAsync(_one, _two);
+        AssertReview(total, "unique complete pairing");
+        total.TransferReview.Should().Contain(r => r.Reason == "Ambiguous");
+    }
+
     [Fact]
     public async Task PostedTransfer_RequiresReciprocalRevisionsAndKeepsExternalCash()
     {
@@ -390,7 +441,7 @@ public sealed class HouseholdReturnsTests
         => _history.Flows.Add(new(account.Id, $"{account.Name}-{julyDay}", new(2026, 7, julyDay), amount, transfer));
 
     private Task<FamilyReturnScopeDto> MeasureAsync(params HouseholdReturns.Account[] accounts)
-        => new HouseholdReturns(_history, [_one, _two], "USD", null, null)
+        => new HouseholdReturns(_history, [_one, _two, .. accounts], "USD", null, null)
             .MeasureAsync("Total", "t", "Total", accounts, CancellationToken.None);
 
     private static PerformanceReturnFigureDto TimeWeighted(FamilyReturnScopeDto scope)

@@ -320,7 +320,7 @@ public sealed partial class FamilyOfficeAccountCoverageTests
             0m, 0m, 0m, "USD", Now, 0, 0, [])
         { HasDuplicateLink = duplicate, ComparisonAsOf = compared ? Now : null };
 
-    private sealed class Household(InMemoryFundStructureService structure, InMemoryFundAccountService accounts, Guid business, Guid portfolio)
+    internal sealed class Household(InMemoryFundStructureService structure, InMemoryFundAccountService accounts, Guid business, Guid portfolio)
     {
         public static async Task<Household> CreateAsync(ClientSegmentKind segment = ClientSegmentKind.FamilyOffice)
         {
@@ -388,9 +388,13 @@ public sealed partial class FamilyOfficeAccountCoverageTests
             => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(),
                 brokerageAccounts: (_, _) => Task.FromResult(Synced(brokerage)), observedPositions: positions).GetOverviewAsync();
 
+        internal IFundAccountService Accounts => accounts;
+
+        internal FamilyOfficeReadService ReturnsService(IAccountReturnHistorySource? history)
+            => new(structure, accounts, timeProvider: new FixedTime(), returnHistory: history);
+
         public Task<FamilyReturnsDto?> ReturnsAsync(IAccountReturnHistorySource? history, Func<Guid, bool>? canRead = null)
-            => new FamilyOfficeReadService(structure, accounts, timeProvider: new FixedTime(), returnHistory: history)
-                .GetReturnsAsync(id => Task.FromResult(canRead?.Invoke(id) ?? true));
+            => ReturnsService(history).GetReturnsAsync(id => Task.FromResult(canRead?.Invoke(id) ?? true));
     }
 
     [Fact]

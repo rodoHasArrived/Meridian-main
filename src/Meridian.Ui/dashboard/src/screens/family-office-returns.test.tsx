@@ -63,6 +63,25 @@ describe("FamilyOfficeReturns", () => {
     expect(screen.getByText("No recorded balance.")).toBeVisible();
   });
 
+  it("summarizes blocked activity once per scope and keeps review guidance accessible", async () => {
+    const reasons = ["Check the shared transfer evidence."];
+    fetchMock.mockResolvedValueOnce(response(returns([scope({
+      scopeKind: "Total", netPaidIn: null,
+      transferReview: [
+        { reason: "SearchLimit", count: 600, firstDate: "2026-07-10", lastDate: "2026-07-11" },
+        { reason: "DisputedJournal", count: 1, firstDate: "2026-07-15", lastDate: "2026-07-15" }
+      ],
+      figures: [figure("TimeWeighted", null, reasons), figure("MoneyWeighted", null, reasons)]
+    })])));
+    const { container } = render(<FamilyOfficeReturns familyOfficeId="f-1" />);
+    await measure();
+    expect(await screen.findByText("600 rows")).toBeVisible();
+    expect(screen.getByText(/2026-07-10 to 2026-07-11.*Too many possible matches/)).toBeVisible();
+    expect(screen.getByText(/Verify both sides/)).toBeVisible();
+    expect(screen.getAllByText(reasons[0])).toHaveLength(1);
+    expect((await axe(container)).violations).toEqual([]);
+  });
+
   it("sends the chosen dates and clears an old result when they change", async () => {
     fetchMock.mockImplementation(async () => response(returns([scope({})])));
     render(<FamilyOfficeReturns familyOfficeId="f-1" />);

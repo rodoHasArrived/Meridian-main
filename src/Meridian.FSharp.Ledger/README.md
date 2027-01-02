@@ -33,6 +33,8 @@ This layer should express ledger calculations in functional form while keeping p
   A unique complete pairing of declared transfers is required within each connected group of candidates.
   Each edge spans at most five calendar days. Supply all authorized observations before projecting the
   measurement scope and dates. Preserve ordinary deposits, withdrawals and transfers in transit.
+  The matcher checks identities and journals before isolating disconnected searches.
+  See [scoped transfer bounds and benchmarks](../../benchmarks/TransferMatching/README.md).
 - `TradeAccounting.fs` - signed fill allocation, lot basis and commission slices, and gross
   realized P&L. Backtests split commissions proportionally. Paper execution charges the
   closing leg on a reversal. Both supply amounts in the instrument's settlement units.
