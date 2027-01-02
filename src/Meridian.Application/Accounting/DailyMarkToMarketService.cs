@@ -234,6 +234,10 @@ public sealed record DailyMarkToMarketRequest(
     public IReadOnlyList<DailyValuationExclusionDto> Exclusions { get; init; } = [];
 }
 
+/// <summary>Freshness and source decisions made in the same read-only pass.</summary>
+public sealed record DailyMarkToMarketPreview(
+    ValuationFreshnessPreviewDto Freshness, IReadOnlyList<PositionMarkSelection> SourceSelections);
+
 /// <summary>
 /// Outcome of a daily mark-to-market preparation run. <see cref="Approval"/> is a
 /// submitted governed draft awaiting approve/post; <see cref="UnpricedSymbols"/> lists
@@ -247,6 +251,9 @@ public sealed record DailyMarkToMarketRun(
     IReadOnlyList<AutomatedJournalApproval>? Approvals = null)
 {
     public IReadOnlyList<MarkPriceRejection> RejectedMarks { get; init; } = RejectedMarks ?? [];
+
+    /// <summary>Ordered source evidence per position, including misses and rejected observations.</summary>
+    public IReadOnlyList<PositionMarkSelection> SourceSelections { get; init; } = [];
 
     public IReadOnlyList<MarkFreshnessAssessmentDto> MarkFreshness { get; init; } = [];
 
@@ -288,7 +295,7 @@ public sealed record DailyMarkToMarketRun(
 /// </summary>
 public sealed class DailyMarkToMarketService
 {
-    private readonly IMarkPriceSource _priceSource;
+    private readonly WaterfallMarkPriceSource _priceSource;
     private readonly IMarkToMarketCarryingValueSource _carryingValueSource;
     private readonly ILogger _log;
 
@@ -304,7 +311,10 @@ public sealed class DailyMarkToMarketService
     {
         ArgumentNullException.ThrowIfNull(priceSource);
         ArgumentNullException.ThrowIfNull(carryingValueSource);
-        _priceSource = priceSource;
+        // A single source (including the registry's cross-checked close) is
+        // one tier with no fallback. Use the same policy and evidence path.
+        _priceSource = priceSource as WaterfallMarkPriceSource
+            ?? new WaterfallMarkPriceSource([new(priceSource, FairValueLevel.Unclassified, "primary")], log);
         _carryingValueSource = carryingValueSource;
         _log = log ?? LoggingSetup.ForContext<DailyMarkToMarketService>();
     }
@@ -320,11 +330,21 @@ public sealed class DailyMarkToMarketService
         => PrepareCoreAsync(request, previewOnly: false, ct);
 
     public async Task<ValuationFreshnessPreviewDto> PreviewAsync(DailyMarkToMarketRequest request, CancellationToken ct = default)
+        => (await PreviewWithSourcesAsync(request, ct: ct).ConfigureAwait(false)).Freshness;
+
+    /// <summary>
+    /// Preview the exact source decisions without creating a draft or fetching prices a second time.
+    /// The optional evaluation timestamp stamps the report. Request.AsOf controls the valuation date.
+    /// </summary>
+    public async Task<DailyMarkToMarketPreview> PreviewWithSourcesAsync(DailyMarkToMarketRequest request,
+        DateTimeOffset? evaluatedAtUtc = null, CancellationToken ct = default)
     {
         var run = await PrepareCoreAsync(request, previewOnly: true, ct).ConfigureAwait(false);
         var blocked = run.MarkFreshness.Count(static mark => mark.Status == "ReviewRequired");
-        return new ValuationFreshnessPreviewDto(ResolveFreshnessPolicy(request).Version,
-            run.MarkFreshness.Count, blocked, blocked > 0 ? 1 : 0, run.MarkFreshness, DateTimeOffset.UtcNow);
+        var freshness = new ValuationFreshnessPreviewDto(ResolveFreshnessPolicy(request).Version,
+            run.MarkFreshness.Count, blocked, blocked > 0 ? 1 : 0, run.MarkFreshness,
+            evaluatedAtUtc?.ToUniversalTime() ?? DateTimeOffset.UtcNow);
+        return new(freshness, run.SourceSelections);
     }
 
     private async Task<DailyMarkToMarketRun> PrepareCoreAsync(
@@ -342,6 +362,7 @@ public sealed class DailyMarkToMarketService
 
         var asOfDate = DateOnly.FromDateTime(request.AsOf.UtcDateTime);
         var freshnessPolicy = ResolveFreshnessPolicy(request);
+        var selections = new List<PositionMarkSelection>(request.Positions.Count);
         var assessments = new List<MarkFreshnessAssessmentDto>(request.Positions.Count);
         var marks = new List<DailyPortfolioPriceMark>(request.Positions.Count);
         var rejected = new List<MarkPriceRejection>();
@@ -407,9 +428,19 @@ public sealed class DailyMarkToMarketService
                 continue;
             }
 
-            var quote = await _priceSource.GetMarkPriceAsync(position.Symbol, asOfDate, ct).ConfigureAwait(false);
+            var decision = await _priceSource.SelectForValuationAsync(position.Symbol, asOfDate, freshnessPolicy, ct).ConfigureAwait(false);
+            selections.Add(new(positionKeys[positionIndex], freshnessPolicy, decision));
+            var quote = decision.Quote;
+            // Preserve a rejection's original evidence without ever using it as a mark.
+            var observed = quote ?? decision.RejectedQuote;
             var assessment = freshnessPolicy.Assess(position.Symbol, position.SecurityId,
-                position.FinancialAccountId, asOfDate, quote?.PriceAsOf, quote?.Confidence, quote?.Price);
+                position.FinancialAccountId, asOfDate, observed?.PriceAsOf, observed?.Confidence, observed?.Price);
+            if (decision.Attempts.LastOrDefault()?.Status == Meridian.FSharp.Ledger.MarkStatus.UnsupportedEvidence)
+                assessment = assessment with
+                {
+                    Status = "ReviewRequired",
+                    BlockReason = "A source and evidence reference are required. A simulated quote cannot replace a stale real observation."
+                };
             // Zero units are worth zero at any price, so every class of sold holding can be released here.
             // One that another method values may still be released there, so it is left for review.
             if (isClosed && exclusion is not null)
@@ -433,8 +464,8 @@ public sealed class DailyMarkToMarketService
             assessments.Add(assessment);
             if (assessment.BlockReason is { } rejectionReason)
             {
-                rejected.Add(new MarkPriceRejection(position.Symbol, rejectionReason, quote?.PriceAsOf,
-                    quote?.Confidence, quote?.EvidenceReference));
+                rejected.Add(new MarkPriceRejection(position.Symbol, rejectionReason, observed?.PriceAsOf,
+                    observed?.Confidence, observed?.EvidenceReference));
                 blocked |= !isClosed;
                 if (assessment.AgeDays is { } age && (age < 0 || age > freshnessPolicy.MaximumAgeDays))
                     stalePriced.Add(position.Symbol);
@@ -478,7 +509,14 @@ public sealed class DailyMarkToMarketService
                 CarryingValueCapturedAtUtc: carryingValue.CapturedAtUtc,
                 CarryingValueEvidenceReference: carryingValue.EvidenceReference,
                 Provenance: quote.Provenance)
-            { ContractMultiplier = position.ContractMultiplier });
+            {
+                ContractMultiplier = position.ContractMultiplier,
+                SkippedStaleMarks = decision.Attempts
+                    .Where(static attempt => attempt.Status == Meridian.FSharp.Ledger.MarkStatus.Stale)
+                    .Select(static attempt => new SkippedStaleMark(attempt.Label, attempt.Quote!.Source,
+                        attempt.Quote.EvidenceReference, attempt.Quote.Price, attempt.Quote.PriceAsOf!.Value, attempt.Quote.Confidence))
+                    .ToArray()
+            });
         }
 
         var unpriced = rejected
@@ -487,7 +525,7 @@ public sealed class DailyMarkToMarketService
             .ToArray();
 
         if (previewOnly)
-            return new DailyMarkToMarketRun(null, null, unpriced, rejected) { MarkFreshness = assessments, ExcludedHoldings = excluded };
+            return new DailyMarkToMarketRun(null, null, unpriced, rejected) { SourceSelections = selections.AsReadOnly(), MarkFreshness = assessments, ExcludedHoldings = excluded };
 
         if (blocked)
         {
@@ -497,6 +535,7 @@ public sealed class DailyMarkToMarketService
             return new DailyMarkToMarketRun(null, null, unpriced, rejected)
             {
                 HeldMarkRejected = true,
+                SourceSelections = selections.AsReadOnly(),
                 MarkFreshness = assessments,
                 ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
@@ -510,6 +549,7 @@ public sealed class DailyMarkToMarketService
                 request.Policy.FundId, request.PeriodId, unpriced.Length, stalePriced.Count);
             return new DailyMarkToMarketRun(null, null, unpriced, rejected)
             {
+                SourceSelections = selections.AsReadOnly(),
                 MarkFreshness = assessments,
                 ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
@@ -536,6 +576,7 @@ public sealed class DailyMarkToMarketService
                 request.Policy.FundId, request.PeriodId);
             return new DailyMarkToMarketRun(projection, null, unpriced, rejected)
             {
+                SourceSelections = selections.AsReadOnly(),
                 MarkFreshness = assessments,
                 ExcludedHoldings = excluded,
                 StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
@@ -559,6 +600,7 @@ public sealed class DailyMarkToMarketService
 
         return new DailyMarkToMarketRun(projection, approvals[0], unpriced, rejected, approvals)
         {
+            SourceSelections = selections.AsReadOnly(),
             MarkFreshness = assessments,
             ExcludedHoldings = excluded,
             StalePricedSymbols = stalePriced.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()

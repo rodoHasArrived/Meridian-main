@@ -222,6 +222,7 @@ module AccountingPeriod =
     /// Create an open period from the retained identity and opening clock.
     let createWithId periodId (fiscalYear: int) (periodNo: int) (startDate: DateOnly) (endDate: DateOnly) (now: DateTimeOffset) : AccountingPeriod =
         if periodId = Guid.Empty then invalidArg (nameof periodId) "A period requires a retained identity."
+        if now = DateTimeOffset.MinValue then invalidArg (nameof now) "A period requires an opening time."
         { PeriodId   = periodId
           FiscalYear = fiscalYear
           PeriodNo   = periodNo
@@ -261,7 +262,10 @@ module PeriodManagement =
 
         match period.Status with
         | HardClosed -> AlreadyClosed
+        | _ when period.PeriodId = Guid.Empty -> InvalidTransition "A close requires a retained period identity."
         | _ when eventId = Guid.Empty -> InvalidTransition "A close requires a retained event identity."
+        | _ when now = DateTimeOffset.MinValue || period.OpenedAt = DateTimeOffset.MinValue || now < period.OpenedAt ->
+            InvalidTransition "A close requires a recording time at or after the period opened."
         | from when not (PeriodStatus.isValidTransition from newStatus) ->
             InvalidTransition (sprintf "Cannot transition from %s to %s." (PeriodStatus.asString from) (PeriodStatus.asString newStatus))
         | _ ->
@@ -282,7 +286,8 @@ module PeriodManagement =
 
     /// A close event applies exactly once to its own period in the recorded prior state.
     let applyClose (period: AccountingPeriod) (event: PeriodCloseEvent) : AccountingPeriod =
-        if event.EventId = Guid.Empty || event.PeriodId <> period.PeriodId || event.PriorStatus <> period.Status ||
+        if event.EventId = Guid.Empty || period.PeriodId = Guid.Empty || event.PeriodId <> period.PeriodId ||
+           period.OpenedAt = DateTimeOffset.MinValue || event.RecordedAt < period.OpenedAt || event.PriorStatus <> period.Status ||
            not (PeriodStatus.isValidTransition period.Status event.NewStatus) then
             invalidArg (nameof event) "The close event is inconsistent with the current period."
         { period with

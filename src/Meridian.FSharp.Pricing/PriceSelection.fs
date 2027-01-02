@@ -7,7 +7,7 @@ open System.Collections.Generic
 open Meridian.Contracts.SecurityMaster
 
 [<Literal>]
-let PolicyVersion = 1
+let PolicyVersion = 2
 
 /// This tolerance only annotates evidence. It cannot change the hierarchy or authorize a close.
 [<Literal>]
@@ -78,13 +78,18 @@ let latestEligible prices asOf = normalize prices asOf |> observations
 
 let private comparable securityCurrency (selected: SecurityRawPriceDto) (p: SecurityRawPriceDto) =
     let currency (x: SecurityRawPriceDto) = if isNull x.QuoteCurrency then securityCurrency else x.QuoteCurrency
-    p.Unit = selected.Unit && currency p = currency selected &&
+    p.Unit = selected.Unit && SecurityPriceQuotationEvidence.IsValidFor(p.Unit, p.Quotation) &&
+        currency p = currency selected &&
         SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation,selected.Quotation)
 
 let private deviation (price: decimal) (reference: decimal) =
     if reference = 0m then None
     else
-        try Some ((price - reference) / reference * 100m)
+        try
+            let gap = price - reference
+            // Dividing first can erase a one-unit difference at Decimal.MaxValue.
+            if abs gap <= Decimal.MaxValue / 100m then Some (gap * 100m / reference)
+            else Some (gap / reference * 100m)
         with :? OverflowException -> None
 
 let private median (values: decimal array) =
@@ -123,6 +128,17 @@ type Selection = {
     Evidence: PriceSelectionEvidenceDto
 }
 
+/// One hierarchy definition for admission, explicit observation choice and selection.
+/// Empty lists clear a configuration. They cannot select an observation.
+[<CompiledName("ValidHierarchy")>]
+let validHierarchy (hierarchy: SecurityPricingHierarchyDto) =
+    let sources = HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    let priorities = HashSet<int>()
+    not (isNull hierarchy || isNull hierarchy.Entries) &&
+    (hierarchy.Entries |> Seq.forall (fun e ->
+        not (isNull e) && e.MaxDaysStale >= 0 && priorities.Add e.Priority &&
+        not (String.IsNullOrWhiteSpace e.SourceId) && sources.Add(sourceKey e.SourceId)))
+
 /// Compare only positive, fresh, configured sources on the selected quotation basis.
 /// Off-hierarchy sources still appear in legacy comparisons and close dispersion checks.
 [<CompiledName("Evaluate")>]
@@ -131,13 +147,13 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
     if tolerancePercent < 0m then invalidArg (nameof tolerancePercent) "Tolerance cannot be negative."
     let sources = normalize prices asOf
     let latest = observations sources
-    let uniqueSources = HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    let invalidHierarchy =
-        isNull hierarchy || isNull hierarchy.Entries || hierarchy.AsOf > asOf ||
-        hierarchy.Entries |> Seq.exists (fun e ->
-            isNull e || String.IsNullOrWhiteSpace e.SourceId || not (uniqueSources.Add(sourceKey e.SourceId)))
+    let hierarchyIssue =
+        if isNull hierarchy then Some "MissingHierarchy"
+        elif not (validHierarchy hierarchy) then Some "InvalidHierarchy"
+        elif hierarchy.AsOf > asOf then Some "HierarchyNotEffective"
+        else None
     let ranked =
-        if invalidHierarchy then [||]
+        if hierarchyIssue.IsSome then [||]
         else
             hierarchy.Entries
             |> Seq.sortWith (fun a b ->
@@ -152,6 +168,7 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
             | false,_ -> Excluded "Missing"
             | true,Conflict _ -> Excluded "ConflictingObservations"
             | true,Observation p when not (validUnit p) -> Excluded "InvalidUnit"
+            | true,Observation p when not (SecurityPriceQuotationEvidence.IsValidFor(p.Unit, p.Quotation)) -> Excluded "InvalidQuotation"
             | true,Observation p -> assess securityId account hierarchy p asOf
     let candidates =
         ranked |> Array.choose (fun entry ->
@@ -174,9 +191,15 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
                 else deviation p.Price selected.Price |> Option.map (fun x -> Math.Round(x,4)) |> Option.toNullable
             SecurityComparisonPriceDto(p.SourceId,p.Price,p.PriceAsOf,diff,p.Unit,Quotation=p.Quotation,QuoteCurrency=p.QuoteCurrency))
         |> Seq.toArray
+    // Two matching prices in a foreign currency do not make a usable risk
+    // reference. Preserve the selected raw observation for the valuation guard.
+    let unsupportedCurrency =
+        not (isNull selected) &&
+        (not (Iso4217Currencies.IsRecognized(ProviderCurrencyCodes.Canonicalize securityCurrency)) ||
+         not (isNull (SecurityPriceCurrency.Express(selected.Price, selected.Unit, selected.QuoteCurrency, securityCurrency).Blocker)))
     let freshComparable =
         candidates |> Array.choose (fun (p,_,old) ->
-            if old || p.Price <= 0m || not (comparable securityCurrency selected p) then None else Some p.Price)
+            if unsupportedCurrency || old || p.Price <= 0m || not (comparable securityCurrency selected p) then None else Some p.Price)
     let reference = median freshComparable
     let rows = ResizeArray<PriceSourceEvidenceDto>()
     let mutable concerns = false
@@ -190,7 +213,8 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
             | ("Selected" | "LowerPriority"),None -> true
             | _ -> false
         if flag || reason = "ConflictingObservations" || reason = "InvalidUnit" ||
-           reason = "Incomparable" || reason = "NonPositive" then concerns <- true
+           reason = "Incomparable" || reason = "NonPositive" || reason = "InvalidQuotation" ||
+           reason = "UnsupportedCurrency" then concerns <- true
         rows.Add(PriceSourceEvidenceDto(source, price, reason, Option.toNullable diff, flag))
     for entry in ranked do
         let key = sourceKey entry.SourceId
@@ -202,6 +226,7 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
             let reason =
                 if p.Price <= 0m then "NonPositive"
                 elif old then if isSelected p then "StaleFallback" else "Stale"
+                elif unsupportedCurrency && comparable securityCurrency selected p then "UnsupportedCurrency"
                 elif isSelected p then "Selected"
                 elif not (comparable securityCurrency selected p) then "Incomparable"
                 else "LowerPriority"
@@ -211,7 +236,8 @@ let evaluate securityId account (securityCurrency: string) (hierarchy: SecurityP
         |> Seq.collect (function Observation p -> [|p|] | Conflict rows -> rows)
         |> Seq.filter (fun p -> not (outcomes.ContainsKey(sourceKey p.SourceId)))
         |> Seq.sortWith (fun a b -> compareSource a.SourceId b.SourceId)
-    for p in outside do add p.SourceId p "OutsideHierarchy"
+    let outsideReason = defaultArg hierarchyIssue "OutsideHierarchy"
+    for p in outside do add p.SourceId p outsideReason
     let decision =
         if isNull selected then (if sources.Count = 0 || ranked.Length = 0 then Unavailable else Rejected)
         elif stale || concerns || freshComparable.Length < 2 then RequiresReview

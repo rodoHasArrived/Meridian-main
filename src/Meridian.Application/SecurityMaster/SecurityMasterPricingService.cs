@@ -22,10 +22,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
 
     public Task UpsertPricingHierarchyAsync(SecurityPricingHierarchyDto hierarchy, CancellationToken ct = default)
     {
-        if (hierarchy.SecurityId == Guid.Empty || string.IsNullOrWhiteSpace(hierarchy.UpdatedBy)
-            || hierarchy.Entries.Any(e => string.IsNullOrWhiteSpace(e.SourceId) || e.MaxDaysStale < 0)
-            || hierarchy.Entries.Select(e => e.SourceId.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != hierarchy.Entries.Count
-            || hierarchy.Entries.Select(e => e.Priority).Distinct().Count() != hierarchy.Entries.Count)
+        if (!PriceSelection.ValidHierarchy(hierarchy) || hierarchy.SecurityId == Guid.Empty || string.IsNullOrWhiteSpace(hierarchy.UpdatedBy))
             throw new ArgumentException("A pricing hierarchy requires a security, actor, distinct priorities and sources, and nonnegative staleness limits.");
         return _store.UpsertHierarchyAsync(hierarchy, ct);
     }
@@ -36,12 +33,7 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             || string.IsNullOrWhiteSpace(request.RecordedBy) || request.PriceAsOf == default
             || request.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(request.Unit))
             throw new ArgumentException("A price requires a security, source, observation date, actor, and explicit quote unit.");
-        if (request.Quotation is { } quote &&
-            (quote.Basis == SecurityPriceBasis.Unspecified || !Enum.IsDefined(quote.Basis)
-            || quote.Convention == SecurityQuotationConvention.Unspecified || !Enum.IsDefined(quote.Convention)
-            || quote.Status == SecurityQuoteStatus.Unspecified || !Enum.IsDefined(quote.Status)
-            || quote.SettlementDate == default || string.IsNullOrWhiteSpace(quote.SettlementBasis)
-            || (quote.Convention == SecurityQuotationConvention.Per100Face) != (request.Unit == SecurityPriceUnit.PercentOfPar)))
+        if (!SecurityPriceQuotationEvidence.IsValidFor(request.Unit, request.Quotation))
             throw new ArgumentException("Quotation evidence requires explicit basis, convention, status and settlement facts consistent with quote units.");
         return _store.RecordRawPriceAsync(request with
         {
@@ -118,14 +110,15 @@ public sealed partial class SecurityMasterPricingService : ISecurityMasterPricin
             return [];
         var knowledgeAsOf = knownAt ?? DateTimeOffset.UtcNow;
         var hierarchy = await _store.GetHierarchyAsOfAsync(securityId, accountId, asOf, ct, knowledgeAsOf).ConfigureAwait(false);
-        if (hierarchy is null || hierarchy.AsOf > asOf || !StaleMarkPolicy.HasSourceKeys(hierarchy))
+        if (hierarchy is null || hierarchy.AsOf > asOf || !PriceSelection.ValidHierarchy(hierarchy))
             return [];
         var prices = PriceSelection.LatestEligible(await _store.GetRawPricesAsync(securityId, asOf, ct, knowledgeAsOf).ConfigureAwait(false), asOf);
         var result = new List<SecurityPriceGoldenCopyDto>();
         foreach (var source in hierarchy.Entries.OrderBy(entry => entry.Priority))
         {
             if (!prices.TryGetValue(source.SourceId.Trim(), out var price)
-                || price.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(price.Unit))
+                || price.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(price.Unit)
+                || !SecurityPriceQuotationEvidence.IsValidFor(price.Unit, price.Quotation))
                 continue;
             var assessment = StaleMarkPolicy.Evaluate(securityId, accountId, hierarchy, price.SourceId, price.PriceAsOf, asOf);
             if (assessment.Outcome == MarkFreshness.Blocked)

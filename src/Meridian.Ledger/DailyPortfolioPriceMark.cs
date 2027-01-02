@@ -13,6 +13,10 @@ public enum DailyPortfolioPriceConfidence : byte
     High = 2
 }
 
+/// <summary>A higher tier's real mark, retained solely to explain an age-authorized fallback.</summary>
+public sealed record SkippedStaleMark(string Tier, string Source, string EvidenceReference,
+    decimal Price, DateOnly ObservedOn, DailyPortfolioPriceConfidence Confidence);
+
 /// <summary>
 /// Daily mark and evidence for one valued portfolio position.
 /// </summary>
@@ -81,6 +85,8 @@ public sealed record DailyPortfolioPriceMark
             : CarryingValueEvidenceReference.Trim();
         this.Provenance = Provenance;
     }
+
+    public IReadOnlyList<SkippedStaleMark> SkippedStaleMarks { get; init; } = [];
 
     public string Symbol { get; }
 

@@ -4,6 +4,13 @@ module Meridian.FSharp.Validation.ValidationTypes
 
 open System
 
+/// Receipt time can tolerate bounded vendor clock skew. Recorded replay and
+/// backtests have a hard information cutoff, including any exchange timestamp.
+[<Struct; RequireQualifiedAccess>]
+type ValidationClock =
+    | Live of ReceivedAt: DateTimeOffset
+    | Replay of Cutoff: DateTimeOffset
+
 /// Validation error types with associated data.
 /// Each error carries context about what went wrong.
 [<RequireQualifiedAccess>]
@@ -82,6 +89,18 @@ module ValidationResult =
         | Error e, _ -> Error e
         | _, Error e -> Error e
 
+    /// Keep successful observations and flatten each failure in input order.
+    let internal partition (validate: 'T -> ValidationResult<'T>) items =
+        let errors = ResizeArray<ValidationError>()
+        let choose item =
+            match validate item with
+            | Ok value -> Some value
+            | Error reasons ->
+                errors.AddRange reasons
+                None
+        let accepted = List.choose choose items
+        accepted, List.ofSeq errors
+
     /// Traverse a list with a validation function, accumulating all errors
     let traverse f xs =
         let folder acc x =
@@ -156,17 +175,29 @@ module Validate =
     let symbolDefault (s: string) : ValidationResult<string> =
         symbol 20 s
 
-    /// Validate that a timestamp is not stale
-    [<CompiledName("ValidateTimestampAt")>]
-    let timestampAt (now: DateTimeOffset) (maxAge: TimeSpan) (ts: DateTimeOffset) : ValidationResult<DateTimeOffset> =
+    let private checkTime (now: DateTimeOffset) (skew: TimeSpan) (maxAge: TimeSpan) (ts: DateTimeOffset) =
         if maxAge < TimeSpan.Zero then invalidArg (nameof maxAge) "Maximum age cannot be negative."
         let age = now - ts
-        if age > maxAge then
-            Error [ValidationError.StaleTimestamp(age, maxAge)]
-        elif age < TimeSpan.FromSeconds(-1.0) then // Allow 1 second clock skew
-            Error [ValidationError.FutureTimestamp(ts, now)]
-        else
-            Ok ts
+        if age > maxAge then Error [ValidationError.StaleTimestamp(age, maxAge)]
+        elif age < -skew then Error [ValidationError.FutureTimestamp(ts, now)]
+        else Ok ts
+
+    /// The original single-tick API uses live bounds even with an injected clock.
+    [<CompiledName("ValidateTimestampAt")>]
+    let timestampAt now maxAge ts = checkTime now (TimeSpan.FromSeconds 1.) maxAge ts
+
+    /// At replay both the envelope and a distinct underlying observation must
+    /// be visible and within the configured age. Do not duplicate equal errors.
+    let observationTime clock maxAge receivedAt exchangeTime =
+        match clock with
+        | ValidationClock.Live now -> timestampAt now maxAge receivedAt
+        | ValidationClock.Replay cutoff ->
+            let check = checkTime cutoff TimeSpan.Zero maxAge
+            let receipt = check receivedAt
+            match exchangeTime with
+            | Some ts when ts <> receivedAt ->
+                ValidationResult.combine receipt (check ts) |> Result.map fst
+            | _ -> receipt
 
     [<CompiledName("ValidateTimestamp")>]
     let timestamp maxAge ts = timestampAt DateTimeOffset.UtcNow maxAge ts

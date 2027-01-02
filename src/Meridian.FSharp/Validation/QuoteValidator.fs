@@ -81,8 +81,8 @@ let private validateAskSize (config: QuoteValidationConfig) (size: int64) : Vali
         Ok size
 
 /// Validate a quote event with the given configuration.
-[<CompiledName("ValidateQuoteAt")>]
-let validateQuoteAt now (config: QuoteValidationConfig) (quote: QuoteEvent) : ValidationResult<QuoteEvent> =
+[<CompiledName("ValidateQuoteWithClock")>]
+let validateQuoteWithClock clock (config: QuoteValidationConfig) (quote: QuoteEvent) : ValidationResult<QuoteEvent> =
 
     // Validate individual fields
     let symbolResult = Validate.symbol config.MaxSymbolLength quote.Symbol
@@ -114,7 +114,10 @@ let validateQuoteAt now (config: QuoteValidationConfig) (quote: QuoteEvent) : Va
     <*> bidSizeResult
     <*> askSizeResult
     <*> spreadResult
-    <*> Validate.timestampAt now config.MaxTimestampAge quote.Timestamp
+    <*> Validate.observationTime clock config.MaxTimestampAge quote.Timestamp quote.ExchangeTimestamp
+
+[<CompiledName("ValidateQuoteAt")>]
+let validateQuoteAt now config quote = validateQuoteWithClock (ValidationClock.Live now) config quote
 
 [<CompiledName("ValidateQuote")>]
 let validateQuote config quote = validateQuoteAt DateTimeOffset.UtcNow config quote
@@ -136,19 +139,13 @@ let isValidQuote (quote: QuoteEvent) : bool =
 let hasValidSpread (quote: QuoteEvent) : bool =
     quote.BidPrice < quote.AskPrice && quote.BidPrice > 0m && quote.AskPrice > 0m
 
-/// Validate a batch of quotes, returning all valid quotes and accumulated errors.
+/// Validate the whole batch against one live clock or historical cutoff.
+[<CompiledName("ValidateQuotesWithClock")>]
+let validateQuotesWithClock clock config quotes =
+    ValidationResult.partition (validateQuoteWithClock clock config) quotes
+
 [<CompiledName("ValidateQuotesAt")>]
-let validateQuotesAt now (config: QuoteValidationConfig) (quotes: QuoteEvent list) : QuoteEvent list * ValidationError list =
-    let allErrors = ResizeArray<ValidationError>()
-    let validQuotes =
-        quotes
-        |> List.choose (fun quote ->
-            match validateQuoteAt now config quote with
-            | Ok q -> Some q
-            | Error errors ->
-                allErrors.AddRange errors
-                None)
-    (validQuotes, List.ofSeq allErrors)
+let validateQuotesAt now config quotes = validateQuotesWithClock (ValidationClock.Live now) config quotes
 
 [<CompiledName("ValidateQuotes")>]
 let validateQuotes config quotes = validateQuotesAt DateTimeOffset.UtcNow config quotes

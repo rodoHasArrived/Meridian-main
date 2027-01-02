@@ -12,6 +12,7 @@ using FSharpQuoteValidator = Meridian.FSharp.Interop.QuoteValidator;
 using FSharpTradeEventWrapper = Meridian.FSharp.Interop.TradeEventWrapper;
 using FSharpTradeValidator = Meridian.FSharp.Interop.TradeValidator;
 using QuoteValidation = Meridian.FSharp.Validation.QuoteValidator;
+using ValidationClock = Meridian.FSharp.Validation.ValidationTypes.ValidationClock;
 using TradeValidation = Meridian.FSharp.Validation.TradeValidator;
 
 namespace Meridian.Application.Pipeline;
@@ -22,16 +23,15 @@ namespace Meridian.Application.Pipeline;
 /// </summary>
 /// <remarks>
 /// <para>Trade and BBO-quote events are validated against the F# validators.
-/// All other event types (L2 snapshots, order-flow, integrity, heartbeat, historical bars, etc.)
-/// pass through unconditionally — only data that was produced in real-time from a provider
-/// carries the invariants the validators check.</para>
+/// Other live events pass through. Replay also checks event availability, matching
+/// payload types and completed intervals before any tick projection.</para>
 ///
 /// <para>Per-symbol relaxation is opt-in: add <c>"UseRelaxedValidation": true</c> to a symbol's
 /// entry in <c>appsettings.json</c> to apply the historical (lenient) F# preset — useful for
 /// illiquid instruments, preferreds, or wide-spread options where the default 5-minute timestamp
 /// window or strict spread check would produce excessive false positives.</para>
 ///
-/// <para>Validation outcomes are tracked by <see cref="ValidationMetrics"/> and exported to
+/// <para>Live validation outcomes are tracked by <see cref="ValidationMetrics"/> and exported to
 /// Prometheus by the Application metrics adapter on the periodic update cycle.</para>
 /// </remarks>
 [ImplementsAdr("ADR-007", "F# validation gate before WAL/sink persistence")]
@@ -79,15 +79,50 @@ public sealed class FSharpEventValidator : IEventValidator
     /// <inheritdoc />
     public ValidationResult Validate(in MarketEvent evt) => ValidateAt(in evt, DateTimeOffset.UtcNow);
 
-    /// <summary>Validate an archived event at an explicit replay clock, with the configured live bounds.</summary>
+    /// <summary>Validate at an explicit receipt time using live skew and age bounds.</summary>
     public ValidationResult ValidateAt(in MarketEvent evt, DateTimeOffset asOf)
+    {
+        var result = ValidateWithClock(in evt, ValidationClock.NewLive(asOf));
+        // Only live ingestion contributes to stream-health and dead-letter counters.
+        var label = evt.Type switch
+        {
+            MarketEventType.Trade when evt.Payload is ContractsTrade => "trade",
+            MarketEventType.BboQuote when evt.Payload is ContractsBboQuotePayload => "quote",
+            _ => null,
+        };
+        if (label is not null)
+        {
+            ValidationMetrics.RecordValidated(label);
+            if (!result.IsValid)
+                ValidationMetrics.RecordRejection(label, result.Errors);
+        }
+        return result;
+    }
+
+    /// <summary>Backtest cutoff with zero forward skew for both receipt and observation time.</summary>
+    public ValidationResult ValidateReplayAt(in MarketEvent evt, DateTimeOffset cutoff)
+    {
+        var relaxed = _relaxedSymbols.Contains(evt.EffectiveSymbol);
+        var maxAge = evt.Type switch
+        {
+            MarketEventType.Trade => (relaxed ? HistoricalTrade : _tradeConfig).MaxTimestampAge,
+            MarketEventType.BboQuote or MarketEventType.Quote => (relaxed ? HistoricalQuote : _quoteConfig).MaxTimestampAge,
+            _ => TimeSpan.MaxValue,
+        };
+        var availability = Meridian.FSharp.Interop.ReplayValidator.Validate(cutoff, evt.Type, evt.Payload,
+            evt.Timestamp, evt.ReceivedAtUtc, evt.ExchangeTimestamp, maxAge);
+        return availability.IsSuccess
+            ? ValidateWithClock(in evt, ValidationClock.NewReplay(cutoff))
+            : ValidationResult.Failed(availability.Errors);
+    }
+
+    private ValidationResult ValidateWithClock(in MarketEvent evt, ValidationClock clock)
     {
         return evt.Type switch
         {
-            MarketEventType.Trade => ValidateTrade(in evt, asOf),
-            MarketEventType.BboQuote => ValidateQuote(in evt, asOf),
-            // All other types (L2, OrderFlow, Integrity, Heartbeat, HistoricalBar, etc.)
-            // pass through without validation.
+            MarketEventType.Trade => ValidateTrade(in evt, clock),
+            MarketEventType.BboQuote => ValidateQuote(in evt, clock),
+            MarketEventType.Quote when clock.IsReplay => ValidateQuote(in evt, clock),
             _ => ValidationResult.Valid,
         };
     }
@@ -113,7 +148,7 @@ public sealed class FSharpEventValidator : IEventValidator
 
     // ── Trade validation ──────────────────────────────────────────────────────
 
-    private ValidationResult ValidateTrade(in MarketEvent evt, DateTimeOffset asOf)
+    private ValidationResult ValidateTrade(in MarketEvent evt, ValidationClock clock)
     {
         if (evt.Payload is not ContractsTrade trade)
             return ValidationResult.Valid;
@@ -123,9 +158,7 @@ public sealed class FSharpEventValidator : IEventValidator
         var config = isRelaxed ? HistoricalTrade : _tradeConfig;
         if (trade.ExactSize is { } quantity && (quantity < 0 || quantity > config.MaxQuantity))
         {
-            ValidationMetrics.RecordValidated("trade");
             string[] errors = ["Exact trade quantity is outside the configured range."];
-            ValidationMetrics.RecordRejection("trade", errors);
             return ValidationResult.Failed(errors);
         }
 
@@ -143,14 +176,10 @@ public sealed class FSharpEventValidator : IEventValidator
 
         if (IsLongOptionSymbol(trade.Symbol, trade.Origin?.Feed, evt.Source))
             config = OptionTradeConfig(config);
-        var result = FSharpTradeValidator.ValidateAt(asOf, fsharpTrade, config);
-
-        ValidationMetrics.RecordValidated("trade");
+        var result = FSharpTradeValidator.ValidateWithClock(clock, fsharpTrade, config, trade.Timestamp);
 
         if (result.IsSuccess)
             return ValidationResult.Valid;
-
-        ValidationMetrics.RecordRejection("trade", result.Errors);
 
         _logger.LogDebug(
             "Trade event failed validation for {Symbol} seq={Sequence}: {Errors}",
@@ -161,7 +190,7 @@ public sealed class FSharpEventValidator : IEventValidator
 
     // ── Quote validation ──────────────────────────────────────────────────────
 
-    private ValidationResult ValidateQuote(in MarketEvent evt, DateTimeOffset asOf)
+    private ValidationResult ValidateQuote(in MarketEvent evt, ValidationClock clock)
     {
         if (evt.Payload is not ContractsBboQuotePayload quote)
             return ValidationResult.Valid;
@@ -179,9 +208,7 @@ public sealed class FSharpEventValidator : IEventValidator
                 quote.BidQuantity < 0 || quote.AskQuantity < 0 || quote.BidQuantity > limit || quote.AskQuantity > limit ||
                 quote.BidSize != decimal.Truncate(quote.BidQuantity) || quote.AskSize != decimal.Truncate(quote.AskQuantity))
             {
-                ValidationMetrics.RecordValidated("quote");
                 string[] errors = ["Invalid exact quote quantities or incompatible units."];
-                ValidationMetrics.RecordRejection("quote", errors);
                 return ValidationResult.Failed(errors);
             }
         }
@@ -194,13 +221,9 @@ public sealed class FSharpEventValidator : IEventValidator
         {
             var maxPrice = config.MaxPrice;
             var maxSize = config.MaxSize;
-            ValidationMetrics.RecordValidated("quote");
-            var timestamp = FSharpQuoteValidator.ValidateTimestampAt(asOf, config.MaxTimestampAge, evt.Timestamp);
+            var timestamp = FSharpQuoteValidator.ValidateObservationTime(clock, config.MaxTimestampAge, evt.Timestamp, quote.Timestamp);
             if (!timestamp.IsSuccess)
-            {
-                ValidationMetrics.RecordRejection("quote", timestamp.Errors);
                 return ValidationResult.Failed(timestamp.Errors);
-            }
             if (string.IsNullOrWhiteSpace(quote.Symbol) || quote.Symbol.Length > config.MaxSymbolLength ||
                 quote.BidPrice < 0 || quote.AskPrice < 0 || quote.BidPrice > maxPrice || quote.AskPrice > maxPrice ||
                 quote.BidSize < 0 || quote.AskSize < 0 || quote.BidSize > maxSize || quote.AskSize > maxSize ||
@@ -209,7 +232,6 @@ public sealed class FSharpEventValidator : IEventValidator
                 quote.MidPrice != null || quote.Spread != null)
             {
                 string[] errors = ["Invalid one-sided quote or withdrawal."];
-                ValidationMetrics.RecordRejection("quote", errors);
                 return ValidationResult.Failed(errors);
             }
             return ValidationResult.Valid;
@@ -226,14 +248,10 @@ public sealed class FSharpEventValidator : IEventValidator
             evt.Timestamp
         ).ToFSharpEvent();
 
-        var result = FSharpQuoteValidator.ValidateAt(asOf, fsharpQuote, config);
-
-        ValidationMetrics.RecordValidated("quote");
+        var result = FSharpQuoteValidator.ValidateWithClock(clock, fsharpQuote, config, quote.Timestamp);
 
         if (result.IsSuccess)
             return ValidationResult.Valid;
-
-        ValidationMetrics.RecordRejection("quote", result.Errors);
 
         _logger.LogDebug(
             "Quote event failed validation for {Symbol} seq={Sequence}: {Errors}",

@@ -31,6 +31,9 @@ let ``Backtest prices both sides with fees and never uses future or unavailable 
     Assert.True(fill 11m<Units> q |> Result.isError)
     Assert.True(fill 10m<Units> { q with Timestamp = now.AddTicks 1L } |> Result.isError)
     Assert.True(fill 10m<Units> { q with Timestamp = now.AddSeconds(-3.) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddTicks 1L) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddSeconds(-3.)) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddSeconds(-2.)) } |> Result.isOk)
 
 let private terms =
     { Kind = OptionKind.Call; Spot = 100.; Strike = 100.; Rate = 0.05; DividendYield = 0.; Volatility = 0.2; Years = 1. }

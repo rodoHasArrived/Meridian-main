@@ -194,6 +194,23 @@ type AggregationFunctions private () =
     static member VolumeBreakdown(trades: TradeEvent seq) : Aggregations.VolumeBreakdown =
         Aggregations.volumeBreakdown trades
 
+/// Validate all retained clocks before converting a provider event to a tick.
+[<Sealed>]
+type ReplayValidator private () =
+    static member Validate(cutoff, kind, payload, envelope, receivedAt, exchange, maxAge) =
+        Validation.ReplayAvailability.validate cutoff kind payload envelope receivedAt exchange maxAge
+        |> ValidationResultWrapper
+
+// A provider payload may have its own observation time in addition to the
+// event envelope and exchange timestamp. Never replace the original evidence.
+let private checkObservation clock age envelope exchange observed result =
+    match clock with
+    | ValidationClock.Replay _ when observed <> envelope && Some observed <> exchange ->
+        Validate.observationTime clock age observed None
+        |> ValidationResult.combine result
+        |> Result.map fst
+    | _ -> result
+
 /// C#-friendly trade validator.
 [<Sealed>]
 type TradeValidator private () =
@@ -203,6 +220,11 @@ type TradeValidator private () =
 
     static member IsValid(trade: TradeEvent) : bool =
         Validation.TradeValidator.isValidTrade trade
+
+    static member ValidateWithClock(clock: ValidationClock, trade: TradeEvent, config: Validation.TradeValidator.TradeValidationConfig, observedAt: DateTimeOffset) =
+        Validation.TradeValidator.validateTradeWithClock clock config trade
+        |> checkObservation clock config.MaxTimestampAge trade.Timestamp trade.ExchangeTimestamp observedAt
+        |> ValidationResultWrapper
 
     static member ValidateAt(now: DateTimeOffset, trade: TradeEvent, config: Validation.TradeValidator.TradeValidationConfig) =
         ValidationResultWrapper(Validation.TradeValidator.validateTradeAt now config trade)
@@ -217,6 +239,9 @@ type TradeValidator private () =
 [<Sealed>]
 type QuoteValidator private () =
 
+    static member ValidateObservationTime(clock: ValidationClock, age: TimeSpan, timestamp: DateTimeOffset, observedAt: DateTimeOffset) =
+        ValidationResultWrapper(Validate.observationTime clock age timestamp (Some observedAt))
+
     static member ValidateTimestampAt(now: DateTimeOffset, age: TimeSpan, timestamp: DateTimeOffset) =
         ValidationResultWrapper(Validate.timestampAt now age timestamp)
 
@@ -228,6 +253,11 @@ type QuoteValidator private () =
 
     static member HasValidSpread(quote: QuoteEvent) : bool =
         Validation.QuoteValidator.hasValidSpread quote
+
+    static member ValidateWithClock(clock: ValidationClock, quote: QuoteEvent, config: Validation.QuoteValidator.QuoteValidationConfig, observedAt: DateTimeOffset) =
+        Validation.QuoteValidator.validateQuoteWithClock clock config quote
+        |> checkObservation clock config.MaxTimestampAge quote.Timestamp quote.ExchangeTimestamp observedAt
+        |> ValidationResultWrapper
 
     static member ValidateAt(now: DateTimeOffset, quote: QuoteEvent, config: Validation.QuoteValidator.QuoteValidationConfig) =
         ValidationResultWrapper(Validation.QuoteValidator.validateQuoteAt now config quote)

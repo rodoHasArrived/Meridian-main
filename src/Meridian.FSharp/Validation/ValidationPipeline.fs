@@ -69,55 +69,61 @@ module ValidationPipeline =
 /// Market event validation pipeline
 module MarketEventValidation =
 
-    /// Validate a trade event and wrap result
+    // Only live adapters measure latency. A replay record contains no ambient timing.
+    let private wrap timestamp duration result =
+        { Event = Result.toOption result
+          Errors = match result with Ok _ -> [] | Error errors -> errors
+          Timestamp = timestamp
+          ValidationDuration = duration }
+
+    [<CompiledName("ValidateTradeEventAt")>]
+    let validateTradeEventAt cutoff config (trade: TradeEvent) =
+        validateTradeWithClock (ValidationClock.Replay cutoff) config trade
+        |> wrap trade.Timestamp TimeSpan.Zero
+
+    [<CompiledName("ValidateQuoteEventAt")>]
+    let validateQuoteEventAt cutoff config (quote: QuoteEvent) =
+        validateQuoteWithClock (ValidationClock.Replay cutoff) config quote
+        |> wrap quote.Timestamp TimeSpan.Zero
+
     [<CompiledName("ValidateTradeEvent")>]
-    let validateTradeEvent (config: TradeValidationConfig) (trade: TradeEvent) : ValidatedEvent<TradeEvent> =
-        let startTime = DateTimeOffset.UtcNow
+    let validateTradeEvent config (trade: TradeEvent) =
+        let start = Diagnostics.Stopwatch.GetTimestamp()
         let result = validateTrade config trade
-        let endTime = DateTimeOffset.UtcNow
+        wrap trade.Timestamp (Diagnostics.Stopwatch.GetElapsedTime start) result
 
-        match result with
-        | Ok t ->
-            { Event = Some t
-              Errors = []
-              Timestamp = trade.Timestamp
-              ValidationDuration = endTime - startTime }
-        | Error errors ->
-            { Event = None
-              Errors = errors
-              Timestamp = trade.Timestamp
-              ValidationDuration = endTime - startTime }
-
-    /// Validate a quote event and wrap result
     [<CompiledName("ValidateQuoteEvent")>]
-    let validateQuoteEvent (config: QuoteValidationConfig) (quote: QuoteEvent) : ValidatedEvent<QuoteEvent> =
-        let startTime = DateTimeOffset.UtcNow
+    let validateQuoteEvent config (quote: QuoteEvent) =
+        let start = Diagnostics.Stopwatch.GetTimestamp()
         let result = validateQuote config quote
-        let endTime = DateTimeOffset.UtcNow
+        wrap quote.Timestamp (Diagnostics.Stopwatch.GetElapsedTime start) result
 
-        match result with
-        | Ok q ->
-            { Event = Some q
-              Errors = []
-              Timestamp = quote.Timestamp
-              ValidationDuration = endTime - startTime }
-        | Error errors ->
-            { Event = None
-              Errors = errors
-              Timestamp = quote.Timestamp
-              ValidationDuration = endTime - startTime }
-
-    /// Validate any market event
-    [<CompiledName("ValidateMarketEventAt")>]
-    let validateMarketEventAt now (event: MarketEvent) : ValidationResult<MarketEvent> =
+    let validateWithClock clock (event: MarketEvent) : ValidationResult<MarketEvent> =
         match event with
         | MarketEvent.Trade trade ->
-            validateTradeAt now (TradeValidationConfig.createDefault()) trade
+            validateTradeWithClock clock (TradeValidationConfig.createDefault()) trade
             |> ValidationResult.map MarketEvent.Trade
         | MarketEvent.Quote quote ->
-            validateQuoteAt now (QuoteValidationConfig.createDefault()) quote
+            validateQuoteWithClock clock (QuoteValidationConfig.createDefault()) quote
             |> ValidationResult.map MarketEvent.Quote
-        | other -> Ok other // Other events pass through without validation
+        | other ->
+            // Other feeds have no tick age limit, but must still respect the replay cutoff.
+            match clock with
+            | ValidationClock.Live _ -> Ok other
+            | ValidationClock.Replay cutoff ->
+                match other with
+                | MarketEvent.Bar bar when bar.PeriodSeconds <= 0 ->
+                    Error [ValidationError.Custom("PeriodSeconds", "Bar duration must be positive.")]
+                // A bar's timestamp is its start. Compare elapsed time so an
+                // interval beyond DateTimeOffset.MaxValue fails without overflow.
+                | MarketEvent.Bar bar when cutoff - bar.Timestamp < TimeSpan.FromSeconds(float bar.PeriodSeconds) ->
+                    Error [ValidationError.Custom("Timestamp", "Bar is incomplete at the replay cutoff.")]
+                | _ ->
+                    Validate.observationTime clock TimeSpan.MaxValue (MarketEvent.getTimestamp other) None
+                    |> Result.map (fun _ -> other)
+
+    [<CompiledName("ValidateMarketEventAt")>]
+    let validateMarketEventAt now event = validateWithClock (ValidationClock.Live now) event
 
     [<CompiledName("ValidateMarketEvent")>]
     let validateMarketEvent event = validateMarketEventAt DateTimeOffset.UtcNow event
@@ -131,17 +137,21 @@ module MarketEventValidation =
             | Ok e -> Some e
             | Error _ -> None)
 
-    /// Partition events into valid and invalid
-    [<CompiledName("PartitionByValidity")>]
-    let partitionByValidity (events: MarketEvent list) : MarketEvent list * (MarketEvent * ValidationError list) list =
+    let private partition validate (events: MarketEvent list) : MarketEvent list * (MarketEvent * ValidationError list) list =
         let valid, invalid =
             events
             |> List.fold (fun (valid, invalid) event ->
-                match validateMarketEvent event with
+                match validate event with
                 | Ok e -> (e :: valid, invalid)
                 | Error errors -> (valid, (event, errors) :: invalid)
             ) ([], [])
         (List.rev valid, List.rev invalid)
+
+    [<CompiledName("PartitionByValidityAt")>]
+    let partitionByValidityAt cutoff events = partition (validateWithClock (ValidationClock.Replay cutoff)) events
+
+    [<CompiledName("PartitionByValidity")>]
+    let partitionByValidity events = partition (validateMarketEventAt DateTimeOffset.UtcNow) events
 
     /// Convert validation errors to integrity events
     [<CompiledName("ErrorsToIntegrityEvents")>]

@@ -34,6 +34,11 @@ The library has no service, broker, clock or persistence dependencies.
 
 ## Important workflows
 
+Price selection version 2 requires distinct priorities and valid quotation metadata.
+A currency mismatch prevents corroboration unless an exact conversion is supported.
+The selected observation and exclusions remain available for review. Read an existing
+receipt directly to preserve the decision and policy version.
+
 Supply annualized volatility, continuous rates and dividend yields as fractions.
 Theta is per year of elapsed time. Vega and rho are per unit change in volatility and rate.
 Synthetic chains convert theta to a calendar day and vega to a percentage point.

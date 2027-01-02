@@ -60,8 +60,8 @@ module TradeValidationConfig =
 
 /// Validate a trade event with the given configuration.
 /// Uses applicative style to accumulate all validation errors.
-[<CompiledName("ValidateTradeAt")>]
-let validateTradeAt now (config: TradeValidationConfig) (trade: TradeEvent) : ValidationResult<TradeEvent> =
+[<CompiledName("ValidateTradeWithClock")>]
+let validateTradeWithClock clock (config: TradeValidationConfig) (trade: TradeEvent) : ValidationResult<TradeEvent> =
 
     // Validate individual fields
     let symbolResult = Validate.symbol config.MaxSymbolLength trade.Symbol
@@ -87,7 +87,10 @@ let validateTradeAt now (config: TradeValidationConfig) (trade: TradeEvent) : Va
     <*> priceResult
     <*> quantityResult
     <*> sequenceResult
-    <*> Validate.timestampAt now config.MaxTimestampAge trade.Timestamp
+    <*> Validate.observationTime clock config.MaxTimestampAge trade.Timestamp trade.ExchangeTimestamp
+
+[<CompiledName("ValidateTradeAt")>]
+let validateTradeAt now config trade = validateTradeWithClock (ValidationClock.Live now) config trade
 
 [<CompiledName("ValidateTrade")>]
 let validateTrade config trade = validateTradeAt DateTimeOffset.UtcNow config trade
@@ -115,19 +118,13 @@ let isValidTrade (trade: TradeEvent) : bool =
     | Ok _ -> true
     | Error _ -> false
 
-/// Validate a batch of trades, returning all valid trades and accumulated errors.
+/// Validate the whole batch against one live clock or historical cutoff.
+[<CompiledName("ValidateTradesWithClock")>]
+let validateTradesWithClock clock config trades =
+    ValidationResult.partition (validateTradeWithClock clock config) trades
+
 [<CompiledName("ValidateTradesAt")>]
-let validateTradesAt now (config: TradeValidationConfig) (trades: TradeEvent list) : TradeEvent list * ValidationError list =
-    let allErrors = ResizeArray<ValidationError>()
-    let validTrades =
-        trades
-        |> List.choose (fun trade ->
-            match validateTradeAt now config trade with
-            | Ok t -> Some t
-            | Error errors ->
-                allErrors.AddRange errors
-                None)
-    (validTrades, List.ofSeq allErrors)
+let validateTradesAt now config trades = validateTradesWithClock (ValidationClock.Live now) config trades
 
 [<CompiledName("ValidateTrades")>]
 let validateTrades config trades = validateTradesAt DateTimeOffset.UtcNow config trades

@@ -50,6 +50,15 @@ public sealed record SecurityPriceQuotationEvidence(
     DateOnly SettlementDate,
     string SettlementBasis)
 {
+    /// <summary>Older records can omit quotation metadata. A declaration must be complete and agree with its price unit.</summary>
+    public static bool IsValidFor(SecurityPriceUnit unit, SecurityPriceQuotationEvidence? quote)
+        => quote is null || (quote.Basis != SecurityPriceBasis.Unspecified && Enum.IsDefined(quote.Basis)
+            && quote.Convention != SecurityQuotationConvention.Unspecified && Enum.IsDefined(quote.Convention)
+            && quote.Status != SecurityQuoteStatus.Unspecified && Enum.IsDefined(quote.Status)
+            && quote.SettlementDate != default && !string.IsNullOrWhiteSpace(quote.SettlementBasis)
+            && (quote.Convention == SecurityQuotationConvention.Per100Face
+                ? unit == SecurityPriceUnit.PercentOfPar : unit == SecurityPriceUnit.CurrencyPerUnit));
+
     public static bool EconomicallyComparable(SecurityPriceQuotationEvidence? left, SecurityPriceQuotationEvidence? right)
         => left is null ? right is null : right is not null && left.Basis == right.Basis
             && left.Convention == right.Convention && left.SettlementDate == right.SettlementDate

@@ -90,6 +90,13 @@ public static class SecurityClosePriceEvidence
                 Block("UnsupportedPrice", "A positive close price with an explicit supported quote unit is required.");
             if (line.Observations.Any(p => p.Unit != line.Unit || p.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(p.Unit)))
                 Block("IncomparableUnits", "Retained source observations have unsupported or different quote units; no undeclared conversion is permitted.");
+            // A retained v1 snapshot must reproduce its original blockers. V2
+            // retains malformed observations for audit without accepting them as evidence.
+            var invalidQuotation = selected.QualityEvidence is { PolicyVersion: >= 2 }
+                && (!SecurityPriceQuotationEvidence.IsValidFor(selected.Unit, selected.Quotation)
+                    || line.Observations.Any(p => !SecurityPriceQuotationEvidence.IsValidFor(p.Unit, p.Quotation)));
+            if (invalidQuotation)
+                Block("InvalidQuotation", "Correct incomplete quotation or settlement evidence before approving a close.");
             if (line.Observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
                 Block("IncomparableQuotationBasis", "Retained observations differ in clean/dirty quotation or settlement basis; normalize and review before close approval.");
             // Pence against pounds is exact, so one old pence price from any source does not block a close in pounds.
@@ -108,7 +115,7 @@ public static class SecurityClosePriceEvidence
             if (line.Override is { } manual && (string.IsNullOrWhiteSpace(manual.Rationale)
                 || string.IsNullOrWhiteSpace(manual.EvidenceReference) || manual.Unit != selected.Unit))
                 Block("UnsupportedOverride", "An override requires rationale, supporting evidence and the selected source's quote unit.");
-            if (line.ClosePrice is > 0)
+            if (line.ClosePrice is > 0 && !invalidQuotation)
             {
                 var close = Comparable(line.ClosePrice.Value, line.Unit, selected.QuoteCurrency).Price;
                 var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Price)

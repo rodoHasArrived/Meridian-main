@@ -35,4 +35,7 @@ public sealed record DailyPortfolioPricingLine(
     string? CarryingValueSource = null,
     DateTimeOffset? CarryingValueCapturedAtUtc = null,
     string? CarryingValueEvidenceReference = null,
-    DataProvenance Provenance = DataProvenance.Real);
+    DataProvenance Provenance = DataProvenance.Real)
+{
+    public IReadOnlyList<SkippedStaleMark> SkippedStaleMarks { get; internal init; } = [];
+}

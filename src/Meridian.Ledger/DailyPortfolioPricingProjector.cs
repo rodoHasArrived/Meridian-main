@@ -1,3 +1,4 @@
+using Meridian.Contracts.Operations;
 using Meridian.FSharp.Ledger;
 using static Meridian.Contracts.Ledger.LedgerCurrencyRounding;
 
@@ -37,6 +38,26 @@ public static class DailyPortfolioPricingProjector
         if (!projection.IsBalanced)
             throw new InvalidOperationException("Daily valuation produced an unbalanced fair-value adjustment.");
         return projection;
+    }
+
+    // Validate the exact snapshot copied to the line. A direct ledger caller
+    // cannot describe a fresh or disputed mark as an age-only rejection.
+    private static IReadOnlyList<SkippedStaleMark> ValidateSkippedMarks(DailyPortfolioPriceMark mark,
+        ValuationFreshnessPolicy policy, DateOnly valuationDate)
+    {
+        var skipped = mark.SkippedStaleMarks?.ToArray()
+            ?? throw new InvalidOperationException($"{mark.Symbol}: Missing skipped mark evidence.");
+        foreach (var item in skipped)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Tier) || string.IsNullOrWhiteSpace(item.Source)
+                || string.IsNullOrWhiteSpace(item.EvidenceReference) || mark.Provenance != DataProvenance.Real)
+                throw new InvalidOperationException($"{mark.Symbol}: Age-only fallback requires a real price and documented source evidence.");
+            var decision = policy.EvaluateTier(valuationDate, item.ObservedOn, item.Confidence, item.Price,
+                allowStaleFallback: true, supportedEvidence: true);
+            if (decision.Assessment.Status != MarkStatus.Stale || decision.Action != MarkTierAction.Advance)
+                throw new InvalidOperationException($"{mark.Symbol}: Only a mark disqualified by age alone may be skipped.");
+        }
+        return skipped.Length == 0 ? [] : Array.AsReadOnly(skipped);
     }
 
     private static DailyPortfolioPricingLine BuildLine(DailyPortfolioPricingInput input, DailyPortfolioPriceMark mark)
@@ -87,7 +108,11 @@ public static class DailyPortfolioPricingProjector
             CarryingValueSource: mark.CarryingValueSource,
             CarryingValueCapturedAtUtc: mark.CarryingValueCapturedAtUtc,
             CarryingValueEvidenceReference: mark.CarryingValueEvidenceReference,
-            Provenance: mark.Provenance);
+            Provenance: mark.Provenance)
+        {
+            SkippedStaleMarks = ValidateSkippedMarks(mark, input.Policy.FreshnessPolicy,
+                DateOnly.FromDateTime(input.AsOf.UtcDateTime))
+        };
     }
 
     private static IReadOnlyList<DailyPortfolioPricingJournalLine> BuildJournalLines(

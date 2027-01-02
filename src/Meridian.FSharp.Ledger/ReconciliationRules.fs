@@ -308,7 +308,13 @@ module ReconciliationRules =
                 })
 
     // Resolve only emitted breaks. Matched candidates need no retained identifier.
-    let private retainedIdentity (ids: Map<Guid,Guid>) =
+    let private retainedIdentity createdAt runId (candidates: MatchCandidate list) (ids: Map<Guid,Guid>) =
+        if createdAt = DateTimeOffset.MinValue then invalidArg (nameof createdAt) "Replay requires a recording time."
+        if runId = Guid.Empty then invalidArg (nameof runId) "Replay requires a retained run identity."
+        let keys = Collections.Generic.HashSet<Guid>()
+        for candidate in candidates do
+            if candidate.CandidateId = Guid.Empty || not (keys.Add candidate.CandidateId) then
+                invalidArg (nameof candidates) "Each candidate requires a distinct nonempty identity."
         let seen = Collections.Generic.HashSet<Guid>()
         fun candidate ->
             match Map.tryFind candidate ids with
@@ -316,10 +322,10 @@ module ReconciliationRules =
             | _ -> invalidArg "breakIds" "Each emitted break requires a distinct nonempty identity."
 
     let classifyBreaksAt createdAt breakIds runId rule candidates =
-        classifyUsing createdAt (retainedIdentity breakIds) runId rule candidates
+        classifyUsing createdAt (retainedIdentity createdAt runId candidates breakIds) runId rule candidates
 
     let materialityAdjustedClassifyBreaksAt createdAt breakIds profile runId rule candidates =
-        classifyMaterialityUsing createdAt (retainedIdentity breakIds) profile runId rule candidates
+        classifyMaterialityUsing createdAt (retainedIdentity createdAt runId candidates breakIds) profile runId rule candidates
 
     let classifyBreaks runId rule candidates =
         classifyUsing DateTimeOffset.UtcNow (fun _ -> Guid.NewGuid()) runId rule candidates
