@@ -127,7 +127,7 @@ export function FamilyOfficeReturns({ familyOfficeId }: { familyOfficeId: string
         <details open={result.scopes.some(scope => scope.scopeKind === "Total" && !scope.figures.some(isShown))}>
           <summary>What limits these returns</summary>
           {withMessages.map(scope => (
-            <div key={scopeKey(scope)} className="mt-2">
+            <div key={scopeKey(scope)} className="mt-2 wrap-anywhere">
               <h3 className="text-xs font-medium">{scopeName(scope)}</h3>
               <TransferReview scope={scope} />
               <ul className="list-disc pl-5 text-xs text-muted-foreground">{messages(scope).map(text => <li key={text}>{text}</li>)}</ul>

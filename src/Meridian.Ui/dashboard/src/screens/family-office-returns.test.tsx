@@ -64,7 +64,8 @@ describe("FamilyOfficeReturns", () => {
   });
 
   it("summarizes blocked activity once per scope and keeps review guidance accessible", async () => {
-    const reasons = ["Check the shared transfer evidence."];
+    const transactionId = "R".repeat(64);
+    const reasons = [`Reserves, 2026-07-15, ${transactionId}: verify the posted journal.`];
     fetchMock.mockResolvedValueOnce(response(returns([scope({
       scopeKind: "Total", netPaidIn: null,
       transferReview: [
