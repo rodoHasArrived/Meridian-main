@@ -16,6 +16,48 @@ A *financial arrangement* here is a structured economic description. It is not a
 not a Security Master record, not a loan, and never a source of trading, settlement, cash or posting
 authority.
 
+## Design repayments from forecast cash
+
+On the browser Loan Book, select **Model a hypothetical loan or bond**, then **Design repayments
+from forecast cash**. On the WPF Direct Lending page, expand **Design a repayment schedule from
+a cash forecast**. The design is independent of any selected loan. Both editors send the same
+exact decimal text in `RepaymentDesignRequest`. The shared `RepaymentDesign` adapter verifies evidence and calls `FinancialArrangementSculpting`. Use a decimal point, no grouping and
+YYYY-MM-DD dates.
+
+1. Identify the project, forecast source (for example a budget register), revision and as-of date.
+   The date must be on or before the modeled loan start. These are analyst declarations. Do not
+   include credentials or private account identifiers.
+2. Enter the currency, principal, fixed annual rate in percent, fee per payment and minimum
+   coverage multiple. Use the [fixed 30/360 profile](../examples/debt-service/README.md) with
+   first-of-month boundaries, 2–60 regular unadjusted periods and no cash carry.
+3. Add one ordered row per payment date. State cash available before debt service and a downside
+   amount no higher than that cash. Calculate to see the proposed installments, total cost and
+   interest difference against equal principal. A negative downside headroom means cash misses
+   the coverage target. A positive shortfall means cash cannot cover the payment itself. A dash
+   means no ratio because service is zero. These diagnostics do not determine default.
+4. Save the repayment packet to retain the forecast and results. Reopen it from either client.
+   The service checks the fingerprint and recomputes the full design before returning editable
+   terms. Edits invalidate results. Save a revised scenario under a new filename to keep the
+   original. Exporting only the loan definition produces a schema 1 explicit schedule for the
+   ordinary arrangement builder and omits forecast provenance.
+
+Try the [synthetic solar project packet](../examples/debt-service/repayment-packet.json) to verify
+the two annual payments of USD 26,100 and USD 84,900.
+
+`POST /api/financial-arrangements/repayment-design` requires ViewSecurityMaster or ViewDirectLending.
+Send exactly one of `draft` (see [the shared fixture](../../tests/fixtures/repayment-design.json))
+or `packet` (the UTF-8 JSON file as an opaque string, at most 128 KiB). Economic refusals return
+errors without a proposal. Invalid JSON shapes return HTTP 400. Unknown fields, duplicate keys and
+numeric tokens in text fields are refused. A packet is distinct from a CLI study or a generic
+arrangement evidence export.
+
+Packet version 1 binds the full draft, including both cash paths, to the sizing profile, builder,
+engine, schedule kernel, definition hash, payment breakdown and comparison totals. A changed or
+unsupported study must be investigated using its original version. The digest checks consistency
+and cannot authenticate a forecast, establish a recording time or prove approval. Files remain
+under the user's control. No server retention, registration, servicing, credit decision or
+posting follows. Existing CLI inputs and stored agreement formats are unchanged.
+
 ## Concepts
 
 | Concept | Representation |

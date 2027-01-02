@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="../fixtures/repayment-design.json" CopyToOutputDirectory="PreserveNewest" Link="fixtures/repayment-design.json" />
     <Compile Include="../../benchmarks/Meridian.Benchmarks/WorkflowInteractions.cs" Link="Performance/WorkflowInteractions.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />

@@ -61,6 +61,8 @@
 
   <!-- Windows-only test libraries and project references -->
   <ItemGroup Condition="'$(IsWindows)' == 'true'">
+    <None Include="..\fixtures\repayment-design.json" Link="repayment-design.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\docs\examples\debt-service\repayment-packet.json" Link="repayment-packet.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="NSubstitute" />
   </ItemGroup>

@@ -30,6 +30,28 @@ public static class FinancialArrangementEndpoints
             .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
             .Produces<IReadOnlyList<FinancialArrangementTemplateDescriptor>>();
 
+        group.MapPost(UiApiRoutes.FinancialArrangementRepaymentDesign, (JsonElement body, CancellationToken ct) =>
+            {
+                ct.ThrowIfCancellationRequested();
+                if (System.Text.Encoding.UTF8.GetByteCount(body.GetRawText()) > 3 * RepaymentDesign.MaxPacketBytes)
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                try
+                {
+                    var request = RepaymentDesign.ReadRequest(body);
+                    return Results.Json(RepaymentDesign.Evaluate(request, ct), jsonOptions);
+                }
+                catch (JsonException)
+                {
+                    return Results.BadRequest("Use a complete repayment design request with exact decimal strings.");
+                }
+            })
+            .WithName("PreviewFinancialArrangementRepaymentDesign")
+            .Accepts<RepaymentDesignRequest>("application/json")
+            .RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ViewDirectLending)
+            .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+            .Produces<RepaymentDesignResponse>().Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status413PayloadTooLarge);
+
         group.MapPost(UiApiRoutes.FinancialArrangementPreview, async (FinancialArrangementPreviewRequest? request,
                 [FromServices] IFinancialArrangementWorkbenchService service, CancellationToken ct) =>
             {
