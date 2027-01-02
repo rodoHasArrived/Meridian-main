@@ -84,6 +84,40 @@ public sealed class JsonlReplayerDailyBarCaptureTests : IDisposable
         (await Replayer(First, Last).CaptureDailyBarsAsync(10_000)).Capture.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("bar_daily_2024-02-29.jsonl", FileShare.None, 4096)]
+    [InlineData("bar_daily_2024-02-29.jsonl", FileShare.ReadWrite, 65536)]
+    [InlineData("bar_daily_2024-02-29.jsonl.gz", FileShare.None, 65536)]
+    [InlineData("bar_daily_2024-02-30.jsonl", FileShare.None, 65536)]
+    [InlineData("bar_daily.jsonl", FileShare.None, 65536)]
+    [InlineData("bar_1min_2024-02-29.jsonl", FileShare.None, 65536)]
+    public void OnlyStrictDailyPartitionsUseSmallRefills(string name, FileShare share, int expected)
+    {
+        JsonlArchiveFiles.ReadBufferSize(Path.Combine(_root, name), share).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ConcurrentDailyCaptures_ReadEverySourceAndRejectCorruptionBeyondFirstRefill()
+    {
+        const string path = "AAA/HistoricalBar/bar_daily_2026-03-02.jsonl";
+        var bars = Enumerable.Range(0, 24).Select(i => Bar("AAA", First, $"source-{i:D2}")).ToArray();
+        await WriteAsync(path, bars);
+        var file = Path.Combine(_root, path);
+        new FileInfo(file).Length.Should().BeGreaterThan(JsonlArchiveFiles.ReadBufferSize(file, FileShare.None));
+
+        var captures = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(_ => Replayer(First, Last).CaptureDailyBarsAsync(bars.Length)));
+        foreach (var capture in captures)
+        {
+            capture.LimitReached.Should().BeFalse();
+            capture.Capture!.Read(First, Last).Select(Serialize).Should().Equal(bars.Select(Serialize));
+        }
+
+        await File.AppendAllTextAsync(file, "invalid-json\n");
+        var read = () => Replayer(First, Last).CaptureDailyBarsAsync(bars.Length + 1);
+        await read.Should().ThrowAsync<InvalidDataException>().WithMessage("*bar_daily_2026-03-02.jsonl*line 25*");
+    }
+
     [Fact]
     public async Task MoreBarsThanTheLimit_ReportsTheLimit()
     {

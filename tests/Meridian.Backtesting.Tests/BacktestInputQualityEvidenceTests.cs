@@ -17,6 +17,23 @@ public sealed class BacktestInputQualityEvidenceTests : IDisposable
     private static readonly DateOnly Date = new(2024, 7, 3);
 
     [Fact]
+    public async Task SingleBarsAroundDuplicates_PreserveOrderIdentityAndReceiptChecks()
+    {
+        var first = Bar("SPY", Date, 100.01m);
+        var repeated = Bar("SPY", Date.AddDays(1), 101.02m);
+        var missing = Bar("SPY", Date.AddDays(2), 102.03m) with { BackfillRevisionId = new string('a', 64) };
+        var last = Bar("SPY", Date.AddDays(3), 103.04m);
+
+        var rows = await Read(NewEvidence(), [first, repeated, repeated, missing, last]);
+
+        rows.Should().HaveCount(4);
+        rows[0].Should().BeSameAs(first);
+        rows[1].Should().BeSameAs(repeated);
+        rows[2].Should().Be(missing with { BackfillRevisionId = null });
+        rows[3].Should().BeSameAs(last);
+    }
+
+    [Fact]
     public async Task AlpacaOvernightMinutes_AcrossEasternMidnightCoverOneTradingSession()
     {
         var evidence = NewEvidence();
