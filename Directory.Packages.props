@@ -118,7 +118,7 @@
     <PackageVersion Include="Blake3.Native" Version="3.1.0" />
     <PackageVersion Include="Npgsql" Version="10.0.4" />
     <PackageVersion Include="Parquet.Net" Version="6.1.0" />
-    <PackageVersion Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageVersion Include="ZstdSharp.Port" Version="0.9.1" />
   </ItemGroup>
 
   <ItemGroup Label="QuantConnect Lean">
