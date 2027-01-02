@@ -661,6 +661,24 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 - No registry-backed TODOs are open for this module.
 <!-- source-todos:end -->
 
+## Retained fill comparison
+
+`StrategyRunFillAttribution.Compare` supplies the retained-fill evidence used by parity review
+and promotion disclosures. It groups each invocation's normalized orders into exact-size arrays
+and accumulates symbol summaries in one pass. The original key order, stable order sequence,
+inclusive one-day pairing, partial-fill weighted prices, global decimal sums, rounding and
+missing-versus-zero behavior remain authoritative. Symbol subtotals must not replace global
+sums: their decimal accumulation order can differ. The result remains review evidence and
+grants no execution or promotion authority.
+
+The arrays and counters are invocation-local. There is no persistent cache, shared mutable
+backtest state or change to retained records. All group arrays coexist during a comparison,
+so allocation and peak live memory must be assessed separately. The
+[dated performance contract and measurements](../../docs/engineering/runtime-fill-attribution-2026-12-29.md)
+describe the synthetic workload, complete-output comparison, resource limits and rollback.
+`benchmarks/Meridian.FillAttribution.Probe` references this production project and shares the
+fixture, resource probe and BenchmarkDotNet class with the full benchmark suite.
+
 ## Validation
 
 Reconciliation security preparation uses per-call lookups over the request-owned retained

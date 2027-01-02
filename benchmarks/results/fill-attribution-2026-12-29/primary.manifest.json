@@ -1,0 +1,66 @@
+{
+  "schema": "meridian.fill-attribution-pairs.v1",
+  "baselineRevision": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+  "candidateRevision": "a04e8af+source-sha256:78e20ff3bfd9675124a31bebc6d5f77cdd9d96f878f672f84d90646250cd177a",
+  "pairs": 3,
+  "repetitions": 31,
+  "warmups": 5,
+  "runtimeConfigSha256": "8e0877e2855623b58d5ef38cadb99f194c1da0d9f37446c66f40372977a59eaa",
+  "runtimeConfig": {
+    "runtimeOptions": {
+      "tfm": "net10.0",
+      "framework": {
+        "name": "Microsoft.NETCore.App",
+        "version": "10.0.0"
+      },
+      "configProperties": {
+        "System.IO.Compression.UseStrictValidation": true,
+        "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,
+        "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false,
+        "System.GC.Server": true,
+        "System.GC.Concurrent": true,
+        "System.GC.DynamicAdaptationMode": 0,
+        "System.GC.RetainVM": true,
+        "System.GC.HeapHardLimit": 536870912,
+        "System.GC.LOHThreshold": 85000,
+        "System.GC.HeapCount": 0,
+        "System.Threading.ThreadPool.MinThreads": 8,
+        "System.Threading.ThreadPool.MaxThreads": 100
+      }
+    }
+  },
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "processor": "",
+  "cpuAffinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "environment": {
+    "DOTNET_PROCESSOR_COUNT": "4",
+    "DOTNET_TieredCompilation": null,
+    "DOTNET_TieredPGO": null,
+    "DOTNET_GCHeapHardLimit": null,
+    "DOTNET_GCServer": null,
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8"
+  },
+  "artifacts": {
+    "baseline": {
+      "assembly": "/tmp/meridian-runtime-91bae4189dca/baseline-probe/Meridian.FillAttribution.Probe.dll",
+      "benchmarkSha256": "abd0c9418ff95c571b13531be320760dd5d4ce1eff130b73bd07a151cc9bf322",
+      "strategiesSha256": "a643b4cbdb5568372123f5167754e447fc2b31e506d396360beeaaaa01e419fa"
+    },
+    "candidate": {
+      "assembly": "/tmp/meridian-runtime-91bae4189dca/Meridian-main/benchmarks/Meridian.FillAttribution.Probe/bin/Release/net10.0/Meridian.FillAttribution.Probe.dll",
+      "benchmarkSha256": "be14ad6216003f857ae363e9ab5f2099d0a56d28dd22ea1607f258960e5070ad",
+      "strategiesSha256": "89b1b7c149945287b3d4b04c89490369465a43085f632725ca55d23002a4f607"
+    }
+  }
+}

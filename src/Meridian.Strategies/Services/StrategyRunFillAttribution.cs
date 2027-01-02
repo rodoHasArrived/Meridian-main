@@ -96,8 +96,12 @@ public static class StrategyRunFillAttribution
         var pairs = new List<(FilledOrder Backtest, FilledOrder Observed)>();
         var backtestOnly = new List<FilledOrder>();
         var observedOnly = new List<FilledOrder>();
+        var expectedByKey = GroupOrders(expected);
+        var actualByKey = GroupOrders(actual);
+        // Keep the original key encounter order and each key's already sorted order sequence.
         foreach (var key in expected.Select(Key).Union(actual.Select(Key)))
-            Pair([.. expected.Where(order => Key(order) == key)], [.. actual.Where(order => Key(order) == key)],
+            Pair(expectedByKey.TryGetValue(key, out var expectedGroup) ? expectedGroup.Orders : [],
+                actualByKey.TryGetValue(key, out var actualGroup) ? actualGroup.Orders : [],
                 pairs, backtestOnly, observedOnly);
 
         var delays = pairs.Select(pair => (pair.Observed.At - pair.Backtest.At).TotalSeconds).Order().ToArray();
@@ -116,20 +120,79 @@ public static class StrategyRunFillAttribution
             tradedValue > 0m ? decimal.Round(priceEffect / tradedValue * 10_000m, 2) : null,
             pairs.Count == 0 ? null : decimal.Round(pairs.Sum(pair => pair.Observed.Commission - pair.Backtest.Commission), 2),
             decimal.Round(backtestOnly.Concat(observedOnly).Sum(order => Math.Abs(order.Quantity) * order.Price), 2),
-            pairs.Select(pair => pair.Backtest.Symbol)
-                .Concat(backtestOnly.Select(order => order.Symbol)).Concat(observedOnly.Select(order => order.Symbol))
-                .Distinct(StringComparer.Ordinal)
-                .Select(symbol => new StrategyRunFillSymbolComparison(symbol,
-                    pairs.Count(pair => pair.Backtest.Symbol == symbol),
-                    backtestOnly.Count(order => order.Symbol == symbol),
-                    observedOnly.Count(order => order.Symbol == symbol),
-                    decimal.Round(pairs.Where(pair => pair.Backtest.Symbol == symbol).Sum(PriceEffect), 2)))
-                .OrderByDescending(row => row.BacktestOnly + row.ObservedOnly)
-                .ThenByDescending(row => Math.Abs(row.PriceEffect))
-                .ThenBy(row => row.Symbol, StringComparer.Ordinal)
-                .Take(MaxSymbols)
-                .ToArray());
+            SummarizeSymbols(pairs, backtestOnly, observedOnly));
         return comparison with { Detail = Describe(comparison) };
+    }
+
+    private static Dictionary<(string, bool), OrderGroup> GroupOrders(List<FilledOrder> orders)
+    {
+        var groups = new Dictionary<(string, bool), OrderGroup>();
+        foreach (var order in orders)
+        {
+            var key = Key(order);
+            if (!groups.TryGetValue(key, out var group))
+                groups.Add(key, group = new OrderGroup());
+            group.Count++;
+        }
+        // Exact arrays avoid growing lookup buffers and then copying them again for Pair.
+        foreach (var group in groups.Values)
+            group.Orders = new FilledOrder[group.Count];
+        foreach (var order in orders)
+        {
+            var group = groups[Key(order)];
+            group.Orders[group.Next++] = order;
+        }
+        return groups;
+    }
+
+    private sealed class OrderGroup
+    {
+        public int Count { get; set; }
+        public int Next { get; set; }
+        public FilledOrder[] Orders { get; set; } = [];
+    }
+
+    private static StrategyRunFillSymbolComparison[] SummarizeSymbols(
+        List<(FilledOrder Backtest, FilledOrder Observed)> pairs,
+        List<FilledOrder> backtestOnly, List<FilledOrder> observedOnly)
+    {
+        var symbols = new Dictionary<string, SymbolTotals>(StringComparer.Ordinal);
+        SymbolTotals For(string symbol)
+        {
+            if (!symbols.TryGetValue(symbol, out var totals))
+                symbols.Add(symbol, totals = new SymbolTotals());
+            return totals;
+        }
+
+        // Each symbol sees the same pair subsequence as its former filtered Sum. Global sums
+        // remain independent above: summing symbol subtotals would change decimal ordering.
+        foreach (var pair in pairs)
+        {
+            var totals = For(pair.Backtest.Symbol);
+            totals.Matched++;
+            totals.PriceEffect += PriceEffect(pair);
+        }
+        foreach (var order in backtestOnly)
+            For(order.Symbol).BacktestOnly++;
+        foreach (var order in observedOnly)
+            For(order.Symbol).ObservedOnly++;
+
+        return symbols.Select(item => new StrategyRunFillSymbolComparison(item.Key,
+                item.Value.Matched, item.Value.BacktestOnly, item.Value.ObservedOnly,
+                decimal.Round(item.Value.PriceEffect, 2)))
+            .OrderByDescending(row => row.BacktestOnly + row.ObservedOnly)
+            .ThenByDescending(row => Math.Abs(row.PriceEffect))
+            .ThenBy(row => row.Symbol, StringComparer.Ordinal)
+            .Take(MaxSymbols)
+            .ToArray();
+    }
+
+    private sealed class SymbolTotals
+    {
+        public int Matched { get; set; }
+        public int BacktestOnly { get; set; }
+        public int ObservedOnly { get; set; }
+        public decimal PriceEffect { get; set; }
     }
 
     private static StrategyRunFillComparison Unassessed(string? backtestRunId, string detail) =>

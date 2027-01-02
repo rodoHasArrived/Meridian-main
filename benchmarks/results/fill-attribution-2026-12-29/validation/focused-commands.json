@@ -1,0 +1,57 @@
+[
+  {
+    "step": "baseline focused restore",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=18000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet restore artifacts/fill-attribution-tests/Meridian.FillAttribution.LocalTests.csproj --disable-parallel --ignore-failed-sources",
+    "result": "exit0",
+    "log": "baseline-focused-tests-restore.log"
+  },
+  {
+    "step": "baseline focused build after removing interrupted zero-byte generated runtimeconfig",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=18000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet build artifacts/fill-attribution-tests/Meridian.FillAttribution.LocalTests.csproj -c Release --no-restore -m:1 -p:BuildProjectReferences=false -p:ShouldUnsetParentConfigurationAndPlatform=false -p:UseSharedCompilation=false -p:CreateSymbolicLinksForCopyLocalIfPossible=true",
+    "result": "exit0;0warnings;0errors",
+    "log": "baseline-focused-tests-build-repaired.log"
+  },
+  {
+    "step": "baseline focused tests",
+    "command": "DOTNET_PROCESSOR_COUNT=2 /workspace/scratch/230a3e501dfc/dotnet/dotnet test artifacts/fill-attribution-tests/Meridian.FillAttribution.LocalTests.csproj -c Release --no-build --no-restore --logger 'trx;LogFileName=baseline-fill-attribution-repaired.trx' --results-directory /workspace/scratch/91bae4189dca/evidence/TestResults",
+    "result": "exit0;27passed;0failed;0skipped",
+    "log": "baseline-focused-tests-repaired.log"
+  },
+  {
+    "step": "compiler argument preparation only; not compilation",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=10000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet msbuild src/Meridian.Strategies/Meridian.Strategies.csproj -t:Compile -p:Configuration=Release -p:BuildProjectReferences=false -p:SkipCompilerExecution=true -p:ProvideCommandLineArgs=true -p:UseSharedCompilation=false -p:ShouldUnsetParentConfigurationAndPlatform=false -p:RunAnalyzersDuringBuild=false -p:RunAnalyzers=false -getItem:CscCommandLineArgs -verbosity:quiet",
+    "result": "exit0;prepared486arguments",
+    "log": "candidate-csc-arguments.json"
+  },
+  {
+    "step": "final exact-size grouping production compilation",
+    "cwd": "src/Meridian.Strategies",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=30000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet exec /workspace/scratch/230a3e501dfc/dotnet/sdk/10.0.100/Roslyn/bincore/csc.dll /noconfig @/workspace/scratch/91bae4189dca/evidence/candidate-csc.rsp",
+    "result": "exit0;5warnings;noerror;analyzersskippedasrecordedinrsp;sourcegeneratorsretained",
+    "log": "candidate-exact-groups-csc.log"
+  },
+  {
+    "step": "copy compiled production and reference output with normal MSBuild target",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=10000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet msbuild src/Meridian.Strategies/Meridian.Strategies.csproj -t:CopyFilesToOutputDirectory -p:Configuration=Release -p:BuildProjectReferences=false -p:CreateSymbolicLinksForCopyLocalIfPossible=true -verbosity:minimal",
+    "result": "exit0",
+    "log": "candidate-exact-groups-copy.log"
+  },
+  {
+    "step": "candidate focused probe build",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=18000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet build benchmarks/Meridian.FillAttribution.Probe/Meridian.FillAttribution.Probe.csproj -c Release --no-restore -m:1 -p:BuildProjectReferences=false -p:ShouldUnsetParentConfigurationAndPlatform=false -p:UseSharedCompilation=false -p:CreateSymbolicLinksForCopyLocalIfPossible=true",
+    "result": "exit0;0warnings;0errors",
+    "log": "candidate-exact-groups-probe-build.log"
+  },
+  {
+    "step": "candidate focused tests build",
+    "command": "DOTNET_PROCESSOR_COUNT=1 DOTNET_GCHeapHardLimit=18000000 DOTNET_GCConserveMemory=9 /workspace/scratch/230a3e501dfc/dotnet/dotnet build artifacts/fill-attribution-tests/Meridian.FillAttribution.LocalTests.csproj -c Release --no-restore -m:1 -p:BuildProjectReferences=false -p:ShouldUnsetParentConfigurationAndPlatform=false -p:UseSharedCompilation=false -p:CreateSymbolicLinksForCopyLocalIfPossible=true",
+    "result": "exit0;0warnings;0errors",
+    "log": "candidate-focused-tests-build.log"
+  },
+  {
+    "step": "candidate focused tests",
+    "command": "DOTNET_PROCESSOR_COUNT=2 /workspace/scratch/230a3e501dfc/dotnet/dotnet test artifacts/fill-attribution-tests/Meridian.FillAttribution.LocalTests.csproj -c Release --no-build --no-restore --logger 'trx;LogFileName=candidate-fill-attribution.trx' --results-directory /workspace/scratch/91bae4189dca/evidence/TestResults",
+    "result": "exit0;27passed;0failed;0skipped",
+    "log": "candidate-focused-tests.log"
+  }
+]

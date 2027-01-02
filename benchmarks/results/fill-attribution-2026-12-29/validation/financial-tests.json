@@ -1,0 +1,542 @@
+{
+  "schema": "meridian.fill-attribution-financial-tests.v1",
+  "same27CasesInEveryRun": true,
+  "runs": [
+    {
+      "revision": "baseline",
+      "outcome": "Completed",
+      "counters": {
+        "total": "27",
+        "executed": "27",
+        "passed": "27",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "cases": [
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ConcurrentIndependentRuns_DoesNotShareSummariesOrMutateInputs",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualMagnitudeEarlyAndLateFills_RetainsNegativeLargestDelayTie",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualSortKeys_PreservesFirstRetainedDecision",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualTimes_SortsByQuantityThenPriceBeforePairing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MoreThanTenSymbols_RanksUnmatchedThenAbsoluteCostThenOrdinalSymbol",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MultipleSymbolsAndBothSides_RetainsCostsQuantitiesAndUnmatchedValue",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_PartialsAndEmptyOrderIds_PreservesWeightedPricesAndSeparateDecisions",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ReusedOrderIdAcrossSymbolsAndSides_KeepsEachDecisionSeparate",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_SubPennyEffects_RoundsOnlyAfterEachRequiredAggregation",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_UnmatchedAndUnavailableEvidence_DoesNotInventZeroPairedMeasurements",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 1)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 257)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 64)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.EvaluateAsync_RealPromotionConsumer_DisclosesCostWithoutCreatingAuthority",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.GetAsync_RealParityConsumer_PreservesFinancialWarningAndAccountBoundary",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.AMissedFill_DoesNotShiftThePairsAfterIt",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.FillsOutsideTheSharedDates_AreNotDifferences",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PartialFillsOfOneOrder_AreReadAtTheirAveragePrice",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PriceEffect_IsACostOnBothSidesOfTheMarket",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.SameFills_Agree",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.WhatCannotBeCompared_IsUnassessedWithTheReason",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.DifferentStrategyVersion_PairsNothing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.LaterAndWorseFills_AreAWarningAndLeaveTheVerdictAlone",
+          "outcome": "Passed"
+        }
+      ],
+      "sourceTrx": "baseline-fill-attribution-repaired.trx",
+      "sourceTrxSha256": "c57d456cef52ccdacb96543d61bcee6f7c532764f37c199d36e7d090ca9dfdb5"
+    },
+    {
+      "revision": "candidate",
+      "outcome": "Completed",
+      "counters": {
+        "total": "27",
+        "executed": "27",
+        "passed": "27",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "cases": [
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ConcurrentIndependentRuns_DoesNotShareSummariesOrMutateInputs",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualMagnitudeEarlyAndLateFills_RetainsNegativeLargestDelayTie",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualSortKeys_PreservesFirstRetainedDecision",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualTimes_SortsByQuantityThenPriceBeforePairing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MoreThanTenSymbols_RanksUnmatchedThenAbsoluteCostThenOrdinalSymbol",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MultipleSymbolsAndBothSides_RetainsCostsQuantitiesAndUnmatchedValue",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_PartialsAndEmptyOrderIds_PreservesWeightedPricesAndSeparateDecisions",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ReusedOrderIdAcrossSymbolsAndSides_KeepsEachDecisionSeparate",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_SubPennyEffects_RoundsOnlyAfterEachRequiredAggregation",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_UnmatchedAndUnavailableEvidence_DoesNotInventZeroPairedMeasurements",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 1)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 257)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 64)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.EvaluateAsync_RealPromotionConsumer_DisclosesCostWithoutCreatingAuthority",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.GetAsync_RealParityConsumer_PreservesFinancialWarningAndAccountBoundary",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.AMissedFill_DoesNotShiftThePairsAfterIt",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.FillsOutsideTheSharedDates_AreNotDifferences",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PartialFillsOfOneOrder_AreReadAtTheirAveragePrice",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PriceEffect_IsACostOnBothSidesOfTheMarket",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.SameFills_Agree",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.WhatCannotBeCompared_IsUnassessedWithTheReason",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.DifferentStrategyVersion_PairsNothing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.LaterAndWorseFills_AreAWarningAndLeaveTheVerdictAlone",
+          "outcome": "Passed"
+        }
+      ],
+      "sourceTrx": "candidate-fill-attribution.trx",
+      "sourceTrxSha256": "0b675d105402910f1bf415ef7fde1823f91c494ed1579bc338eeefdc39a40c0a"
+    },
+    {
+      "revision": "final-formatted-candidate",
+      "outcome": "Completed",
+      "counters": {
+        "total": "27",
+        "executed": "27",
+        "passed": "27",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "cases": [
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ConcurrentIndependentRuns_DoesNotShareSummariesOrMutateInputs",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualMagnitudeEarlyAndLateFills_RetainsNegativeLargestDelayTie",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualSortKeys_PreservesFirstRetainedDecision",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualTimes_SortsByQuantityThenPriceBeforePairing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MoreThanTenSymbols_RanksUnmatchedThenAbsoluteCostThenOrdinalSymbol",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MultipleSymbolsAndBothSides_RetainsCostsQuantitiesAndUnmatchedValue",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_PartialsAndEmptyOrderIds_PreservesWeightedPricesAndSeparateDecisions",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ReusedOrderIdAcrossSymbolsAndSides_KeepsEachDecisionSeparate",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_SubPennyEffects_RoundsOnlyAfterEachRequiredAggregation",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_UnmatchedAndUnavailableEvidence_DoesNotInventZeroPairedMeasurements",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 1)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 257)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 64)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.EvaluateAsync_RealPromotionConsumer_DisclosesCostWithoutCreatingAuthority",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.GetAsync_RealParityConsumer_PreservesFinancialWarningAndAccountBoundary",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.AMissedFill_DoesNotShiftThePairsAfterIt",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.FillsOutsideTheSharedDates_AreNotDifferences",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PartialFillsOfOneOrder_AreReadAtTheirAveragePrice",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PriceEffect_IsACostOnBothSidesOfTheMarket",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.SameFills_Agree",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.WhatCannotBeCompared_IsUnassessedWithTheReason",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.DifferentStrategyVersion_PairsNothing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.LaterAndWorseFills_AreAWarningAndLeaveTheVerdictAlone",
+          "outcome": "Passed"
+        }
+      ],
+      "sourceTrx": "final-formatted-fill-attribution.trx",
+      "sourceTrxSha256": "7e95830e4504b7bb7460b965f961bf36da452bcc14ecabc2f50314aedab0dc4a"
+    },
+    {
+      "revision": "integrated-9b13a1c-candidate",
+      "outcome": "Completed",
+      "counters": {
+        "total": "27",
+        "executed": "27",
+        "passed": "27",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "cases": [
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ConcurrentIndependentRuns_DoesNotShareSummariesOrMutateInputs",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualMagnitudeEarlyAndLateFills_RetainsNegativeLargestDelayTie",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualSortKeys_PreservesFirstRetainedDecision",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_EqualTimes_SortsByQuantityThenPriceBeforePairing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MoreThanTenSymbols_RanksUnmatchedThenAbsoluteCostThenOrdinalSymbol",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_MultipleSymbolsAndBothSides_RetainsCostsQuantitiesAndUnmatchedValue",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: -1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 0, matches: True)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_OneDayPairingBoundary_IsInclusiveInEitherDirection(direction: 1, extraTicks: 1, matches: False)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_PartialsAndEmptyOrderIds_PreservesWeightedPricesAndSeparateDecisions",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_ReusedOrderIdAcrossSymbolsAndSides_KeepsEachDecisionSeparate",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_SubPennyEffects_RoundsOnlyAfterEachRequiredAggregation",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_UnmatchedAndUnavailableEvidence_DoesNotInventZeroPairedMeasurements",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 1)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 257)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.Compare_WideUniverse_PreservesIndependentlyCalculatedTotals(symbols: 64)",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.EvaluateAsync_RealPromotionConsumer_DisclosesCostWithoutCreatingAuthority",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionScaleTests.GetAsync_RealParityConsumer_PreservesFinancialWarningAndAccountBoundary",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.AMissedFill_DoesNotShiftThePairsAfterIt",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.FillsOutsideTheSharedDates_AreNotDifferences",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PartialFillsOfOneOrder_AreReadAtTheirAveragePrice",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.PriceEffect_IsACostOnBothSidesOfTheMarket",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.SameFills_Agree",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Strategies.StrategyRunFillAttributionTests.WhatCannotBeCompared_IsUnassessedWithTheReason",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.DifferentStrategyVersion_PairsNothing",
+          "outcome": "Passed"
+        },
+        {
+          "name": "Meridian.Tests.Ui.StrategyRunParityFillAttributionTests.LaterAndWorseFills_AreAWarningAndLeaveTheVerdictAlone",
+          "outcome": "Passed"
+        }
+      ],
+      "sourceTrx": "integrated-fill-attribution.trx",
+      "sourceTrxSha256": "af9f616a8ce6abb39f7c50bed596b3289a9e7f0ae63028f37afb1728e55a2a90"
+    }
+  ]
+}

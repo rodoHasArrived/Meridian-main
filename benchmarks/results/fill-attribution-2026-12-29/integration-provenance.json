@@ -1,0 +1,49 @@
+{
+  "measurementBaseline": "a04e8af485b9bf5ba516ffc4788efbaed6b43eb0",
+  "integrationBase": "9b13a1c6d7d45b96d8508b7ada872642e0d01472",
+  "candidateComparisonSourceSha256": "78e20ff3bfd9675124a31bebc6d5f77cdd9d96f878f672f84d90646250cd177a",
+  "unchangedUpstreamPaths": [
+    "src/Meridian.Strategies/Services/StrategyRunFillAttribution.cs",
+    "src/Meridian.Strategies/Models",
+    "src/Meridian.Strategies/Services/PromotionService.cs",
+    "src/Meridian.Ui.Shared/Services/StrategyRunParityService.cs",
+    "src/Meridian.Backtesting.Sdk",
+    "src/Meridian.Strategies/Services/PromotionService.Disclosures.cs"
+  ],
+  "preservedMergedReconciliationSource": true,
+  "preservedMergedOpportunityReport": true,
+  "newAssessmentName": "runtime-fill-attribution-opportunities-2026-12-29.md",
+  "performanceMeasurementsRelabeled": false,
+  "integratedProductionAssemblySha256": {
+    "production": "803a1a07b7fde4cbec94de00ebc09b085ad0b82ebb64831afd39461a2a4b74cf",
+    "probe": "803a1a07b7fde4cbec94de00ebc09b085ad0b82ebb64831afd39461a2a4b74cf",
+    "testHarness": "803a1a07b7fde4cbec94de00ebc09b085ad0b82ebb64831afd39461a2a4b74cf"
+  },
+  "productionBuild": {
+    "exitCode": 0,
+    "warnings": 6,
+    "errors": 0,
+    "rebuildDependencies": false
+  },
+  "probeBuild": {
+    "exitCode": 0,
+    "warnings": 0,
+    "errors": 0
+  },
+  "focusedTestBuild": {
+    "exitCode": 0,
+    "warnings": 0,
+    "errors": 0
+  },
+  "focusedTests": {
+    "passed": 27,
+    "failed": 0,
+    "skipped": 0
+  },
+  "wideCorrectnessSmoke": {
+    "oraclePassed": true,
+    "completeResultEqualToPrimary": true,
+    "comparativePerformanceClaim": false
+  },
+  "bothBenchmarkDispatchersRetained": true
+}
