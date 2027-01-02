@@ -210,6 +210,22 @@ public static class DailyPortfolioPricingDraftBuilder
                 Description: FormattableString.Invariant(
                     $"{line.Symbol} marked at {Format(line.MarkPrice)} via {line.PriceSource}; observed {(line.PriceObservedOn.HasValue ? line.PriceObservedOn.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "unknown")}; confidence {line.Confidence}; origin {line.Provenance.Token()}")).Normalize());
 
+            foreach (var skipped in line.SkippedStaleMarks)
+            {
+                evidence.Add(new JournalEvidenceReference(
+                    EvidenceId: FormattableString.Invariant(
+                        $"fair-value-skipped:{SecurityKey(scope)}:{input.PeriodId}:{fingerprint[..16]}:{index++}"),
+                    Uri: skipped.EvidenceReference,
+                    Kind: "rejected-stale-mark",
+                    SourceSystem: skipped.Source,
+                    RetainedAtUtc: input.AsOf,
+                    RetainedBy: input.Policy.ApprovedBy,
+                    SubjectId: scope.SecurityId?.ToString("D") ?? line.Symbol,
+                    EffectiveDate: skipped.ObservedOn,
+                    Description: FormattableString.Invariant(
+                        $"{line.Symbol} skipped {skipped.Tier} at {Format(skipped.Price)} observed {skipped.ObservedOn:yyyy-MM-dd} with {skipped.Confidence} confidence under the {input.Policy.FreshnessPolicy.MaximumAgeDays}-day age limit.")).Normalize());
+            }
+
             if (!string.IsNullOrWhiteSpace(line.CarryingValueEvidenceReference))
             {
                 evidence.Add(new JournalEvidenceReference(
@@ -295,6 +311,14 @@ public static class DailyPortfolioPricingDraftBuilder
                 // Origin participates in the fingerprint so a simulated valuation run can never
                 // share an idempotency key with the real run for the same scope and period.
                 .Append('|').Append(line.Provenance.Token());
+
+            // Historical drafts without an age override keep their original retry identity.
+            foreach (var skipped in line.SkippedStaleMarks)
+                canonical.Append("|skipped-stale-v1=").Append(Escape(skipped.Tier))
+                    .Append('|').Append(Escape(skipped.Source)).Append('|').Append(Escape(skipped.EvidenceReference))
+                    .Append('|').Append(Format(skipped.Price))
+                    .Append('|').Append(skipped.ObservedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                    .Append('|').Append(skipped.Confidence);
         }
 
         return Sha256Digest.ComputeUtf8(canonical.ToString());

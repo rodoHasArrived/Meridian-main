@@ -28,6 +28,7 @@ public sealed class BondAnalyticsFloatingTests
 
         result.IsBlocked.Should().BeFalse(string.Join(" ", result.Blockers.Select(b => b.Reason)));
         result.ModelVersion.Should().Be("bond-analytics-v3");
+        result.Inputs.Single(input => input.Kind == "PricingModel").Key.Should().Be("bond-pricing-math-v1");
         result.CashFlows.Should().HaveCount(4, "four semi-annual periods remain after a 2026-02-15 settlement on a 2028-01-15 maturity");
         result.CashFlows[0].Interest.Should().Be(2m, "the observed 3% fixing plus 100 bp on a level semi-annual coupon");
         result.CashFlows.Skip(1).Should().OnlyContain(flow => flow.Interest == 1.5m, "forward 2% plus 100 bp");

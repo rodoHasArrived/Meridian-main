@@ -56,6 +56,10 @@ from authority to approve or post journals.
 
 ## Important workflows
 
+`DailyPortfolioPricingProjector` checks the selected mark and any skipped stale
+evidence against the resolved freshness policy. Only the selected price affects
+the journal. The draft retains rejected observations as separate evidence.
+
 `LotBasisRelief.Allocate` freezes the requested slices and checks aggregate quantity
 before invoking selectors. For individual lots it validates every open quantity
 before reading any basis. Pooled relief uses the retained pool and skips the basis

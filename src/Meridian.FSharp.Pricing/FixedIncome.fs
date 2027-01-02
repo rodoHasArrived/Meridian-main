@@ -32,6 +32,10 @@ type CurveValue =
 /// interpolation of stored curve versions. Shocks never rewrite a retained version.
 [<RequireQualifiedAccess>]
 module FixedIncome =
+    /// Pricing identity for schedule-based revaluations.
+    [<Literal>]
+    let BondPricingModelVersion = BondPricingMathV2.ModelVersion
+
     let RateChange (basisPoints: decimal) =
         let move = basisPoints * 1m<BasisPoint>
         move / 10000m<BasisPoint>
@@ -39,7 +43,7 @@ module FixedIncome =
     let private price (terms: BondTerms) annualYield =
         ArgumentNullException.ThrowIfNull terms.Flows
         let ok, measures, reason =
-            BondPricingMath.TryPrice(terms.Flows, annualYield, terms.Convention, terms.PaymentsPerYear)
+            BondPricingMathV2.TryPrice(terms.Flows, annualYield, terms.Convention, terms.PaymentsPerYear)
         if not ok then invalidArg (nameof terms) reason
         measures
 

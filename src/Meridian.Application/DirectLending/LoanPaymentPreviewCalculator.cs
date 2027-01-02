@@ -30,7 +30,7 @@ public static class LoanPaymentPreviewCalculator
         if (DirectLendingAmountPrecision.Validate(request.Amount, terms.BaseCurrency, "Payment amount") is { } scaleError)
             throw Invalid(scaleError);
 
-        var decision = DirectLendingAggregateInterop.ApplyMixedPayment(servicing, terms, request);
+        var decision = DirectLendingAggregateInterop.PreviewMixedPayment(servicing, terms, request);
         return new LoanPaymentPreviewDto(
             contract.LoanId,
             terms.BaseCurrency,
@@ -40,8 +40,8 @@ public static class LoanPaymentPreviewCalculator
             request.ExternalRef,
             decision.Resolution,
             servicing.Balances,
-            decision.Servicing.Balances,
-            decision.Servicing.AvailableToDraw,
+            decision.Balances,
+            decision.AvailableToDraw,
             BuildWarnings(contract, servicing, cashTransactions, request, today));
     }
 

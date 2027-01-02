@@ -34,6 +34,11 @@ The library has no service, broker, clock or persistence dependencies.
 
 ## Important workflows
 
+Price selection version 2 requires distinct priorities and valid quotation metadata.
+A currency mismatch prevents corroboration unless an exact conversion is supported.
+The selected observation and exclusions remain available for review. Read an existing
+receipt directly to preserve the decision and policy version.
+
 Supply annualized volatility, continuous rates and dividend yields as fractions.
 Theta is per year of elapsed time. Vega and rho are per unit change in volatility and rate.
 Synthetic chains convert theta to a calendar day and vega to a percentage point.
@@ -72,7 +77,10 @@ dividends. No discrete ex-date schedule is inferred.
 total variance within the grid, checks that variance does not fall with maturity at a
 fixed strike and refuses extrapolation. Callers still need to check strike convexity.
 
-`FixedIncome.Revalue` preserves the schedule's compounding convention. Clean price
+`FixedIncome.Revalue` uses `BondPricingMathV2` for both the baseline and shock.
+Retain `FixedIncome.BondPricingModelVersion` with scenario inputs. Zero payments
+must have valid dates and leave price, risk and the discount domain unchanged.
+The schedule keeps its compounding convention. Clean price
 equals dirty price less accrued interest. Rate and spread changes are in basis points.
 `FixedIncome.Discount` rebases stored factors at valuation. Equal short and long moves
 apply a parallel shift. A twist interpolates the shift between valuation and the final

@@ -13,6 +13,7 @@ module internal ServicingAggregate =
         if String.IsNullOrWhiteSpace value then fallback else value
 
     let private prependRevision recordedAt revisionNumber sourceType effectiveAsOfDate notes (history: System.Collections.Generic.IReadOnlyList<ServicingRevisionDto>) =
+        if recordedAt = DateTimeOffset.MinValue then invalidArg (nameof recordedAt) "A servicing revision requires a recording time."
         Array.append
             [| ServicingRevisionDto(revisionNumber, sourceType, effectiveAsOfDate, recordedAt, notes) |]
             (history |> Seq.toArray)
@@ -271,7 +272,9 @@ module internal ServicingAggregate =
 
         { Servicing = updated; AppliedAmount = appliedAmount }
 
-    let applyMixedPayment recordedAt cashTransactionId (allocationIds: Guid array) (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount breakdown effectiveDate =
+    let previewMixedPayment (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount breakdown effectiveDate =
+        if amount <= 0m then invalidArg (nameof amount) "Payment amount must be positive."
+        if effectiveDate = DateOnly.MinValue then invalidArg (nameof effectiveDate) "A payment requires an effective date."
         let allocated =
             match box breakdown with
             | null ->
@@ -293,16 +296,25 @@ module internal ServicingAggregate =
                 UnappliedCash = servicing.Balances.UnappliedCash + resolution.UnappliedAmount)
 
         let totalDrawnAfter = max 0m (servicing.TotalDrawn - principalReduction)
+        { Resolution = resolution
+          Balances = updatedBalances
+          PrincipalReduction = principalReduction
+          TotalDrawn = totalDrawnAfter
+          AvailableToDraw = DirectLendingInterop.CalculateAvailableToDraw(servicing.CurrentCommitment, totalDrawnAfter) }
+
+    let applyMixedPayment recordedAt cashTransactionId (allocationIds: Guid array) (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) amount breakdown effectiveDate =
+        let preview = previewMixedPayment servicing terms amount breakdown effectiveDate
+        let resolution = preview.Resolution
         let nextRevision = servicing.ServicingRevision + 1L
         let updated =
             LoanServicingStateDto(
                 servicing.LoanId,
                 servicing.Status,
                 servicing.CurrentCommitment,
-                totalDrawnAfter,
-                DirectLendingInterop.CalculateAvailableToDraw(servicing.CurrentCommitment, totalDrawnAfter),
-                updatedBalances,
-                applyPaymentToLots principalReduction servicing.DrawdownLots,
+                preview.TotalDrawn,
+                preview.AvailableToDraw,
+                preview.Balances,
+                applyPaymentToLots preview.PrincipalReduction servicing.DrawdownLots,
                 servicing.CurrentRateReset,
                 servicing.LastAccrualDate,
                 Nullable effectiveDate,

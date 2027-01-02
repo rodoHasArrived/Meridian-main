@@ -1,6 +1,7 @@
 namespace Meridian.FSharp.Calculations
 
 open System
+open Meridian.Contracts.FixedIncome
 open Meridian.FSharp.Domain
 
 /// Day-count fraction calculations per ISDA and market conventions.
@@ -233,58 +234,30 @@ module SecurityCalculations =
     // Yield solvers
     // -----------------------------------------------------------------------
 
-    /// Newton-Raphson yield solver.
-    /// Finds the yield Y such that: Price = Σ [ CF_i / (1 + Y/f)^(f × t_i) ]
-    /// cashFlows: list of (timeToPaymentYears, cashFlowAmount).
-    /// Returns None if the price is non-positive, there are no cash flows, or convergence fails.
-    let private newtonRaphsonYield
-        (price              : decimal)
-        (cashFlows          : (decimal * decimal) list)
-        (compoundingFreq    : int)
-        (maxIterations      : int) : decimal option =
-        if cashFlows.IsEmpty || price <= 0m || maxIterations <= 0 then None
-        else
-            let f = double compoundingFreq
-            let pv (y : double) =
-                cashFlows
-                |> List.sumBy (fun (t, cf) ->
-                    double cf / Math.Pow(1.0 + y / f, f * double t))
+    /// Pricing identity to retain with purchase and book yield inputs.
+    [<Literal>]
+    let YieldModelVersion = BondPricingMathV2.ModelVersion
 
-            let mutable y         = 0.05
-            let mutable converged = false
-            let mutable iter      = 0
-            let target            = double price
-            let tolerance         = 1e-10
+    /// Nominal annual yield from a dirty price and (years from settlement, cash amount)
+    /// pairs on the same basis. Retain the canonical solver's refusal for diagnostics.
+    /// It validates the schedule and frequency, brackets the root and reprices the result.
+    let solveYield
+        (dirtyPrice: decimal)
+        (cashFlows: (decimal * decimal) list)
+        (compoundingFrequency: int) : Result<decimal, string> =
+        let flows =
+            cashFlows
+            |> Seq.map (fun (years, amount) -> BondPricingCashFlow(amount, years))
+            |> Seq.toArray
+        let solved, annualYield, refusal =
+            BondPricingMathV2.TrySolveYield(flows, dirtyPrice, BondYieldConvention.NominalPeriodic, compoundingFrequency)
+        if solved then Ok annualYield else Error refusal
 
-            while not converged && iter < maxIterations do
-                let pvY     = pv y
-                let pvYUp   = pv (y + 1e-7)
-                let deriv   = (pvYUp - pvY) / 1e-7
-                if abs deriv < 1e-15 then
-                    iter <- maxIterations
-                else
-                    let yNew = y - (pvY - target) / deriv
-                    if abs (yNew - y) < tolerance then converged <- true
-                    y    <- yNew
-                    iter <- iter + 1
+    /// Purchase/amortization yield. Use solveYield to distinguish invalid inputs from
+    /// a target outside the calculation bounds.
+    let purchaseYield purchaseDirtyPrice cashFlows compoundingFrequency =
+        solveYield purchaseDirtyPrice cashFlows compoundingFrequency |> Result.toOption
 
-            if converged then Some (decimal y) else None
-
-    /// Purchase/amortization yield — internal rate of return solving:
-    ///   Purchase_dirty_price = Σ [ CF_i / (1 + Y/f)^(f × t_i) ]
-    /// cashFlows: list of (timeToPaymentYears, cashFlowAmount).
-    /// compoundingFrequency: 1 = annual, 2 = semi-annual, 4 = quarterly.
-    let purchaseYield
-        (purchaseDirtyPrice  : decimal)
-        (cashFlows           : (decimal * decimal) list)
-        (compoundingFrequency : int) : decimal option =
-        newtonRaphsonYield purchaseDirtyPrice cashFlows compoundingFrequency 200
-
-    /// Book yield — daily solve from end-of-day book price and current projected cash flows:
-    ///   Current_book_price = PV of current projected cash flows
-    /// Clearwater uses an iterative Newton-Raphson solver internally.
-    let bookYield
-        (currentBookPrice    : decimal)
-        (cashFlows           : (decimal * decimal) list)
-        (compoundingFrequency : int) : decimal option =
-        newtonRaphsonYield currentBookPrice cashFlows compoundingFrequency 200
+    /// Book yield from end-of-day book price and current projected cash flows.
+    let bookYield currentBookPrice cashFlows compoundingFrequency =
+        solveYield currentBookPrice cashFlows compoundingFrequency |> Result.toOption

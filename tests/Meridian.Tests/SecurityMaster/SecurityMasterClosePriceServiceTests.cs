@@ -15,6 +15,98 @@ public sealed class SecurityMasterClosePriceServiceTests
     private static readonly DateTimeOffset Close = new(2026, 10, 1, 20, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData("status", false, "InvalidQuotation")]
+    [InlineData("status", true, "InvalidQuotation")]
+    [InlineData("price", false, "UnsupportedPrice")]
+    [InlineData("basis", true, "IncomparableQuotationBasis")]
+    [InlineData("unit", false, "IncomparableUnits")]
+    [InlineData("currency", true, "IncomparableQuoteCurrency")]
+    [InlineData("dispersion", false, "SourceDispersion")]
+    public async Task ConflictingLatestQuotes_RetainInvalidEvidenceAndBlockApprovalInEitherOrder(
+        string issue, bool reverse, string blocker)
+    {
+        var (service, store) = BuildService();
+        store.GetHierarchyAsOfAsync(SecurityId, "account-a", Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+            .Returns(new SecurityPricingHierarchyDto(SecurityId, "account-a",
+                [new(1, "A", "Primary", 1), new(2, "B", "Secondary", 1), new(3, "C", "Third", 1)],
+                Close.AddDays(-1), "operator"));
+        var quote = new SecurityPriceQuotationEvidence(SecurityPriceBasis.Clean, SecurityQuotationConvention.Per100Face,
+            SecurityQuoteStatus.Bid, DateOnly.FromDateTime(Close.UtcDateTime), "Same day");
+        var primary = new SecurityRawPriceDto("A", 100m, Close, SecurityPriceUnit.PercentOfPar) { Quotation = quote };
+        var invalid = issue switch
+        {
+            "status" => primary with { Quotation = quote with { Status = SecurityQuoteStatus.Unspecified } },
+            "price" => primary with { Price = 0m },
+            "basis" => primary with { Quotation = quote with { Basis = SecurityPriceBasis.Dirty } },
+            "unit" => primary with
+            {
+                Unit = SecurityPriceUnit.CurrencyPerUnit,
+                Quotation = quote with { Convention = SecurityQuotationConvention.CurrencyPerUnit }
+            },
+            "currency" => primary with { QuoteCurrency = "EUR" },
+            "dispersion" => primary with { Price = 105m },
+            _ => throw new ArgumentOutOfRangeException(nameof(issue))
+        };
+        SecurityRawPriceDto[] prices = [primary, invalid, primary with { SourceId = "B" }, primary with { SourceId = "C" }];
+        if (reverse)
+            Array.Reverse(prices);
+        store.GetRawPricesAsync(SecurityId, Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(prices);
+
+        var draft = await service.CreateClosePriceSetAsync(Request());
+        var line = draft.Snapshot.Lines.Single();
+        line.Selection!.SelectedSource.Should().Be("B");
+        line.Observations.Select(p => p.SourceId).Should().Equal("B", "C");
+        var evidence = line.Selection.QualityEvidence!;
+        evidence.ComparableCount.Should().Be(2);
+        evidence.Sources.Where(s => s.Reason == "ConflictingObservations").Select(s => s.Observation)
+            .Should().BeEquivalentTo([primary, invalid]);
+        draft.Snapshot.Blockers.Should().ContainSingle(b => b.Code == blocker);
+        if (issue == "status")
+            draft.Snapshot.Blockers.Should().ContainSingle();
+
+        var json = JsonSerializer.Serialize(draft.Snapshot, SecurityMasterClosePricesJsonContext.Default.SecurityClosePriceSnapshotDto);
+        var hydrated = JsonSerializer.Deserialize(json, SecurityMasterClosePricesJsonContext.Default.SecurityClosePriceSnapshotDto)!;
+        SecurityClosePriceEvidence.Validate(hydrated);
+        var bypass = () => SecurityClosePriceEvidence.Validate(hydrated with { Blockers = [] });
+        bypass.Should().Throw<ArgumentException>();
+        RetainForRead(store, new(hydrated, null));
+        await service.Invoking(s => s.ApproveClosePriceSetAsync(Approve(draft))).Should().ThrowAsync<InvalidOperationException>();
+        await store.DidNotReceiveWithAnyArgs().RetainClosePriceApprovalAsync(default!, default!, default, default!, default);
+
+        var legacy = line.Selection with { QualityEvidence = evidence with { PolicyVersion = 1 } };
+        SecurityClosePriceEvidence.Assess([line with { Selection = legacy }], 2m).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task VersionTwo_DistinguishesAMissingFeedFromIncompleteRetainedEvidence()
+    {
+        var (service, store) = BuildService();
+        store.GetHierarchyAsOfAsync(SecurityId, "account-a", Close, Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>())
+            .Returns(new SecurityPricingHierarchyDto(SecurityId, "account-a",
+                [new(1, "unavailable", "Primary", 1), new(2, "source", "Secondary", 1)], Close.AddDays(-1), "operator"));
+        var draft = await service.CreateClosePriceSetAsync(Request());
+        var line = draft.Snapshot.Lines.Single();
+        var selected = line.Selection!;
+        var quality = selected.QualityEvidence!;
+        var missing = quality.Sources.Single(s => s.SourceId == "unavailable");
+        missing.Reason.Should().Be("Missing");
+        missing.Observation.Should().BeNull();
+        draft.Snapshot.Blockers.Should().BeEmpty();
+
+        var incomplete = missing with { Reason = "ConflictingObservations" };
+        IReadOnlyList<PriceSourceEvidenceDto>[] damaged = [null!, [], [null!], [incomplete]];
+        foreach (var rows in damaged)
+        {
+            var altered = selected with { QualityEvidence = quality with { Sources = rows } };
+            SecurityClosePriceEvidence.Assess([line with { Selection = altered }], 2m)
+                .Should().ContainSingle().Which.Code.Should().Be("InvalidQuotation");
+        }
+
+        RetainForRead(store, draft);
+        (await service.ApproveClosePriceSetAsync(Approve(draft))).Approval.Should().NotBeNull();
+    }
+
+    [Theory]
     [InlineData("GBP", "GBP", null)]
     [InlineData(null, null, null)]
     [InlineData("GBX", "GBX", "MinorUnitPrice")]

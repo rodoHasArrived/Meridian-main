@@ -10552,6 +10552,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMathV2"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FixedIncome.BondPricingMeasureComparison"
     },
     {
@@ -109169,6 +109175,12 @@
       "id": "contract:Meridian.Contracts.FixedIncome.BondPricingMath",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FixedIncome.BondPricingMath"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.FixedIncome.BondPricingMathV2",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FixedIncome.BondPricingMathV2"
     },
     {
       "classification": "record",

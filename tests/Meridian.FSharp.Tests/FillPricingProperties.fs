@@ -244,3 +244,35 @@ let ``Queue priority reserves whole units without manufacturing liquidity`` () =
     Check.One(config, property)
     Assert.Equal(0L, FillLiquidity.VisibleQuantity(-1m, 0m))
     Assert.Equal(Int64.MaxValue, FillLiquidity.VisibleQuantity(Decimal.MaxValue, 0m))
+
+[<Fact>]
+let ``Replay rounding never crosses a newly triggered stop or rescues an untriggered order`` () =
+    let property (cents: uint16) (increment: byte) (offset: int16) =
+        let price = 1m + decimal cents / 100m
+        let tick = (1m + decimal (increment % 50uy)) / 100m
+        let stop = price + decimal (offset % 51s) / 100m
+        let below = Decimal.Floor(price / tick) * tick
+        let above = Decimal.Ceiling(price / tick) * tick
+        let nearest = Decimal.Round(price / tick, MidpointRounding.ToEven) * tick
+        for buy in [true; false] do
+            let triggered p = if buy then p >= stop else p <= stop
+            let actual = FillPricing.Replay(buy, PriceConstraint.Stop stop, price, tick)
+            if triggered price then
+                let admissible = if triggered nearest then nearest elif buy then above else below
+                Assert.Equal(FillPriceDecision.Accepted admissible, actual)
+                Assert.Equal(0m, actual.ExecutablePrice.Value % tick)
+            else
+                Assert.Equal(FillPriceDecision.Rejected PricingIssue.StopViolation, actual)
+        true
+    Check.One(config, property)
+
+[<Fact>]
+let ``Flat slippage is symmetric before rounding and never gives the aggressor a better price`` () =
+    let property (units: uint16) (bps: uint16) =
+        let price = 1m + decimal units / 100m
+        let rate = decimal (bps % 10000us)
+        let fill buy = FillPricing.ApplySlippage(buy, price, rate, price, price, 0m).ExecutablePrice.Value
+        let buy, sell = fill true, fill false
+        buy - price = price - sell && buy >= price && sell <= price &&
+        buy - sell = 2m * price * rate / 10000m
+    Check.One(config, property)

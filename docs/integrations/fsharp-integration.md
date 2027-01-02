@@ -1,7 +1,7 @@
 # F# Domain Library Integration Guide
 
-**Document Version:** 1.7.0
-**Last Updated:** 2026-12-21
+**Document Version:** 1.8.0
+**Last Updated:** 2027-01-02
 **Status:** Implemented
 **Owner:** Architecture Team
 **Reviewed:** 2026-12-21
@@ -72,12 +72,25 @@ service supplies the effective hierarchy and asks storage to enforce the knowled
 Those two cutoffs answer different questions. A correction recorded tomorrow may describe
 yesterday's market yet still be unavailable to yesterday's operator.
 
-The version 1 selector groups trimmed source identifiers without regard to case. It retains
+Version 2 groups trimmed source identifiers without regard to case. It retains
 the latest eligible instant per source and excludes conflicting observations at that instant.
 A conflict never revives an older mark. The first fresh source by configured priority wins.
 If all usable sources are stale, the first stale one remains a flagged fallback. Age uses
 elapsed whole days, including the configured boundary. The close service still applies its
 own source dispersion, override, approval, and stale-price controls.
+
+Version 2 requires unique priorities, distinct source keys and nonnegative age limits.
+If quotation metadata is supplied, the basis, convention, status, settlement date and
+settlement basis must be complete and agree with the price unit. A malformed latest
+quote stays visible as `InvalidQuotation` with no comparison percentage. It cannot
+corroborate another price or support close approval. Tied quotes from one source
+can conflict. A close checks the price, units, quotation, currency and dispersion
+of all retained observations, including rows present only in `QualityEvidence.Sources`.
+A selected currency that cannot
+be expressed in the security's currency gets `UnsupportedCurrency` and no median.
+Consensus in the wrong currency cannot authorize a risk reference. The exact GBX
+conversion for GBP instruments remains available. Closing a book still requires a
+major-unit quote. Existing version 1 snapshots reproduce their original blockers.
 
 The selected receipt carries optional `QualityEvidence`. Its median uses only positive,
 fresh, comparable observations from the hierarchy. A source contributes at most once.
@@ -127,9 +140,29 @@ code 2. The command does not contact providers, save receipts, or authorize valu
 
 ### Market data and simulation
 
-Use `ValidateAt` on the quote or trade C# adapters and `validateAndFilterAt` for an archived
-batch. Supply a fixed observation clock. Live validation allows the existing one-second
-clock skew. Historical fills reject observations even one tick after the decision. Session
+`FSharpEventValidator.ValidateAt` and the existing single-tick `validateTradeAt` and
+`validateQuoteAt` functions use a caller-supplied live clock with one second of skew.
+For historical decisions use `ValidateReplayAt` in C# or `ValidationClock.Replay` in F#.
+`validateAndFilterAt` and `partitionByValidityAt` apply that cutoff to the whole batch.
+For typed feeds pass the same clock to `validateTradesWithClock` or `validateQuotesWithClock`
+to retain valid ticks and collect every validation error in input order.
+Use `validateTradeEventAt` and `validateQuoteEventAt` for deterministic error details.
+These results carry zero validation duration. Live wrappers measure elapsed time.
+Historical validation leaves the live ingestion and rejection counters unchanged.
+
+An observation exactly at the cutoff is visible. One tick later is too late, even
+for a relaxed symbol or a withdrawn quote. A positive nanosecond remainder on the cutoff
+tick is also too late. The C# adapter checks the retained envelope, receipt, exchange,
+payload and provider clocks before projecting ticks. A correction known after the
+cutoff is unavailable. Missing receipt stamps on older rows leave the other checks in force.
+The age limit applies to tick observations as well as the envelope.
+
+F# bars are stamped at the start of the interval. A one-minute bar at 10:00 first becomes
+available at 10:01. Explicit partial bars and empty or inverted windows fail validation.
+For a daily historical row without an interval, replay waits for the next UTC midnight.
+This conservative fallback does not infer an exchange's local closing time.
+
+Historical fills reject observations even one tick after the decision. Session
 analytics use a half-open time interval, ignore other symbols and require an opening mark
 for full TWAP coverage when the first trade arrives late. Supply a stream identifier and
 sequence numbers unique within each symbol, venue and stream. A conflicting sequence
@@ -152,6 +185,55 @@ Later horizons require settlement instructions and are rejected. Exposures and
 loss limits in these scenarios are mark-based, so derivatives still require the existing
 notional, margin and trading gates.
 
+### Bond prices and yields
+
+`SecurityCalculations.solveYield` accepts a positive dirty price, a list of
+`(yearsFromSettlement, cashAmount)` pairs and a nominal annual compounding frequency
+from 1 through 12. Use the same face basis for prices and payments. For example,
+`solveYield 100m [0.5m, 105m] 2` returns approximately `Ok 0.10m`. The annual rate
+is a fraction. Negative yields are valid when the discount base stays positive.
+
+For new F# yield and scenario calculations, retain `bond-pricing-math-v2` with the
+inputs. `SecurityCalculations.YieldModelVersion` and `FixedIncome.BondPricingModelVersion`
+expose that identity. `BondPricingMathV2` validates the entire schedule before
+removing zero payments. It delegates to the shared pricing and yield routines
+and only publishes a solved rate after repricing the rounded result.
+
+The original `BondPricingMath` entry points keep `bond-pricing-math-v1` semantics
+for retained analytics versions 1 through 3, settlement replay and lot calculations.
+A v1 computation can refuse a price if a zero row has an unsupported discount
+factor. Reproduce those decisions with the recorded model. Always check the
+return value before using a v1 rate.
+
+An invalid schedule, unbracketed target or excessive
+price residual returns `Error` with a reason. `purchaseYield` and `bookYield` preserve
+their option return type. Zero payments contribute neither discounted value nor
+sensitivity and cannot restrict the simple-yield domain. Every row still needs
+a positive time, the schedule needs positive aggregate cash, and signed obligations
+require the separate signed cash-flow model.
+
+### Accounting mark selection
+
+`WaterfallMarkPriceSource.SelectAsync` returns the first available source. For daily
+valuation, `SelectForValuationAsync` uses the resolved policy for both preview and
+draft preparation. A missing mark advances. A tier with `ContinueIfStale = true`
+may also advance past a documented real price that fails only the age limit.
+The default is false. A future, undated, nonpositive, disputed or undocumented
+price blocks selection. A simulated quote cannot replace a skipped real price.
+The default registry still uses cross-checked historical closes.
+
+`PreviewWithSourcesAsync` reports the policy and ordered source attempts for each
+position priced, including misses, from the same read as its freshness summary.
+An ordinary source, including a cross-checked close, records one attempt. Holdings
+excluded before pricing have no source lookup. You can supply a report
+timestamp when replaying fixed inputs. The request's `AsOf` controls valuation.
+The preparation run also exposes `SourceSelections`. If all
+eligible tiers fail, the rejection keeps the original evidence. The ledger
+rechecks each skipped mark before projecting a selected price. Drafts include
+`rejected-stale-mark` references separately from `price-mark` and bind the skipped
+observations to the retry identity. Only the selected mark changes carrying value.
+Drafts without skipped marks keep their previous fingerprint.
+
 ### Fund review, lending and reconciliation
 
 `PortfolioValuation.Evaluate` rejects incomplete FX coverage. Supply approved marks and
@@ -166,6 +248,11 @@ ordered due dates, contractual year fractions, positive discount factors and exp
 floating fixings. Opening principal, scheduled repayments and prepayments must each fit
 the currency's minor units. Specify residual recovery as a fraction of remaining principal on the
 final date. The impairment estimate compares principal with expected discounted cash.
+`DirectLendingAggregateInterop.PreviewMixedPayment` computes the allocation,
+balances and available credit without issuing IDs, reading the clock or advancing
+a servicing revision. `ApplyMixedPaymentAt` records the same economics with explicit
+evidence. A payment requires a positive amount and an effective date.
+
 Servicing commands offer explicit-time entry points. Retain the command clock, drawdown,
 accrual, transaction and allocation IDs. Supply allocation identities in emitted order.
 Live convenience methods generate these values at the interoperability boundary.
@@ -173,20 +260,26 @@ Live convenience methods generate these values at the interoperability boundary.
 Rebuild the accounting calendar with `generateCalendarMonthPeriodsWithIds` and twelve
 ordered month IDs. `closeWithId` retains the original close identity. Applying a close
 checks the period ID and prior status to prevent misapplied or repeated events.
+C# callers can use `LedgerInterop.GenerateCalendarMonthPeriodsWithIds` and
+`LedgerInterop.TryClosePeriodWithId`. A close needs a retained event ID, a nonempty
+period ID and a recording time at or after opening.
 
 Use `classifyBreaksAt` and `classifyAllWithIds` with the original break identities.
-Only emitted breaks require IDs. A nonzero receipt against a zero expectation is unplanned
+Each candidate needs a unique, nonempty ID, even for exact matches. Supply the run
+ID and recording time. Only emitted breaks require break IDs. A nonzero receipt against a zero expectation is unplanned
 cash. `reviewGroups` proposes matches within account, security, settlement reference,
 currency and direction. It cannot post or resolve a case. `PromotionReadiness` supplements
 existing approvals with replay evidence, a regression limit and a retained rollback target.
 
 ### Local verification
 
-Run from the repository root with the pinned .NET SDK.
+Run from the repository root with the pinned .NET SDK. The F# suite includes generated
+checks for age boundaries, price selection, bond repricing, stop orders, slippage,
+stale-mark fallback, payment conservation and reconciliation order independence.
 
 ```sh
 dotnet test tests/Meridian.FSharp.Tests -c Release -p:EnableWindowsTargeting=true
-dotnet test tests/Meridian.Tests -c Release -p:EnableWindowsTargeting=true --filter 'FullyQualifiedName~SecurityMasterPricingServiceTests|FullyQualifiedName~SecurityMasterInstrumentPassportTests|FullyQualifiedName~DailyPortfolioPricingDeltaTests'
+dotnet test tests/Meridian.Tests -c Release -p:EnableWindowsTargeting=true --filter 'FullyQualifiedName~SecurityMasterPricingServiceTests|FullyQualifiedName~SecurityMasterInstrumentPassportTests|FullyQualifiedName~DailyPortfolioPricingDeltaTests|FullyQualifiedName~WaterfallMarkSelectionTests|FullyQualifiedName~FSharpEventValidatorTests|FullyQualifiedName~BondAnalyticsMathTests|FullyQualifiedName~LoanServicingWorkflowEndpointsTests'
 dotnet fsi --exec benchmarks/PricingProbe.fsx
 ```
 
@@ -204,6 +297,7 @@ src/Meridian.FSharp/
 │   └── MarketEvents.fs   # Market event discriminated unions
 ├── Validation/
 │   ├── ValidationTypes.fs    # Core validation types and operators
+│   ├── ReplayAvailability.fs # Retained clocks and completed intervals
 │   ├── TradeValidator.fs     # Trade validation logic
 │   ├── QuoteValidator.fs     # Quote validation logic
 │   └── ValidationPipeline.fs # Pipeline composition

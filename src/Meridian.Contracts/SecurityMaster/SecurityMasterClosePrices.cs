@@ -82,21 +82,38 @@ public static class SecurityClosePriceEvidence
                 Block("UnsupportedPrice", "No supported retained source selection exists for this security and account.");
                 continue;
             }
+            // The comparison list omits tied, conflicting observations. V2 retains
+            // them in the source evidence and applies all close checks to both
+            // views. Keep the exact observation list and blockers of v1 receipts.
+            var observations = line.Observations;
+            var invalidQuotation = false;
+            if (selected.QualityEvidence is { PolicyVersion: >= 2 } evidence)
+            {
+                var sources = evidence.Sources;
+                if (sources is not null)
+                    observations = observations.Union(sources.Select(s => s?.Observation).OfType<SecurityRawPriceDto>()).ToArray();
+                invalidQuotation = sources is not { Count: > 0 }
+                    || sources.Any(s => s is null || (s.Observation is null && s.Reason != "Missing"))
+                    || !SecurityPriceQuotationEvidence.IsValidFor(selected.Unit, selected.Quotation)
+                    || observations.Any(p => !SecurityPriceQuotationEvidence.IsValidFor(p.Unit, p.Quotation));
+            }
             if (selected.IsStaleFallback)
                 Block("StalePrice", $"Selected source {selected.SelectedSource} is {selected.DaysStale} days old and exceeds its hierarchy limit.");
-            if (selected.GoldenCopyPrice <= 0 || line.Observations.Any(p => p.Price <= 0))
+            if (selected.GoldenCopyPrice <= 0 || observations.Any(p => p.Price <= 0))
                 Block("UnsupportedPrice", "Retained source observations must contain positive supported prices; an override cannot repair unsupported source evidence.");
             if (line.ClosePrice is null or <= 0 || line.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(line.Unit))
                 Block("UnsupportedPrice", "A positive close price with an explicit supported quote unit is required.");
-            if (line.Observations.Any(p => p.Unit != line.Unit || p.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(p.Unit)))
+            if (observations.Any(p => p.Unit != line.Unit || p.Unit == SecurityPriceUnit.Unspecified || !Enum.IsDefined(p.Unit)))
                 Block("IncomparableUnits", "Retained source observations have unsupported or different quote units; no undeclared conversion is permitted.");
-            if (line.Observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
+            if (invalidQuotation)
+                Block("InvalidQuotation", "Correct incomplete quotation or settlement evidence before approving a close.");
+            if (observations.Any(p => !SecurityPriceQuotationEvidence.EconomicallyComparable(p.Quotation, selected.Quotation)))
                 Block("IncomparableQuotationBasis", "Retained observations differ in clean/dirty quotation or settlement basis; normalize and review before close approval.");
             // Pence against pounds is exact, so one old pence price from any source does not block a close in pounds.
             (string? Currency, decimal Price) Comparable(decimal price, SecurityPriceUnit unit, string? quoteCurrency)
                 => line.SecurityCurrency is { } own && SecurityPriceCurrency.Express(price, unit, quoteCurrency, own) is { Price: { } expressed }
                     ? (own, expressed) : (quoteCurrency ?? line.SecurityCurrency, price);
-            if (line.Observations.Any(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Currency
+            if (observations.Any(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Currency
                 != Comparable(selected.GoldenCopyPrice, selected.Unit, selected.QuoteCurrency).Currency))
                 Block("IncomparableQuoteCurrency", line.SecurityCurrency is null
                     ? "Retained observations state different quote currencies, or only some state one; no conversion is applied."
@@ -108,10 +125,10 @@ public static class SecurityClosePriceEvidence
             if (line.Override is { } manual && (string.IsNullOrWhiteSpace(manual.Rationale)
                 || string.IsNullOrWhiteSpace(manual.EvidenceReference) || manual.Unit != selected.Unit))
                 Block("UnsupportedOverride", "An override requires rationale, supporting evidence and the selected source's quote unit.");
-            if (line.ClosePrice is > 0)
+            if (line.ClosePrice is > 0 && !invalidQuotation)
             {
                 var close = Comparable(line.ClosePrice.Value, line.Unit, selected.QuoteCurrency).Price;
-                var comparable = line.Observations.Where(p => p.Unit == line.Unit).Select(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Price)
+                var comparable = observations.Where(p => p.Unit == line.Unit).Select(p => Comparable(p.Price, p.Unit, p.QuoteCurrency).Price)
                     .Append(close).ToArray();
                 try
                 {

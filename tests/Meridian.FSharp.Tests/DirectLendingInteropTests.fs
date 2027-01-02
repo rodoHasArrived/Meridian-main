@@ -217,16 +217,18 @@ let private withPikEnabled (servicing: LoanServicingStateDto) =
         IsPikToggled = true)
 
 let private buildPikLoanState () =
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let clock = DateTimeOffset(2023, 6, 1, 12, 0, 0, TimeSpan.Zero)
     let request =
         CreateLoanRequest(
             Nullable(),
             "PIK Accrual Test Loan",
-            BorrowerInfoDto(Guid.NewGuid(), "Borrower", Nullable(Guid.NewGuid())),
+            BorrowerInfoDto(id 101, "Borrower", Nullable(id 102)),
             DateOnly(2023, 6, 1),
             buildAccrualTerms DayCountBasis.Act360)
-    let created = DirectLendingAggregateInterop.CreateLoan (Guid.NewGuid()) request DateTimeOffset.UtcNow
+    let created = DirectLendingAggregateInterop.CreateLoan (id 103) request clock
     let activated = DirectLendingAggregateInterop.ActivateLoan created.Contract created.Servicing (ActivateLoanRequest(DateOnly(2023, 6, 1)))
-    let drawn = DirectLendingAggregateInterop.BookDrawdown activated.Servicing (BookDrawdownRequest(1_000_000m, DateOnly(2023, 6, 1), DateOnly(2023, 6, 1), "wire-pik"))
+    let drawn = DirectLendingAggregateInterop.BookDrawdownAt clock (id 104) activated.Servicing (BookDrawdownRequest(1_000_000m, DateOnly(2023, 6, 1), DateOnly(2023, 6, 1), "wire-pik"))
     struct (created.Contract, withPikEnabled drawn.Servicing)
 
 [<Fact>]
@@ -414,3 +416,56 @@ let ``A retained drawdown or accrual ID can replay the original input but cannot
     let accrued = accrue drawn.Servicing date
     Assert.Equal(entryId,accrued.Entry.AccrualEntryId)
     Assert.Throws<ArgumentException>(fun () -> accrue accrued.Servicing (date.AddDays 1) |> ignore) |> ignore
+
+[<Fact>]
+let ``Mixed payment preview is a pure economic projection and the recorded decision conserves cash`` () =
+    let struct (contract, original) = buildPikLoanState()
+    let at = DateTimeOffset.Parse("2023-07-15T12:00:00Z")
+    let date = DateOnly(2023,7,15)
+    let state =
+        (DirectLendingAggregateInterop.AssessFeeAt at original (AssessFeeRequest("Admin", 5m, date, "fee"))).Servicing
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let property (seed: uint16) (manual: bool) (overpay: bool) =
+        let amount = (if overpay then 1000010m else 0.01m) + decimal seed / 100m
+        let breakdown = if manual then PaymentBreakdownDto(0m,0m,3m,0m,amount) else null
+        let request = ApplyMixedPaymentRequest(amount, date, breakdown, "synthetic")
+        let preview () = DirectLendingAggregateInterop.PreviewMixedPayment state contract.CurrentTerms request
+        let commit i =
+            DirectLendingAggregateInterop.ApplyMixedPaymentAt (at.AddSeconds(float i)) (id i)
+                (Array.init 8 (fun j -> id (i + j + 1))) state contract.CurrentTerms request
+        let before = preview()
+        let first = commit 1
+        let second = commit 20
+        Assert.Equal(before, preview())
+        Assert.Equal(before.Resolution, first.Resolution)
+        Assert.Equal(before.Balances, first.Servicing.Balances)
+        Assert.Equal(before.TotalDrawn, first.Servicing.TotalDrawn)
+        Assert.Equal(before.AvailableToDraw, first.Servicing.AvailableToDraw)
+        Assert.Equal(before.Balances, second.Servicing.Balances)
+        Assert.NotEqual(first.CashTransactionId, second.CashTransactionId)
+        Assert.Equal(amount, first.Allocations |> Array.sumBy _.Amount)
+        Assert.Equal(state.Balances.PrincipalOutstanding - before.PrincipalReduction, before.Balances.PrincipalOutstanding)
+        Assert.Equal(before.Balances.PrincipalOutstanding, first.Servicing.DrawdownLots |> Seq.sumBy _.RemainingPrincipal)
+        Assert.Equal(5m, state.Balances.FeesAccruedUnpaid)
+        true
+    FsCheck.Check.One(FsCheck.Config.QuickThrowOnFailure.WithMaxTest(300).WithReplay(Some { Rnd = FsCheck.Rnd(20270103UL); Size = None }), property)
+
+[<Fact>]
+let ``Payment preview and command reject invalid economics and only a recorded revision needs a clock`` () =
+    let struct (contract, state) = buildPikLoanState()
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let date = DateOnly(2023,7,15)
+    let at = DateTimeOffset(2023,7,15,12,0,0,TimeSpan.Zero)
+    let request amount effective = ApplyMixedPaymentRequest(amount, effective, null, "synthetic")
+    let preview input = DirectLendingAggregateInterop.PreviewMixedPayment state contract.CurrentTerms input
+    let commit time input =
+        DirectLendingAggregateInterop.ApplyMixedPaymentAt time (id 1) [|id 2|] state contract.CurrentTerms input
+    for input in [request 0m date; request -1m date; request 1m DateOnly.MinValue] do
+        Assert.Throws<ArgumentException>(fun () -> preview input |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () -> commit at input |> ignore) |> ignore
+    let valid = request 1m date
+    Assert.Throws<ArgumentException>(fun () -> commit DateTimeOffset.MinValue valid |> ignore) |> ignore
+    Assert.Equal((preview valid).Balances, (commit at valid).Servicing.Balances)
+    Assert.Throws<ArgumentException>(fun () ->
+        DirectLendingAggregateInterop.AssessFeeAt DateTimeOffset.MinValue state (AssessFeeRequest("Admin", 1m, date, "fee"))
+        |> ignore) |> ignore

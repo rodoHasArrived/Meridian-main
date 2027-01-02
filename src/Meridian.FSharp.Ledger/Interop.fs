@@ -487,6 +487,12 @@ type LedgerInterop private () =
         |> List.map LedgerInterop.ToPeriodDto
         |> List.toArray
 
+    /// <summary>Replay a January–December calendar using the twelve retained period identities.</summary>
+    static member GenerateCalendarMonthPeriodsWithIds(fiscalYear: int, now: DateTimeOffset, ids: Guid array) =
+        PeriodManagement.generateCalendarMonthPeriodsWithIds ids fiscalYear now
+        |> List.map LedgerInterop.ToPeriodDto
+        |> List.toArray
+
     /// <summary>Check whether a posting at the given date is permitted.</summary>
     /// <param name="date">Date of the posting being validated.</param>
     /// <param name="isAdjustment">True when this is an approved adjustment entry rather than an originating posting.</param>
@@ -526,6 +532,17 @@ type LedgerInterop private () =
             notes: string,
             now: DateTimeOffset,
             [<System.Runtime.InteropServices.Out>] error: string byref) : PeriodCloseEventDto =
+        LedgerInterop.TryClosePeriodWithId(period, newStatus, closedBy, notes, now, Guid.NewGuid(), &error)
+
+    /// <summary>Replay the original close decision using its retained identity and recording time.</summary>
+    static member TryClosePeriodWithId(
+            period: AccountingPeriodDto,
+            newStatus: string,
+            closedBy: string,
+            notes: string,
+            now: DateTimeOffset,
+            eventId: Guid,
+            [<System.Runtime.InteropServices.Out>] error: string byref) : PeriodCloseEventDto =
         match PeriodStatus.fromString newStatus, PeriodStatus.fromString period.Status with
         | None, _ ->
             error <- sprintf "Unknown target period status '%s'." newStatus
@@ -535,7 +552,7 @@ type LedgerInterop private () =
             Unchecked.defaultof<PeriodCloseEventDto>
         | Some targetStatus, Some priorStatus ->
             let domainPeriod = LedgerInterop.FromPeriodDto period priorStatus
-            match PeriodManagement.close domainPeriod targetStatus closedBy notes now with
+            match PeriodManagement.closeWithId eventId domainPeriod targetStatus closedBy notes now with
             | CloseAccepted event ->
                 error <- null
                 LedgerInterop.ToCloseEventDto event

@@ -43,6 +43,7 @@
 
     <!-- Validation layer: depends on Domain -->
     <Compile Include="Validation/ValidationTypes.fs" />
+    <Compile Include="Validation/ReplayAvailability.fs" />
     <Compile Include="Validation/TradeValidator.fs" />
     <Compile Include="Validation/QuoteValidator.fs" />
     <Compile Include="Validation/ValidationPipeline.fs" />

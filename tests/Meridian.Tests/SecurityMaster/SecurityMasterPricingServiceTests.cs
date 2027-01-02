@@ -58,6 +58,76 @@ public sealed class SecurityMasterPricingServiceTests
     }
 
     [Fact]
+    public async Task IncompleteQuotation_IsExcludedAtWriteAndSelectionAndBlocksNewCloses()
+    {
+        var (service, store, query) = BuildSut();
+        var instant = new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        const SecurityPriceUnit unit = SecurityPriceUnit.PercentOfPar;
+        var quote = new SecurityPriceQuotationEvidence(SecurityPriceBasis.Clean, SecurityQuotationConvention.Per100Face,
+            SecurityQuoteStatus.Evaluated, new(2026, 6, 2), "T+1");
+        var invalid = quote with { Status = SecurityQuoteStatus.Unspecified };
+        var hierarchy = new SecurityPricingHierarchyDto(SecurityId, null,
+            [new(1, "A", "A", 1), new(2, "B", "B", 1)], instant, "operator");
+        var observations = new[]
+        {
+            new SecurityRawPriceDto("A", 99m, instant, unit) { Quotation = invalid },
+            new SecurityRawPriceDto("B", 100m, instant, unit) { Quotation = quote }
+        };
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Bond"));
+        store.GetHierarchyAsOfAsync(SecurityId, null, instant, Arg.Any<CancellationToken>(), instant).Returns(hierarchy);
+        store.GetRawPricesAsync(SecurityId, instant, Arg.Any<CancellationToken>(), instant).Returns(observations);
+        foreach (var metadata in new[]
+        {
+            invalid, quote with { Status = (SecurityQuoteStatus)999 }, quote with { SettlementDate = default },
+            quote with { SettlementBasis = " " }, quote with { Basis = SecurityPriceBasis.Unspecified },
+            quote with { Convention = SecurityQuotationConvention.CurrencyPerUnit }
+        })
+        {
+            var record = () => service.RecordRawPriceAsync(new(SecurityId, "A", 99m, instant, "operator", unit) { Quotation = metadata });
+            await record.Should().ThrowAsync<ArgumentException>();
+        }
+        await store.DidNotReceiveWithAnyArgs().RecordRawPriceAsync(default!, default);
+        var choices = await service.GetObservationSelectionsAsync(SecurityId, null, instant, knownAt: instant);
+        choices.Should().ContainSingle().Which.SelectedSource.Should().Be("B");
+        var selected = (await service.GetGoldenCopyPriceAsOfAsync(SecurityId, null, instant, knownAt: instant))!;
+        selected.SelectedSource.Should().Be("B");
+        selected.ComparisonPrices.Should().ContainSingle().Which.PctDiffFromGoldenCopy.Should().BeNull();
+        selected.QualityEvidence!.PolicyVersion.Should().Be(2);
+        selected.QualityEvidence.Sources.Single(s => s.SourceId == "A").Reason.Should().Be("InvalidQuotation");
+
+        var line = new SecurityClosePriceLineDto(SecurityId, selected, observations, null, 100m, unit) { SecurityCurrency = "USD" };
+        SecurityClosePriceEvidence.Assess([line], 5m).Should().ContainSingle().Which.Code.Should().Be("InvalidQuotation");
+        var legacy = selected with { QualityEvidence = selected.QualityEvidence with { PolicyVersion = 1 } };
+        SecurityClosePriceEvidence.Assess([line with { Selection = legacy }], 5m).Should().BeEmpty();
+        SecurityClosePriceEvidence.Assess([line with { Selection = legacy with { QualityEvidence = null } }], 5m).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InvalidPrioritiesAndAgeLimits_CannotBeWrittenOrSelectedExplicitly()
+    {
+        var (service, store, query) = BuildSut();
+        var instant = DateTimeOffset.UnixEpoch;
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(BuildSecurity("Equity"));
+        var primary = new PricingHierarchyEntryDto(1, "A", "Feed", 1);
+        var secondary = new PricingHierarchyEntryDto(2, "B", "Other", 1);
+        store.GetRawPricesAsync(SecurityId, instant, Arg.Any<CancellationToken>(), instant)
+            .Returns(new[] { new SecurityRawPriceDto("A", 99m, instant, SecurityPriceUnit.CurrencyPerUnit) });
+        foreach (var invalid in new[]
+        {
+            secondary with { Priority = 1 }, secondary with { SourceId = " a " }, secondary with { MaxDaysStale = -1 }, null!
+        })
+        {
+            var hierarchy = new SecurityPricingHierarchyDto(SecurityId, null, [primary, invalid], instant, "operator");
+            var write = () => service.UpsertPricingHierarchyAsync(hierarchy);
+            await write.Should().ThrowAsync<ArgumentException>();
+            store.GetHierarchyAsOfAsync(SecurityId, null, instant, Arg.Any<CancellationToken>(), instant).Returns(hierarchy);
+            (await service.GetObservationSelectionsAsync(SecurityId, null, instant, knownAt: instant)).Should().BeEmpty();
+            (await service.GetGoldenCopyPriceAsOfAsync(SecurityId, null, instant, knownAt: instant)).Should().BeNull();
+        }
+        await store.DidNotReceiveWithAnyArgs().RetainPriceSelectionAsync(default!, default, default);
+    }
+
+    [Fact]
     public void LegacyQuotationSerialization_RemainsUnchangedWhenUnspecified()
     {
         var observation = new SecurityRawPriceDto("legacy", 100m, DateTimeOffset.UnixEpoch, SecurityPriceUnit.PercentOfPar);

@@ -31,6 +31,9 @@ module DirectLendingAggregateInterop =
     let ApplyPrincipalPayment (servicing: LoanServicingStateDto) (request: ApplyPrincipalPaymentRequest) =
         ApplyPrincipalPaymentAt DateTimeOffset.UtcNow servicing request
 
+    let PreviewMixedPayment (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyMixedPaymentRequest) =
+        ServicingAggregate.previewMixedPayment servicing terms request.Amount request.Breakdown request.EffectiveDate
+
     let ApplyMixedPaymentAt recordedAt cashTransactionId (allocationIds: Guid array) (servicing: LoanServicingStateDto) (terms: DirectLendingTermsDto) (request: ApplyMixedPaymentRequest) =
         ServicingAggregate.applyMixedPayment recordedAt cashTransactionId allocationIds servicing terms request.Amount request.Breakdown request.EffectiveDate
 

@@ -122,3 +122,119 @@ let ``Equal same-time prices replay the same decimal precision regardless of arr
     let result = select rows
     Assert.Equal(3uy,result.Selected.Price.Scale)
     Assert.Equal(JsonSerializer.Serialize result.Evidence,JsonSerializer.Serialize (select (List.rev rows)).Evidence)
+
+[<Fact>]
+let ``Malformed hierarchy cannot choose a winner by accidental order`` () =
+    for priority, age in [ 1,1; 2,-1 ] do
+        let entries = [| PricingHierarchyEntryDto(1,"A","A",1); PricingHierarchyEntryDto(priority,"B","B",age) |]
+        let invalid = SecurityPricingHierarchyDto(security,null,entries,at,"test")
+        let result = evaluate security null "USD" invalid [price "A" 100m 0.; price "B" 101m 0.] at 1m
+        Assert.Null(result.Selected)
+        Assert.Equal(Unavailable,result.Decision)
+        Assert.Equal(0,result.Evidence.ComparableCount)
+        Assert.True(result.Evidence.Sources |> Seq.forall (fun r -> r.Reason = "InvalidHierarchy"))
+
+[<Fact>]
+let ``Missing and future source policies preserve the reason and never select`` () =
+    let future = SecurityPricingHierarchyDto(security,null,policy.Entries,at.AddTicks(1L),"test")
+    for hierarchy, reason in [null,"MissingHierarchy"; future,"HierarchyNotEffective"] do
+        let result = evaluate security null "USD" hierarchy [price "A" 100m 0.] at 1m
+        Assert.Null(result.Selected)
+        Assert.Equal(Unavailable,result.Decision)
+        Assert.Equal(reason,Assert.Single(result.Evidence.Sources).Reason)
+
+[<Fact>]
+let ``Malformed quotation at latest instant cannot revive an older mark or support consensus`` () =
+    let invalid = SecurityPriceQuotationEvidence(SecurityPriceBasis.Clean,SecurityQuotationConvention.Per100Face,
+                                                 SecurityQuoteStatus.Mid,DateOnly(2026,5,5),"T+2")
+    let raw = SecurityRawPriceDto("A",100m,at,currency,Quotation=invalid)
+    let result = select [price "A" 90m 1.; raw; price "B" 100m 0.; price "C" 100m 0.]
+    Assert.Equal("B", result.Selected.SourceId)
+    Assert.Equal(RequiresReview, result.Decision)
+    Assert.Equal(2, result.Evidence.ComparableCount)
+    Assert.Equal("InvalidQuotation", result.Evidence.Sources.[0].Reason)
+    Assert.Equal(raw, result.Evidence.Sources.[0].Observation)
+    Assert.Equal(Rejected, (select [raw]).Decision)
+
+[<Fact>]
+let ``Foreign consensus preserves raw evidence but cannot approve a risk reference`` () =
+    let quote ccy source = SecurityRawPriceDto(source,100m,at,currency,QuoteCurrency=ccy)
+    let decide ccy basis = evaluate security null ccy policy [quote basis "A"; quote basis "B"] at 1m
+    let foreign = decide "USD" "EUR"
+    Assert.Equal(2, foreign.Evidence.PolicyVersion)
+    Assert.Equal("EUR", foreign.Selected.QuoteCurrency)
+    Assert.Equal(0, foreign.Evidence.ComparableCount)
+    Assert.False(foreign.Evidence.MedianPrice.HasValue)
+    Assert.Equal("UnsupportedCurrency", foreign.Evidence.Sources.[0].Reason)
+    Assert.Equal(RequiresReview, foreign.Decision)
+    match Meridian.FSharp.Risk.ExecutionScenarios.assessReference foreign with
+    | Meridian.FSharp.Risk.RiskTypes.Approve -> failwith "Currency mismatch authorized a reference"
+    | _ -> ()
+    Assert.Equal(Accepted, (decide "GBP" "GBX").Decision)
+    for code in [null;"ZZZ";"ZAr"] do
+        let unsupported = decide code code
+        Assert.Equal(RequiresReview, unsupported.Decision)
+        Assert.Equal(0, unsupported.Evidence.ComparableCount)
+        Assert.Equal("UnsupportedCurrency", unsupported.Evidence.Sources.[0].Reason)
+
+[<Fact>]
+let ``One unit at the upper decimal bound remains visible to source dispersion policy`` () =
+    let rows = [price "A" Decimal.MaxValue 0.; price "B" (Decimal.MaxValue - 1m) 0.; price "C" Decimal.MaxValue 0.]
+    let result = evaluate security null "USD" policy rows at 0m
+    Assert.True(result.Evidence.Sources.[1].DeviationPercent.Value < 0m)
+    Assert.True(result.Evidence.Sources.[1].IsOutlier)
+    Assert.Equal(RequiresReview, result.Decision)
+
+[<Fact>]
+let ``The advisory limit never moves a source or removes its observation`` () =
+    let property (a: uint16) (b: uint16) (c: uint16) =
+        let quote source amount = price source (decimal amount + 1m) 0.
+        let rows = [quote "A" a; quote "B" b; quote "C" c]
+        let run limit = evaluate security null "USD" policy rows at limit
+        let strict, relaxed = run 0m, run 100m
+        let observations (selection: Selection) = selection.Evidence.Sources |> Seq.map _.Observation |> Seq.toList
+        strict.Selected = rows.Head && strict.Selected = relaxed.Selected &&
+        strict.Comparisons = relaxed.Comparisons && observations strict = observations relaxed &&
+        (strict.Decision <> Accepted || relaxed.Decision = Accepted)
+    Check.One(Config.QuickThrowOnFailure.WithMaxTest(300).WithReplay(Some { Rnd = FsCheck.Rnd(20270104UL); Size = None }),property)
+
+[<Fact>]
+let ``Incomplete quote status never gets a comparison or a deviation even on a matching basis`` () =
+    let quote status = SecurityPriceQuotationEvidence(SecurityPriceBasis.Clean, SecurityQuotationConvention.CurrencyPerUnit,
+                                                       status, DateOnly(2026,5,5), "T+2")
+    let row name status = SecurityRawPriceDto(name, 101m, at, currency, Quotation=quote status)
+    let decision = select [row "A" SecurityQuoteStatus.Mid; row "B" SecurityQuoteStatus.Unspecified
+                           row "C" SecurityQuoteStatus.Evaluated; row "outside" SecurityQuoteStatus.Unspecified]
+    Assert.Equal(RequiresReview, decision.Decision)
+    Assert.Equal(2, decision.Evidence.ComparableCount)
+    for source in ["B"; "outside"] do
+        let record = decision.Evidence.Sources |> Seq.find (fun x -> x.SourceId = source)
+        let comparison = decision.Comparisons |> Array.find (fun x -> x.SourceId = source)
+        Assert.NotNull(record.Observation)
+        Assert.False(record.DeviationPercent.HasValue)
+        Assert.False(comparison.PctDiffFromGoldenCopy.HasValue)
+
+[<Fact>]
+let ``Mixed source histories replay byte for byte across ties, currency changes and late arrivals`` () =
+    let sources = [| "A"; " a "; "B"; "C"; "D"; "outside" |]
+    let amounts = [| -1m; 0m; 1e-28m; 99m; 100m; 100.000m; 101m; Decimal.MaxValue; Decimal.MinValue |]
+    let currencies = [| null; "USD"; "EUR"; "ZZZ" |]
+    let observation (source: byte, amount: byte, basis: byte, age: byte) =
+        let instant = at.AddDays(-float (int age % 4)).ToOffset(TimeSpan.FromHours(float (int age % 9 - 4)))
+        SecurityRawPriceDto(sources.[int source % sources.Length], amounts.[int amount % amounts.Length],
+                            instant, currency, QuoteCurrency=currencies.[int basis % currencies.Length])
+    let snapshot (s: Selection) =
+        JsonSerializer.Serialize {| Decision = string s.Decision; Selected = s.Selected; Evidence = s.Evidence
+                                    Comparisons = s.Comparisons; Stale = s.IsStale; Age = s.AgeDays |}
+    let property seeds =
+        let rows = List.map observation seeds
+        let first = select rows
+        let late = SecurityRawPriceDto("A", 123m, at.AddTicks(1L), currency)
+        let replay = select (late :: List.rev rows)
+        snapshot first = snapshot replay &&
+        (isNull first.Selected || List.contains first.Selected rows) &&
+        (first.Decision <> Accepted ||
+         (not first.IsStale && first.Selected.Price > 0m && first.Evidence.ComparableCount >= 2 &&
+          first.Evidence.MedianPrice.HasValue && first.Evidence.MedianPrice.Value > 0m))
+    let checks = Config.QuickThrowOnFailure.WithMaxTest(400).WithReplay(Some { Rnd = Rnd(1229119UL); Size = None })
+    Check.One(checks, property)

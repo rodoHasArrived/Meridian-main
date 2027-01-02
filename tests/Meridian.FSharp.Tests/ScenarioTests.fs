@@ -4,6 +4,7 @@ open System
 open Xunit
 open FsCheck
 open Meridian.Contracts.FixedIncome
+open Meridian.FSharp.Calculations
 open Meridian.FSharp.Domain.MarketEvents
 open Meridian.FSharp.Ledger
 open Meridian.FSharp.Pricing
@@ -31,6 +32,9 @@ let ``Backtest prices both sides with fees and never uses future or unavailable 
     Assert.True(fill 11m<Units> q |> Result.isError)
     Assert.True(fill 10m<Units> { q with Timestamp = now.AddTicks 1L } |> Result.isError)
     Assert.True(fill 10m<Units> { q with Timestamp = now.AddSeconds(-3.) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddTicks 1L) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddSeconds(-3.)) } |> Result.isError)
+    Assert.True(fill 10m<Units> { q with ExchangeTimestamp = Some(now.AddSeconds(-2.)) } |> Result.isOk)
 
 let private terms =
     { Kind = OptionKind.Call; Spot = 100.; Strike = 100.; Rate = 0.05; DividendYield = 0.; Volatility = 0.2; Years = 1. }
@@ -98,6 +102,27 @@ let ``Negative volatility moves stop at one percent or the lower starting volati
         let result = stress limits shock [|holding|] |> value
         let expected = decimal (BlackScholes.european {original with Volatility=floor}).Price * -300m
         Assert.Equal(expected,result.Lines.[0].Stressed)
+
+[<Fact>]
+let ``Yield and scenario entry points explicitly use v2 while a v1 receipt keeps its refusal`` () =
+    let schedule = [|BondPricingCashFlow(100m,1m); BondPricingCashFlow(0m,2000m)|]
+    let bond =
+        { Flows = schedule; Yield = -0.5m; Convention = BondYieldConvention.NominalPeriodic
+          PaymentsPerYear = 1; AccruedInterest = 1m }
+    let priced,_,_ = BondPricingMath.TryPrice(schedule, bond.Yield, bond.Convention, bond.PaymentsPerYear)
+    Assert.False(priced)
+    let result = FixedIncome.Revalue(bond,100m,0m)
+    let sparse = FixedIncome.Revalue({ bond with Flows = [|schedule.[0]|] },100m,0m)
+    Assert.Equal(sparse, result)
+    Assert.Equal(200m, result.Baseline.DirtyPrice)
+    Assert.Equal(199m, result.CleanPrice)
+    Assert.Equal("bond-pricing-math-v2", FixedIncome.BondPricingModelVersion)
+    Assert.Equal(FixedIncome.BondPricingModelVersion, SecurityCalculations.YieldModelVersion)
+    let flows = [1m,100m; 2000m,0m]
+    let solved = SecurityCalculations.solveYield 200m flows 1 |> value
+    Assert.InRange(abs (solved + 0.5m),0m,0.00000000001m)
+    Assert.Equal(Some solved, SecurityCalculations.purchaseYield 200m flows 1)
+    Assert.Equal(Some solved, SecurityCalculations.bookYield 200m flows 1)
 
 [<Fact>]
 let ``Bond duration convexity and full revaluation agree on direction`` () =

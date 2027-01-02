@@ -6,6 +6,7 @@ open System
 open Meridian.FSharp.Domain.MarketEvents
 open Meridian.FSharp.Calculations
 open Meridian.FSharp.Validation.QuoteValidator
+open Meridian.FSharp.Validation.ValidationTypes
 open Meridian.FSharp.Pricing
 open Meridian.FSharp.Pricing.PriceSelection
 
@@ -49,13 +50,9 @@ let simulateFill asOf symbol (quantity: decimal<Units>) (policy: CostPolicy) (qu
        policy.Slippage < 0m<_> || policy.MaxSpread < 0m<_> then Error InvalidPolicy
     elif quote.Symbol <> symbol then Error WrongSymbol
     elif quantity = 0m<_> then Error InvalidQuantity
-    elif quote.Timestamp > asOf then
-        // No live clock-skew allowance in a historical simulation.
-        Error (UnusableQuote (MarketQuality.Validation [
-            Meridian.FSharp.Validation.ValidationTypes.ValidationError.FutureTimestamp(quote.Timestamp,asOf) ]))
     else
         let config = { QuoteValidationConfig.createDefault() with MaxTimestampAge = policy.MaxAge }
-        match MarketQuality.assessQuote asOf config (decimal policy.MaxSpread) 1L quote with
+        match MarketQuality.assessQuoteWithClock (ValidationClock.Replay asOf) config (decimal policy.MaxSpread) 1L quote with
         | Error issue -> Error (UnusableQuote issue)
         | Ok _ ->
             try

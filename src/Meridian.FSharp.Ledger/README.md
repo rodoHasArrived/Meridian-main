@@ -49,6 +49,9 @@ This layer should express ledger calculations in functional form while keeping p
 - `ClosingMarks.fs` - compare independent raw closes and assess valuation dates, price
   positivity and confidence. The primary close stays authoritative. Disagreement or an
   unrepresentable difference lowers confidence. A future session always needs review.
+  `EvaluateTier` can advance past a documented stale mark with explicit permission
+  only when it also meets the confidence threshold.
+- `PeriodManagement.fs` replays calendars and closes with retained IDs and ordered timestamps.
 - `AccrualTypes.fs` - direct-lending accrual entry validation and deterministic period summaries.
 - `WorkflowTransitions.fs` - which step may follow which for journal approvals, ledger report packs, operator report packs and corporate-action cases. The two report-pack lifecycles differ on purpose.
 - `ReconciliationBreakRules.fs` - classify strategy breaks and governance severity from portfolio and ledger check results. C# supplies source metadata and balance availability, maps the decisions to contract enums and owns identity, queue updates and persistence.

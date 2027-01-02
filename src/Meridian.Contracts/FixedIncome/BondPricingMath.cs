@@ -16,6 +16,10 @@ public sealed record BondPriceMeasures(
 /// Fractional powers use double precision; results are rounded to twelve decimal places and
 /// every solve is checked against its target price before it is reported as converged.
 /// </summary>
+/// <remarks>
+/// This model is frozen for the analytics and settlement receipts that name v1.
+/// New schedule calculations can use <see cref="BondPricingMathV2"/>.
+/// </remarks>
 public static class BondPricingMath
 {
     public const string ModelVersion = "bond-pricing-math-v1";
@@ -137,7 +141,7 @@ public static class BondPricingMath
         return true;
     }
 
-    private static bool Validate(IReadOnlyList<BondPricingCashFlow> flows, BondYieldConvention convention,
+    internal static bool Validate(IReadOnlyList<BondPricingCashFlow> flows, BondYieldConvention convention,
         int frequency, out string? refusal)
     {
         refusal = null;

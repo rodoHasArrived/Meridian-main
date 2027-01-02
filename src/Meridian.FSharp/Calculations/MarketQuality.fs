@@ -109,10 +109,9 @@ type Liquidity = {
     ExecutableSize: int64
 }
 
-[<CompiledName("AssessQuote")>]
-let assessQuote now config maxBps minSize (q: QuoteEvent) =
+let internal assessQuoteWithClock clock config maxBps minSize (q: QuoteEvent) =
     if maxBps < 0m || minSize <= 0L then invalidArg (nameof minSize) "Invalid liquidity thresholds."
-    match QuoteValidator.validateQuoteAt now config q with
+    match QuoteValidator.validateQuoteWithClock clock config q with
     | Error errors -> Error (Validation errors)
     | Ok _ when min q.BidSize q.AskSize < minSize -> Error InsufficientSize
     | Ok _ ->
@@ -122,6 +121,10 @@ let assessQuote now config maxBps minSize (q: QuoteEvent) =
             Ok { Microprice = price
                  SpreadBps = bps; Imbalance = pressure; ExecutableSize = min q.BidSize q.AskSize }
         | _ -> Error SpreadTooWide
+
+[<CompiledName("AssessQuote")>]
+let assessQuote now config maxBps minSize q =
+    assessQuoteWithClock (ValidationTypes.ValidationClock.Live now) config maxBps minSize q
 
 /// Signed round-trip spread in price units, measured against a later midpoint.
 [<CompiledName("RealizedSpread")>]

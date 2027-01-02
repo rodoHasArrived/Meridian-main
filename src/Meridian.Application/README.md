@@ -1204,6 +1204,8 @@ Core workstation host. Do not introduce a second listener or independent monitor
 
 ## Key folders and files
 
+- `Pipeline/FSharpEventValidator.ValidateReplayAt` checks availability before projecting provider events. Live `ValidateAt` retains the one-second clock skew.
+- `Accounting/WaterfallMarkPriceSource` records attempts for daily valuation. A tier can opt into age-only fallback through `ContinueIfStale`. See the [financial decision guide](../../docs/integrations/fsharp-integration.md#accounting-mark-selection).
 - `Tenancy/` - the authoritative multi-tenant scope fan-out authority. `AuthoritativeScopeFanOutService`
   composes the registered `IScopeAssignmentProvider` authorities that answer "which accounting scopes
   does this security-level fact reach?"; `FundAccountHoldingScopeAssignmentProvider` is the first such

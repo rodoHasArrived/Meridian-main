@@ -248,3 +248,119 @@ let ``Archived batches use one explicit cutoff and retain all failures in order`
     let replay () = Meridian.FSharp.Pipeline.Transforms.validateAndFilterAt now stream |> Seq.exactlyOne
     Assert.Equal(MarketEvent.Trade trade,replay())
     Assert.Equal(replay(),replay())
+
+open Meridian.FSharp.Validation.ValidationPipeline
+open Meridian.FSharp.Pipeline.Transforms
+
+[<Fact>]
+let ``Replay checks both clocks, preserves error order and never measures wall time`` () =
+    let cutoff = DateTimeOffset.UnixEpoch
+    let future = cutoff.AddTicks 1L
+    let stale = cutoff.AddMinutes(-5.).AddTicks(-1L)
+    let quote = { createValidQuote() with Timestamp = stale; ExchangeTimestamp = Some future }
+    let config = QuoteValidationConfig.createDefault()
+    let result = MarketEventValidation.validateQuoteEventAt cutoff config quote
+    Assert.Equal(result, MarketEventValidation.validateQuoteEventAt cutoff config quote)
+    Assert.Equal(TimeSpan.Zero, result.ValidationDuration)
+    Assert.True(result.Event.IsNone)
+    match result.Errors with
+    | [ ValidationError.StaleTimestamp(age, limit); ValidationError.FutureTimestamp(observed, decision) ] ->
+        Assert.Equal(cutoff - stale, age)
+        Assert.Equal(config.MaxTimestampAge, limit)
+        Assert.Equal(future, observed)
+        Assert.Equal(cutoff, decision)
+    | other -> failwithf "Unexpected replay errors %A" other
+    let trade = { createValidTrade() with Timestamp = future; ExchangeTimestamp = Some future }
+    let rejected = MarketEventValidation.validateTradeEventAt cutoff (TradeValidationConfig.createHistorical()) trade
+    Assert.Single(rejected.Errors) |> ignore
+    Assert.True(rejected.Event.IsNone)
+
+[<Fact>]
+let ``Archived filters use a hard cutoff on every event while live ticks retain one second of skew`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let quote = { createValidQuote() with Timestamp = now.AddTicks 1L }
+    let trade = { createValidTrade() with Timestamp = now; ExchangeTimestamp = Some (now.AddTicks 1L) }
+    let heartbeat = MarketEvent.Heartbeat(now, "ok")
+    let events = [ MarketEvent.Quote quote; heartbeat; MarketEvent.Trade trade; MarketEvent.Heartbeat(now.AddTicks 1L, "future") ]
+    let accepted, rejected = MarketEventValidation.partitionByValidityAt now events
+    Assert.Equal<MarketEvent list>([heartbeat], accepted)
+    Assert.Equal<MarketEvent list>(accepted, validateAndFilterAt now events |> Seq.toList)
+    Assert.Equal<MarketEvent list>([events.[0]; events.[2]; events.[3]], rejected |> List.map fst)
+    Assert.True(validateQuoteAt now (QuoteValidationConfig.createStrict()) quote |> Result.isOk)
+
+[<Fact>]
+let ``Replay is inclusive at age and cutoff boundaries across UTC offsets`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let maxAge = TimeSpan.FromSeconds 5.
+    let config = TradeValidationConfig.createRealTimeUnsequenced()
+    let property (arrival: int) (exchange: int) =
+        let offset x = now.AddTicks((int64 x * 1000003L) % 60000000L).ToOffset(TimeSpan.FromHours 5.5)
+        let within ts = ts <= now && now - ts <= maxAge
+        let trade = { createValidTrade() with Timestamp = offset arrival; ExchangeTimestamp = Some(offset exchange) }
+        let result = validateTradeWithClock (ValidationClock.Replay now) config trade
+        Result.isOk result = (within trade.Timestamp && within trade.ExchangeTimestamp.Value)
+    FsCheck.Check.One(FsCheck.Config.QuickThrowOnFailure.WithMaxTest(250).WithReplay(Some { Rnd = FsCheck.Rnd(20270105UL); Size = None }), property)
+    for ts in [now; now - maxAge] do
+        let trade = { createValidTrade() with Timestamp = ts; ExchangeTimestamp = Some now }
+        Assert.True((MarketEventValidation.validateTradeEventAt now config trade).Event.IsSome)
+    Assert.Throws<ArgumentException>(fun () ->
+        Validate.observationTime (ValidationClock.Replay now) (TimeSpan.FromTicks -1L) now None |> ignore) |> ignore
+
+[<Fact>]
+let ``Bar values only become visible on completion and malformed intervals cannot overflow`` () =
+    let start = DateTimeOffset.UnixEpoch
+    let at ts seconds cutoff =
+        let bar = MarketEvent.Bar { Symbol = "ABC"; Open = 9m; Low = 8m; High = 12m; Close = 10m
+                                    Volume = 200L; Timestamp = ts; PeriodSeconds = seconds }
+        MarketEventValidation.validateWithClock (ValidationClock.Replay cutoff) bar |> Result.isOk
+    let finish = start.AddMinutes 1.
+    Assert.False(at start 60 (finish.AddTicks -1L))
+    Assert.True(at start 60 finish)
+    Assert.True(at start 60 (finish.ToOffset(TimeSpan.FromHours -5.)))
+    Assert.False(at start 0 finish)
+    Assert.False(at start -1 finish)
+    Assert.False(at DateTimeOffset.MaxValue Int32.MaxValue DateTimeOffset.MaxValue)
+
+[<Fact>]
+let ``Interop checks independent provider and exchange clocks without overwriting evidence`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let future = now.AddTicks 1L
+    let clock = ValidationClock.Replay now
+    let trade = { createValidTrade() with Timestamp = now; ExchangeTimestamp = Some future }
+    let quote = { createValidQuote() with Timestamp = now; ExchangeTimestamp = Some future }
+    let checkTrade item observed =
+        Meridian.FSharp.Interop.TradeValidator.ValidateWithClock(clock, item, TradeValidationConfig.createDefault(), observed)
+    let checkQuote item observed =
+        Meridian.FSharp.Interop.QuoteValidator.ValidateWithClock(clock, item, QuoteValidationConfig.createDefault(), observed)
+    Assert.False((checkTrade trade now).IsSuccess)
+    Assert.False((checkQuote quote now).IsSuccess)
+    let earlier = now.AddTicks -1L
+    let visibleTrade = { trade with ExchangeTimestamp = Some earlier }
+    let visibleQuote = { quote with ExchangeTimestamp = Some earlier }
+    Assert.False((checkTrade visibleTrade future).IsSuccess)
+    Assert.False((checkQuote visibleQuote future).IsSuccess)
+    Assert.Equal(visibleTrade, (checkTrade visibleTrade now).Value)
+    Assert.Equal(visibleQuote, (checkQuote visibleQuote now).Value)
+
+[<Fact>]
+let ``Typed replay batches preserve input order and report each late observation without live skew`` () =
+    let now = DateTimeOffset.UnixEpoch
+    let cutoff = ValidationClock.Replay now
+    let late = now.AddTicks 1L
+    let trade = { createValidTrade() with Timestamp = now; ExchangeTimestamp = None }
+    let quote = { createValidQuote() with Timestamp = now; ExchangeTimestamp = None }
+    let previous = { trade with Timestamp = now.AddSeconds -1. }
+    let next = { quote with Timestamp = late }
+    let trades = [ trade; {trade with ExchangeTimestamp = Some late}; previous; {trade with Timestamp = late} ]
+    let quotes = [ next; quote; {quote with ExchangeTimestamp = Some late} ]
+    let t = TradeValidationConfig.createRealTimeUnsequenced()
+    let q = QuoteValidationConfig.createStrict()
+    let acceptedTrades, tradeErrors = validateTradesWithClock cutoff t trades
+    let acceptedQuotes, quoteErrors = validateQuotesWithClock cutoff q quotes
+    Assert.Equal<TradeEvent list>([trade;previous], acceptedTrades)
+    Assert.Equal<QuoteEvent list>([quote], acceptedQuotes)
+    let errors = List.replicate 2 (ValidationError.FutureTimestamp(late,now))
+    Assert.Equal<ValidationError list>(errors, tradeErrors)
+    Assert.Equal<ValidationError list>(errors, quoteErrors)
+    Assert.Equal<TradeEvent list>(trades, validateTradesAt now t trades |> fst)
+    Assert.Equal<QuoteEvent list>(quotes, validateQuotesAt now q quotes |> fst)

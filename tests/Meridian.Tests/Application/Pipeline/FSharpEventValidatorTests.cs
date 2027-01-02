@@ -64,6 +64,10 @@ public sealed class FSharpEventValidatorTests
         };
         validator.ValidateAt(in withdrawal, asOf).IsValid.Should().BeTrue();
         validator.ValidateAt(in withdrawal, asOf.AddTicks(1)).IsValid.Should().BeFalse();
+        var replay = withdrawal with { Payload = ((BboQuotePayload)withdrawal.Payload) with { Timestamp = asOf } };
+        validator.ValidateReplayAt(replay, asOf).IsValid.Should().BeTrue();
+        var late = replay with { Timestamp = asOf.AddTicks(1) };
+        validator.ValidateReplayAt(late, asOf).IsValid.Should().BeFalse();
         var unrecognized = withdrawal with { Source = "TEST" };
         validator.ValidateAt(in unrecognized, asOf).IsValid.Should().BeFalse();
     }
@@ -146,6 +150,185 @@ public sealed class FSharpEventValidatorTests
         };
         var reported = evt with { Payload = quote with { BidSize = legacy, Origin = origin } };
         _validator.Validate(in reported).IsValid.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ValidateReplayAt_ChecksEnvelopeAndUnderlyingTimestampWithoutLiveSkew()
+    {
+        var cutoff = DateTimeOffset.UnixEpoch;
+        var future = cutoff.AddTicks(1);
+        var trade = new Trade(cutoff, "SPY", 100m, 10, AggressorSide.Buy, 1);
+        var print = MarketEvent.Trade(cutoff, "SPY", trade, source: "TEST");
+        _validator.ValidateReplayAt(print, cutoff).IsValid.Should().BeTrue();
+        var late = print with { Timestamp = future };
+        _validator.ValidateAt(late, cutoff).IsValid.Should().BeTrue();
+        _validator.ValidateReplayAt(late, cutoff).IsValid.Should().BeFalse();
+
+        var relaxed = new FSharpEventValidator([new SymbolConfig(Symbol: "SPY", UseRelaxedValidation: true)]);
+        var quote = CreateQuoteEvent("SPY", 100m, 101m);
+        var payload = (BboQuotePayload)quote.Payload;
+        var observedLater = quote with { Timestamp = cutoff, Payload = payload with { Timestamp = future } };
+        relaxed.ValidateReplayAt(observedLater, cutoff).IsValid.Should().BeFalse();
+        var old = quote with { Timestamp = cutoff, Payload = payload with { Timestamp = cutoff.AddMinutes(-6) } };
+        _validator.ValidateReplayAt(old, cutoff).IsValid.Should().BeFalse();
+        relaxed.ValidateReplayAt(old, cutoff).IsValid.Should().BeTrue();
+        _validator.ValidateReplayAt(MarketEvent.Heartbeat(future, "TEST"), cutoff).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ReplayRequiresEveryAvailableClockAndMatchingPayload()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var late = now.AddTicks(1);
+        var trade = new Trade(now, "SPY", 100m, 1, AggressorSide.Buy, 1);
+        var print = MarketEvent.Trade(now, "SPY", trade, "TEST") with { ReceivedAtUtc = now, ExchangeTimestamp = now };
+        var heartbeat = MarketEvent.Heartbeat(now, "TEST");
+        var quote = CreateQuoteEvent("SPY", 100m, 101m);
+        quote = quote with { Timestamp = now, Payload = ((BboQuotePayload)quote.Payload) with { Timestamp = now } };
+        foreach (var valid in new[] { print, heartbeat, quote })
+        {
+            _validator.ValidateReplayAt(valid, now).IsValid.Should().BeTrue();
+            _validator.ValidateReplayAt(valid with { ReceivedAtUtc = late }, now).IsValid.Should().BeFalse();
+            _validator.ValidateReplayAt(valid with { ExchangeTimestamp = late }, now).IsValid.Should().BeFalse();
+            _validator.ValidateReplayAt(valid with { Payload = null! }, now).IsValid.Should().BeFalse();
+        }
+        _validator.ValidateReplayAt(print with { Payload = quote.Payload }, now).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(quote with { Payload = print.Payload }, now).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(print with { ExchangeTimestamp = now.AddMinutes(-6) }, now).IsValid.Should().BeFalse();
+        _validator.ValidateAt(print with { ReceivedAtUtc = late }, now).IsValid.Should().BeTrue();
+        _validator.ValidateAt(print with { Payload = heartbeat.Payload }, now).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ReplayRejectsLateAmendmentsAndSubTickTradesAndQuotes()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var late = now.AddTicks(1);
+        var origin = new TradeOrigin("sip", DateOnly.FromDateTime(now.UtcDateTime), "1", "A");
+        var trade = new Trade(now, "ABC", 101m, 10, AggressorSide.Buy, 1);
+        foreach (var evidence in new[]
+        {
+            origin with { AmendmentKnownAt = late }, origin with { ProviderReceivedTime = late },
+            origin with { ParticipantTime = late }, origin with { ReportingFacilityTime = late },
+            origin with { NanosecondRemainder = 1 }, origin with { SipNanoseconds = 99 }
+        })
+        {
+            var print = MarketEvent.Trade(now, "ABC", trade with { Origin = evidence }, "TEST");
+            _validator.ValidateReplayAt(print, now).IsValid.Should().BeFalse();
+            _validator.ValidateReplayAt(print, late).IsValid.Should().BeTrue();
+        }
+
+        var quote = CreateQuoteEvent("ABC", 100m, 101m);
+        var payload = ((BboQuotePayload)quote.Payload) with { Timestamp = now };
+        var source = new QuoteOrigin("sip", QuoteSizeUnit.Shares, null, null, now, null, null, null);
+        foreach (var evidence in new[] { source with { ProviderReceivedTime = late }, source with { NanosecondRemainder = 99 } })
+        {
+            var observation = quote with { Timestamp = now, Payload = payload with { Origin = evidence } };
+            _validator.ValidateReplayAt(observation, now).IsValid.Should().BeFalse();
+            _validator.ValidateReplayAt(observation, late).IsValid.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void ReplayRequiresCompletedBarsAndRejectsPartialOrInvertedWindows()
+    {
+        var start = DateTimeOffset.UnixEpoch;
+        var end = start.AddMinutes(1);
+        var bar = new AggregateBarPayload("ABC", start, end, 10m, 11m, 9m, 10m, 1, 10m, 1, AggregateTimeframe.Minute, "TEST", 1);
+        var minute = new MarketEvent(start, "ABC", MarketEventType.AggregateBar, bar);
+        _validator.ValidateReplayAt(minute, end.AddTicks(-1)).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(minute, end).IsValid.Should().BeTrue();
+        _validator.ValidateReplayAt(minute with { Payload = bar with { IsPartial = true } }, end).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(minute with { Payload = bar with { EndTime = start } }, end).IsValid.Should().BeFalse();
+        _validator.ValidateAt(minute, start).IsValid.Should().BeTrue();
+
+        var historical = new HistoricalBar("ABC", DateOnly.FromDateTime(start.UtcDateTime), 10m, 11m, 9m, 10m, 1);
+        var daily = MarketEvent.HistoricalBar(start, "ABC", historical, "TEST");
+        _validator.ValidateReplayAt(daily, start.AddDays(1).AddTicks(-1)).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(daily, start.AddDays(1)).IsValid.Should().BeTrue();
+        var window = new HistoricalAggregateWindow(start, "1min", end - start, "regular", false);
+        MarketEvent WithWindow(HistoricalAggregateWindow data) => daily with { Payload = historical with { AggregateWindow = data } };
+        _validator.ValidateReplayAt(WithWindow(window), end).IsValid.Should().BeTrue();
+        _validator.ValidateReplayAt(WithWindow(window), end.AddTicks(-1)).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(WithWindow(window with { IsPartial = true }), end).IsValid.Should().BeFalse();
+        _validator.ValidateReplayAt(WithWindow(window with { Duration = TimeSpan.Zero }), end).IsValid.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(0, 99)]
+    [InlineData(100, 0)]
+    public void ReplayChecksRowAndProviderRemaindersIndependently(byte provider, byte row)
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var origin = new TradeOrigin("sip", DateOnly.FromDateTime(now.UtcDateTime), "1", "A")
+        {
+            NanosecondRemainder = provider,
+            SipNanoseconds = row == 0 ? null : 0
+        };
+        var trade = new HistoricalTrade("ABC", now, "X", 10m, 100, "1") { Origin = origin, NanosecondRemainder = row };
+        var report = new EquityPriceReport(now, "ABC", EquityPriceReportKind.OfficialClose,
+            "sip", "X", "A", "1", 10m, 100, [], row, true)
+        { Origin = origin };
+        foreach (var evt in new[]
+        {
+            new MarketEvent(now, "ABC", MarketEventType.HistoricalTrade, trade),
+            new MarketEvent(now, "ABC", MarketEventType.EquityPriceReport, report)
+        })
+        {
+            _validator.ValidateReplayAt(evt, now).IsValid.Should().BeFalse();
+            _validator.ValidateReplayAt(evt, now.AddTicks(1)).IsValid.Should().Be(provider < 100);
+        }
+    }
+
+    [Fact]
+    public void ReplayDoesNotLeakLaterComponentsFromAuctionsBooksOrOptionChains()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        var late = now.AddTicks(1);
+        var session = DateOnly.FromDateTime(now.UtcDateTime);
+        var auctions = new HistoricalAuction("ABC", session, [new(now, 11m, 4)], [new(now, 11m, 2), new(late, 12m, 3)]);
+        var book = new LOBSnapshot(late, "ABC", [], []);
+        var contract = new OptionContractSpec("ABC", 100m, session.AddMonths(1), OptionRight.Call);
+        var source = new Meridian.Contracts.Operations.ProviderProvenanceSource("TEST", null, "synthetic", "fixture", "test", "quote");
+        var component = new OptionObservationComponent(now, 0L, "test");
+        var observed = new OptionObservationMetadata(now, source, component, component);
+        var call = new OptionQuote(now, "ABC", contract, 1m, 1, 2m, 2, 100m);
+        var chain = new OptionChainSnapshot(now, "ABC", 100m, contract.Expiration, [100m],
+            [call with { Observation = observed with { Trade = component with { ReceiptTimestamp = late } } }], []);
+
+        var snapshots = new[]
+        {
+            new MarketEvent(now, "ABC", MarketEventType.HistoricalAuction, auctions),
+            MarketEvent.L2Snapshot(now, "ABC", book, "TEST"),
+            MarketEvent.L2SnapshotPayload(now, "ABC", new L2SnapshotPayload(book, 1), "TEST"),
+            MarketEvent.OptionQuote(now, "ABC", call with { Observation = observed with { ContractReceiptTimestamp = late } }, "TEST"),
+            MarketEvent.OptionQuote(now, "ABC", call with { Observation = observed with
+                { Underlying = component with { TimestampNanoseconds = 1 } } }, "TEST"),
+            MarketEvent.OptionChain(now, "ABC", chain, "TEST")
+        };
+
+        foreach (var snapshot in snapshots)
+        {
+            _validator.ValidateReplayAt(snapshot, now).IsValid.Should().BeFalse(snapshot.Type.ToString());
+            _validator.ValidateReplayAt(snapshot, late).IsValid.Should().BeTrue(snapshot.Type.ToString());
+            _validator.ValidateAt(snapshot, now).IsValid.Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void ReplayDoesNotChangeLiveValidationOrRejectionCounters()
+    {
+        ValidationMetrics.Reset();
+        var cutoff = DateTimeOffset.UnixEpoch;
+        var valid = MarketEvent.Trade(cutoff, "ABC", new Trade(cutoff, "ABC", 100m, 1, AggressorSide.Buy, 1), "TEST");
+        _validator.ValidateReplayAt(valid, cutoff).IsValid.Should().BeTrue();
+        _validator.ValidateReplayAt(valid with { Timestamp = cutoff.AddTicks(1) }, cutoff).IsValid.Should().BeFalse();
+        var crossed = CreateQuoteEvent("ABC", 102m, 100m);
+        crossed = crossed with { Timestamp = cutoff, Payload = ((BboQuotePayload)crossed.Payload) with { Timestamp = cutoff } };
+        _validator.ValidateReplayAt(crossed, cutoff).IsValid.Should().BeFalse();
+        ValidationMetrics.TotalValidated.Should().Be(0);
+        ValidationMetrics.TotalRejected.Should().Be(0);
     }
 
     // ── Trade validation ──────────────────────────────────────────────────────

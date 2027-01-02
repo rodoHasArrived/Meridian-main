@@ -36,6 +36,14 @@ type PaymentAllocationInstruction =
       Amount: decimal
       AllocationRule: string }
 
+/// Economic effect only. No revision, timestamp, transaction or allocation identity is issued.
+type MixedPaymentPreview =
+    { Resolution: MixedPaymentResolutionDto
+      Balances: OutstandingBalancesDto
+      PrincipalReduction: decimal
+      TotalDrawn: decimal
+      AvailableToDraw: decimal }
+
 type MixedPaymentDecision =
     { Servicing: LoanServicingStateDto
       Resolution: MixedPaymentResolutionDto

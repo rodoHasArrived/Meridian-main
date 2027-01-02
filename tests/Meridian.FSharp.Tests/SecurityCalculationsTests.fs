@@ -241,3 +241,85 @@ let ``bookYield recovers the coupon when a par bond discounts to 100`` () =
 let ``yield solvers reject empty cash flows and non-positive prices`` () =
     SecurityCalculations.purchaseYield 100m [] 1 |> should equal None
     SecurityCalculations.purchaseYield 0m [ (1.0m, 105.0m) ] 1 |> should equal None
+
+open Meridian.Contracts.FixedIncome
+
+[<Fact>]
+let ``Yield refusal retains the shared calculator's diagnostics and both compatibility APIs return None`` () =
+    let single = [ 1m, 105m ]
+    for price, flows, frequency in
+        [ 100m, single, 0
+          100m, single, -1
+          100m, single, 13
+          100m, [], 1
+          100m, List.replicate 1201 (1m, 1m), 2
+          100m, [ 0m, 100m ], 1
+          100m, [ -1m, 100m ], 1
+          100m, [ 1m, 0m ], 1
+          100m, [ 1m, -1m; 2m, 110m ], 1
+          -1m, single, 2
+          0m, single, 2
+          102.6m, [ 0.001m, 100m ], 1
+          1m, [ 1m, Decimal.MaxValue ], 1 ] do
+        let schedule = flows |> List.map (fun (time, amount) -> BondPricingCashFlow(amount, time)) |> List.toArray
+        let ok, _, reason = BondPricingMathV2.TrySolveYield(schedule, price, BondYieldConvention.NominalPeriodic, frequency)
+        Assert.False(ok)
+        Assert.False(String.IsNullOrWhiteSpace(reason))
+        Assert.Equal<Result<decimal,string>>(Error reason, SecurityCalculations.solveYield price flows frequency)
+        Assert.True(SecurityCalculations.purchaseYield price flows frequency |> Option.isNone)
+        Assert.True(SecurityCalculations.bookYield price flows frequency |> Option.isNone)
+
+[<Fact>]
+let ``Fractional settlement periods, zero coupons and negative yields use the same quotation basis`` () =
+    // With half-year compounding one period discounts at 1 + y/2.
+    for redemption, expected in [ 99m, -0.02m; 100m, 0m; 105m, 0.10m; 250m, 3m ] do
+        let solved = SecurityCalculations.solveYield 100m [ 0.25m, 0m; 0.5m, redemption ] 2
+        match solved with
+        | Ok y -> Assert.InRange(abs (y - expected), 0m, 0.00000000001m)
+        | Error reason -> failwith reason
+
+[<Fact>]
+let ``Coupon schedules round trip through the shared solver and reprice within its acceptance tolerance`` () =
+    let property (couponSeed: uint16) (yieldSeed: int16) (frequencySeed: byte) (maturitySeed: byte) =
+        let frequency = 1 + int frequencySeed % 12
+        let periods = 1 + int maturitySeed % 60
+        let annualYield = decimal ((int yieldSeed * 137) % 1200) / 10000m
+        let coupon = decimal (couponSeed % 1000us) / 100m / decimal frequency
+        let flows =
+            [ for i in 1 .. periods ->
+                  decimal i / decimal frequency, coupon + (if i = periods then 100m else 0m) ]
+        let schedule = flows |> List.map (fun (t, a) -> BondPricingCashFlow(a, t)) |> List.toArray
+        let price y = BondPricingMathV2.TryPrice(schedule, y, BondYieldConvention.NominalPeriodic, frequency)
+        let ok, original, _ = price annualYield
+        if not ok then false
+        else
+            let target = original.DirtyPrice
+            let solved, canonical, _ = BondPricingMathV2.TrySolveYield(schedule, target, BondYieldConvention.NominalPeriodic, frequency)
+            let priced, check, _ = price canonical
+            let bumped, higherRatePrice, _ = price (annualYield + 0.0001m)
+            solved && priced && bumped && higherRatePrice.DirtyPrice < target &&
+            SecurityCalculations.purchaseYield target flows frequency = Some canonical &&
+            SecurityCalculations.bookYield target flows frequency = Some canonical &&
+            abs (check.DirtyPrice - target) <= max 0.00000001m (target * 0.000000001m)
+    FsCheck.Check.One(FsCheck.Config.QuickThrowOnFailure.WithMaxTest(300).WithReplay(Some { Rnd = FsCheck.Rnd(20270102UL); Size = None }), property)
+
+[<Fact>]
+let ``Zero cash rows never change a price, sensitivity or recovered yield under any convention`` () =
+    let property (monthsSeed: uint16) (yieldSeed: int16) (frequencySeed: byte) =
+        let time = decimal (1 + (int monthsSeed * 47) % 600) / 12m
+        let frequency = 1 + int frequencySeed % 12
+        // Keep the simple-yield factor positive even for long maturities.
+        let rate = max (-0.8m / time) (decimal ((int yieldSeed * 97) % 1800) / 10000m)
+        let cash = BondPricingCashFlow(100m, time)
+        let padded = [| BondPricingCashFlow(0m, 2000m); cash; BondPricingCashFlow(0m, 0.01m) |]
+        let roundTrip convention =
+            let price flows = BondPricingMathV2.TryPrice(flows, rate, convention, frequency)
+            let ok, original, _ = price [| cash |]
+            let priced, measured, _ = price padded
+            ok && priced && original = measured &&
+            (let solved, actual, _ = BondPricingMathV2.TrySolveYield(padded, original.DirtyPrice, convention, frequency)
+             solved && abs (actual - rate) < 0.000001m)
+        [ BondYieldConvention.Simple; BondYieldConvention.NominalPeriodic; BondYieldConvention.AnnualEffective ]
+        |> List.forall roundTrip
+    let checks = FsCheck.Config.QuickThrowOnFailure.WithMaxTest(300).WithReplay(Some { Rnd = FsCheck.Rnd(11381UL); Size = None })
+    FsCheck.Check.One(checks, property)

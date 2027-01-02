@@ -32,6 +32,14 @@ public sealed record ValuationFreshnessPolicy
     public bool RequireCompleteCoverage => true;
     public bool RequireObservedDate => true;
 
+    /// <summary>Use the same admission limits during source selection and final ledger assessment.</summary>
+    public MarkTierDecision EvaluateTier(DateOnly valuationDate, DateOnly? observedOn,
+        DailyPortfolioPriceConfidence? confidence, decimal? price, bool allowStaleFallback, bool supportedEvidence)
+    {
+        var meetsConfidence = confidence is { } grade && Enum.IsDefined(grade) && grade >= MinimumConfidence;
+        return ClosingMarks.EvaluateTier(valuationDate, observedOn, price, MaximumAgeDays, meetsConfidence, allowStaleFallback, supportedEvidence);
+    }
+
     public MarkFreshnessAssessmentDto Assess(
         string symbol,
         Guid? securityId,
@@ -41,8 +49,7 @@ public sealed record ValuationFreshnessPolicy
         DailyPortfolioPriceConfidence? confidence,
         decimal? price)
     {
-        var meetsConfidence = confidence is { } grade && Enum.IsDefined(grade) && grade >= MinimumConfidence;
-        var assessment = ClosingMarks.Assess(valuationDate, observedOn, price, MaximumAgeDays, meetsConfidence);
+        var assessment = EvaluateTier(valuationDate, observedOn, confidence, price, allowStaleFallback: false, supportedEvidence: true).Assessment;
         var reason = assessment.Status switch
         {
             MarkStatus.Current => null,

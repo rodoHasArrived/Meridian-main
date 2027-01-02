@@ -51,3 +51,30 @@ let ``A tiny discrepancy at a large price is not lost before the tolerance check
     | _ -> failwith "The gap is representable as a percentage."
     Assert.Equal<CloseComparison>(CloseComparison.Compared(50m, true),
         ClosingMarks.Compare(40000000000000000000000000000m, Nullable 20000000000000000000000000000m, 50m))
+
+[<Fact>]
+let ``Fallback permission advances only on missing or otherwise admissible stale marks`` () =
+    let asOf = DateOnly(2026, 12, 21)
+    let property (ageSeed: int) (maxSeed: int) (validPrice: bool) (confidence: bool) (allowed: bool) (evidence: bool) =
+        let age, maximum = ageSeed % 30, abs (maxSeed % 10)
+        let observed = Nullable (asOf.AddDays(-age))
+        let price = Nullable (if validPrice then 100m else 0m)
+        let decision = ClosingMarks.EvaluateTier(asOf, observed, price, maximum, confidence, allowed, evidence)
+        let eligible = validPrice && age >= 0 && confidence && evidence
+        let expected =
+            if eligible && age <= maximum then MarkTierAction.Select
+            elif eligible && age > maximum && allowed then MarkTierAction.Advance
+            else MarkTierAction.Block
+        Assert.Equal(expected, decision.Action)
+        if evidence then Assert.Equal(ClosingMarks.Assess(asOf, observed, price, maximum, confidence), decision.Assessment)
+        true
+    Check.One(config, property)
+    let missing = ClosingMarks.EvaluateTier(asOf, Nullable(), Nullable(), 0, false, false, false)
+    Assert.Equal(MarkTierAction.Advance, missing.Action)
+    let undated = ClosingMarks.EvaluateTier(asOf, Nullable(), Nullable 100m, 0, true, true, true)
+    Assert.Equal(MarkTierAction.Block, undated.Action)
+    let unset = ClosingMarks.EvaluateTier(asOf, Nullable DateOnly.MinValue, Nullable 100m, 0, true, true, true)
+    Assert.Equal(MarkStatus.Undated, unset.Assessment.Status)
+    Assert.Equal(MarkTierAction.Block, unset.Action)
+    Assert.Throws<ArgumentException>(fun () ->
+        ClosingMarks.EvaluateTier(asOf, Nullable asOf, Nullable 100m, -1, true, true, true) |> ignore) |> ignore

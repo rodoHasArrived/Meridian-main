@@ -114,7 +114,7 @@ let enrichQuotes (quotes: QuoteEvent seq) : EnrichedQuote seq =
 /// Use a stable observation cutoff when replaying an archived batch.
 [<CompiledName("ValidateAndFilterAt")>]
 let validateAndFilterAt asOf (events: MarketEvent seq) =
-    events |> Seq.choose (MarketEventValidation.validateMarketEventAt asOf >> Result.toOption)
+    events |> Seq.choose (MarketEventValidation.validateWithClock (ValidationClock.Replay asOf) >> Result.toOption)
 
 /// Live streams validate at receipt time, not when the stream was constructed.
 [<CompiledName("ValidateAndFilter")>]

@@ -234,3 +234,78 @@ let ``Retained calendar and close identities replay exactly and reject duplicate
     | _ -> failwith "Valid replay failed"
     Assert.Throws<ArgumentException>(fun () ->
         PeriodManagement.generateCalendarMonthPeriodsWithIds (Array.create 12 ids.[0]) 2024 asOf |> ignore) |> ignore
+
+[<Fact>]
+let ``Break replay rejects ambiguous candidates and incomplete recording context on both classification paths`` () =
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let candidate = { mkCandidate 10m 11m with CandidateId = id 1; SecurityId = id 2 }
+    let matched = { candidate with ActualAmount = 10m }
+    let ids = Map.ofList [id 1, id 3]
+    let reject time run map candidates =
+        Assert.Throws<ArgumentException>(fun () ->
+            ReconciliationRules.classifyBreaksAt time map run MatchingRule.strict candidates |> ignore) |> ignore
+        Assert.Throws<ArgumentException>(fun () ->
+            ReconciliationRules.materialityAdjustedClassifyBreaksAt time map MatchingThresholdProfile.conservative
+                run MatchingRule.strict candidates |> ignore) |> ignore
+    reject DateTimeOffset.MinValue (id 4) ids [candidate]
+    reject asOf Guid.Empty ids [candidate]
+    reject asOf (id 4) ids [candidate; matched]
+    reject asOf (id 4) Map.empty [{ matched with CandidateId = Guid.Empty }]
+    reject asOf (id 4) Map.empty [candidate]
+    reject asOf (id 4) (ids.Add(id 5,id 3)) [candidate; { candidate with CandidateId = id 5 }]
+    Assert.Empty(ReconciliationRules.classifyBreaksAt asOf Map.empty (id 4) MatchingRule.strict [matched])
+
+[<Fact>]
+let ``Candidate permutations keep retained break identities and times without assigning IDs to matches`` () =
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let property (deltas: int16 list) =
+        let rows =
+            deltas |> List.mapi (fun i delta ->
+                { mkCandidate 25m (25m + decimal delta) with CandidateId = id (i+10); SecurityId = id 1 })
+        let ids =
+            rows |> List.mapi (fun i row -> row.CandidateId,id (-1-i)) |> Map.ofList
+        let replay input =
+            ReconciliationRules.classifyBreaksAt asOf ids (id 2) MatchingRule.strict input |> List.sortBy _.FlowId
+        let result = replay rows
+        result = replay (List.rev rows) &&
+        result.Length = (deltas |> List.filter ((<>) 0s) |> List.length) &&
+        result |> List.forall (fun item -> item.CreatedAt = asOf && item.BreakId = ids.[item.FlowId])
+    Check.One(config, property)
+
+[<Fact>]
+let ``Ledger interop can replay a calendar and a close using retained ids`` () =
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let ids = Array.init 12 (fun i -> id (i+1))
+    let calendar () = LedgerInterop.GenerateCalendarMonthPeriodsWithIds(2026, asOf, ids)
+    Assert.Equal<AccountingPeriodDto array>(calendar(), calendar())
+    let close eventId = LedgerInterop.TryClosePeriodWithId((calendar()).[0], "SoftClosed", "operator", "month-end", asOf, eventId)
+    let accepted, error = close (id 13)
+    Assert.Null(error)
+    Assert.Equal(id 13, accepted.EventId)
+    Assert.Equal(id 1, accepted.PeriodId)
+    Assert.Equal(asOf, accepted.RecordedAt)
+    Assert.Equal(accepted, fst (close (id 13)))
+    let refused, reason = close Guid.Empty
+    Assert.Null(box refused)
+    Assert.Contains("identity", reason)
+
+[<Fact>]
+let ``Period replay requires a known opening time and a valid ordered close`` () =
+    let id i = Guid(i, 0s, 0s, Array.zeroCreate 8)
+    let ids = Array.init 12 (fun i -> id (i+1))
+    Assert.Throws<ArgumentException>(fun () ->
+        LedgerInterop.GenerateCalendarMonthPeriodsWithIds(2026, DateTimeOffset.MinValue, ids) |> ignore) |> ignore
+    let month = (LedgerInterop.GenerateCalendarMonthPeriodsWithIds(2026, asOf, ids)).[0]
+    for period, time in [ { month with PeriodId = Guid.Empty }, asOf
+                          { month with OpenedAt = DateTimeOffset.MinValue }, asOf
+                          month, DateTimeOffset.MinValue
+                          month, asOf.AddTicks -1L ] do
+        let result, reason = LedgerInterop.TryClosePeriodWithId(period, "SoftClosed", "reviewer", "", time, id 13)
+        Assert.Null(box result)
+        Assert.False(String.IsNullOrWhiteSpace reason)
+    let period = (PeriodManagement.generateCalendarMonthPeriodsWithIds ids 2026 asOf).Head
+    match PeriodManagement.closeWithId (id 13) period SoftClosed "reviewer" "" asOf with
+    | CloseAccepted event ->
+        let backdated = { event with RecordedAt = asOf.AddTicks -1L }
+        Assert.Throws<ArgumentException>(fun () -> PeriodManagement.applyClose period backdated |> ignore) |> ignore
+    | other -> failwithf "Expected a close, got %A" other
