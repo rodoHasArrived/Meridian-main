@@ -477,7 +477,6 @@ nothing.
 |---|---|
 | `accounting-event-projection`, `journal-entry` | An accounting event was projected from that version, and the journal it posted |
 | `certified-report` | A released report cites one of those journals for this security |
-| `cash-flow-receipt` | A retained calculation used that version |
 | `backtest-run`, `strategy-evidence` | The run or saved research recorded that version as an input |
 
 `untraced` names what the list cannot show, and why. Tax lots and journal lines do not store a version, price
@@ -489,8 +488,10 @@ the version.
 
 The route needs `ViewSecurityMaster` or `ModifySecurityMaster`, a tenant and a company. Ledger, strategy and
 report records also need their own view permission; without it that part appears under `untraced`. Accounting
-records are limited to ledger books owned by the caller's tenant and company. Cash-flow receipts record no
-owner, so they are not limited: those listed can be from any company on the host, and `untraced` says so.
+records are limited to ledger books owned by the caller's tenant and company. The route always reports
+`cash-flow-receipt` under `untraced`. A calculation receipt has no tenant or company owner. The route never
+searches that store, so neither results nor truncation reveal calculation activity. Sharing an instrument
+or a revision gives no rights to another company's calculations. Receipt content and replay stay unchanged.
 Each source lists at most 200 items (`truncated`), and sources without an index read their newest 500 records.
 
 ## Governed rate-unit repairs

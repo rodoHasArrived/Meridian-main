@@ -78,7 +78,6 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             {
                 ["accounting-event-projection"] = 3,
                 ["journal-entry"] = 1,
-                ["cash-flow-receipt"] = 1,
                 ["backtest-run"] = 1,
                 ["strategy-evidence"] = 1
             });
@@ -89,8 +88,9 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             "cash-flow-receipt", "backtest-run"]);
         usage.Untraced.Should().Contain(gap => gap.Kind == "backtest-run" && gap.Reason.StartsWith("1 backtests used too many securities"));
         usage.Untraced.Should().NotContain(gap => gap.Kind == "strategy-evidence");
-        usage.Untraced.Should().Contain(gap => gap.Kind == "cash-flow-receipt" && gap.Reason.Contains("from any company on this host"),
-            "receipts record no owner, so the list cannot be limited to the caller's company");
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "cash-flow-receipt")
+            .Which.Reason.Should().Contain("tenant and company");
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
     }
 
     [Fact]
@@ -177,10 +177,52 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
     {
         var usage = await ReadAsync(UserPermission.ViewSecurityMaster);
 
-        usage.Items.Select(item => item.Kind).Should().Equal("cash-flow-receipt");
+        usage.Items.Should().BeEmpty();
         usage.Untraced.Select(gap => gap.Kind).Should().Contain(["accounting-event-projection", "backtest-run", "strategy-evidence"]);
         await _events.DidNotReceiveWithAnyArgs().ListBooksUsingSecurityVersionAsync(default, default, default);
         await _runs.DidNotReceiveWithAnyArgs().QueryVisibleRunsAsync(default!, default, default);
+    }
+
+    [Theory]
+    [InlineData("tenant", "company")]
+    [InlineData("tenant", "another-company")]
+    [InlineData("other-tenant", "company")]
+    public async Task SharedSecurity_UnownedReceiptActivityCannotChangeTheScopedResponse(string tenant, string company)
+    {
+        await using var app = await HostAsync(UserPermission.ModifySecurityMaster, tenant, company);
+        using var client = app.GetTestClient();
+        var route = $"/api/security-master/{Bond}/revisions/3/usage";
+
+        // No receipt carries an owner. Neither the shared bond nor its exact revision establishes one.
+        _receipts.FindBySecurityVersionAsync(Bond, 3, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowReceiptSearch([], Complete: true));
+        var empty = await client.GetStringAsync(route);
+        var foreign = new SecurityCashFlowReceiptMatch(new string('c', 64), "foreign-model", DateTimeOffset.UnixEpoch);
+        _receipts.FindBySecurityVersionAsync(Bond, 3, Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityCashFlowReceiptSearch(Enumerable.Repeat(foreign, 201).ToArray(), Complete: false));
+        var populated = await client.GetStringAsync(route);
+
+        populated.Should().Be(empty, "even truncation and search limits could disclose another company's activity");
+        var usage = JsonSerializer.Deserialize<SecurityRevisionUsageDto>(populated, Json)!;
+        usage.Truncated.Should().BeFalse();
+        usage.Items.Should().BeEmpty();
+        usage.Untraced.Should().ContainSingle(gap => gap.Kind == "cash-flow-receipt")
+            .Which.Reason.Should().Contain("tenant and company");
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
+    }
+
+    [Theory]
+    [InlineData("all", "company")]
+    [InlineData("tenant", "all")]
+    [InlineData("tenant", "")]
+    public async Task UnresolvedScope_IsForbidden(string tenant, string company)
+    {
+        await using var app = await HostAsync(Everything, tenant, company);
+        using var response = await app.GetTestClient().GetAsync($"/api/security-master/{Bond}/revisions/3/usage");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await _events.DidNotReceiveWithAnyArgs().ListBooksUsingSecurityVersionAsync(default, default, default);
+        await _receipts.DidNotReceiveWithAnyArgs().FindBySecurityVersionAsync(default, default, default, default);
     }
 
     [Fact]
@@ -254,7 +296,7 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
             });
     }
 
-    private async Task<WebApplication> HostAsync(UserPermission permissions)
+    private async Task<WebApplication> HostAsync(UserPermission permissions, string tenant = "tenant", string company = "company")
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -277,8 +319,8 @@ public sealed class SecurityRevisionUsageEndpointTests : IDisposable
         app.Use(async (context, next) =>
         {
             context.Items[LoginSessionMiddleware.CurrentUserPermissionsKey] = permissions;
-            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = "tenant";
-            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = "company";
+            context.Items[LoginSessionMiddleware.CurrentTenantIdKey] = tenant;
+            context.Items[LoginSessionMiddleware.CurrentUserCompanyIdKey] = company;
             context.Items[LoginSessionMiddleware.CurrentUserKey] = "accountant";
             await next();
         });

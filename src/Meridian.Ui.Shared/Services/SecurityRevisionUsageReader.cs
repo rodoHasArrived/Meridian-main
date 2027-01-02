@@ -24,12 +24,10 @@ internal sealed record SecurityRevisionUsageAccess(
 
 /// <summary>
 /// Lists retained records that recorded one Security Master revision as their input. Every read is
-/// bounded and nothing is recalculated. Reads are limited to the caller's tenant, company and permissions,
-/// except cash-flow receipts: their store records no owner, so receipts from any company on this host are listed.
+/// bounded by the caller's tenant, company and permissions. Nothing is recalculated.
 /// </summary>
 internal sealed class SecurityRevisionUsageReader(
     IAssetAccountingEventProjectionStore? events,
-    ISecurityCashFlowReceiptStore? receipts,
     IStrategyRepository? runs,
     StrategyBuilderEvidenceStore? research,
     ReportPackWorkflowService? reports,
@@ -53,7 +51,9 @@ internal sealed class SecurityRevisionUsageReader(
         (HashSet<Guid> Journals, IReadOnlyList<string> Funds)? traced = null;
         await ReadSourceAsync(Kinds.AccountingEventProjection, ReadAccountingAsync).ConfigureAwait(false);
         await ReadSourceAsync(Kinds.CertifiedReport, ReadReportsAsync).ConfigureAwait(false);
-        await ReadSourceAsync(Kinds.CashFlowReceipt, ReadReceiptsAsync).ConfigureAwait(false);
+        // Even search completeness and truncation would reveal activity in other companies.
+        gaps.Add(new(Kinds.CashFlowReceipt,
+            "Cash-flow receipts are not shown because their tenant and company ownership cannot be verified."));
         await ReadSourceAsync(Kinds.BacktestRun, ReadBacktestsAsync).ConfigureAwait(false);
         await ReadSourceAsync(Kinds.StrategyEvidence, ReadResearchAsync).ConfigureAwait(false);
         gaps.Add(new(Kinds.TaxLot, "Tax lots do not record the security version they were opened or relieved under."));
@@ -151,26 +151,6 @@ internal sealed class SecurityRevisionUsageReader(
                 => (record.LineProvenance ?? []).Where(line => ReportPackSecurityLineMatcher.LineReferencesSecurity(line, securityId))
                     .Select(line => Guid.TryParse(line.LedgerEntryId, out var id) && journals.Contains(id) ? id : (Guid?)null)
                     .FirstOrDefault(id => id.HasValue);
-        }
-
-        async Task ReadReceiptsAsync()
-        {
-            var search = receipts is null ? null
-                : await receipts.FindBySecurityVersionAsync(securityId, version, MaxScannedPerSource, ct).ConfigureAwait(false);
-            if (search is null)
-            {
-                gaps.Add(new(Kinds.CashFlowReceipt, "This host's cash-flow receipts cannot be searched."));
-                return;
-            }
-
-            truncated |= search.Matches.Count > MaxItemsPerSource;
-            items.AddRange(search.Matches.Take(MaxItemsPerSource).Select(receipt => new SecurityRevisionUsageItemDto(Kinds.CashFlowReceipt,
-                receipt.ContentSha256, $"Cash-flow calculation ({receipt.ModelVersion})", receipt.AsOf, null, null)));
-            // Always stated once searched: nothing in a receipt says whose it is.
-            gaps.Add(new(Kinds.CashFlowReceipt,
-                "Cash-flow receipts do not record which company made them, so those listed can be from any company on this host."));
-            if (!search.Complete)
-                gaps.Add(new(Kinds.CashFlowReceipt, $"Only the newest {MaxScannedPerSource} readable cash-flow receipts were searched."));
         }
 
         async Task ReadBacktestsAsync()

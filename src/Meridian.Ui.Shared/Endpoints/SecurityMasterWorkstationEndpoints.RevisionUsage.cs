@@ -34,7 +34,6 @@ internal static partial class SecurityMasterWorkstationEndpoints
 
             var reader = new SecurityRevisionUsageReader(
                 services.GetService<IAssetAccountingEventProjectionStore>(),
-                services.GetService<ISecurityCashFlowReceiptStore>(),
                 services.GetService<IStrategyRepository>(),
                 services.GetService<StrategyBuilderEvidenceStore>(),
                 services.GetService<ReportPackWorkflowService>(),
