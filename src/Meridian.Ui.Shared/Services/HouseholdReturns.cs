@@ -41,6 +41,9 @@ public sealed record AccountReturnHistory(
 /// <summary>Reads retained balances and confirmed cash activity for accounts the caller may already read.</summary>
 public interface IAccountReturnHistorySource
 {
+    /// <summary>Only available when reads share a normalized, revision-pinned projection.</summary>
+    IScopedTransferEvidenceReader? ScopedEvidence => null;
+
     Task<IReadOnlyList<DateOnly>> ReadValuationDatesAsync(Guid fundAccountId, DateOnly? from, DateOnly? to, CancellationToken ct);
 
     Task<AccountReturnHistory> ReadReturnHistoryAsync(Guid fundAccountId, DateOnly from, DateOnly to, CancellationToken ct);
@@ -64,7 +67,7 @@ internal sealed class HouseholdReturns(
 
     private readonly Dictionary<(Guid Account, DateOnly From, DateOnly To), AccountReturnHistory> _read = [];
 
-    private readonly Dictionary<Guid, IReadOnlyList<AccountCapitalFlow>> _observations = [];
+    private TransferEvidenceIndex? _evidence;
 
     internal sealed record Account(Guid Id, string Name);
 
@@ -207,19 +210,50 @@ internal sealed class HouseholdReturns(
             notes.AddRange(history.Notes.Select(note => $"{account.Name}: {note}"));
         }
 
+        var measuredCount = flows.Count;
         var observations = flows.ToList();
-        if (accounts.Count > 1 && flows.Any(flow => flow.IsTransfer))
-            await AddCounterpartiesAsync(observations, accounts, period, ct).ConfigureAwait(false);
+        if (accounts.Count > 1 && flows.Any(flow => flow.IsTransfer || flow.TransferUnconfirmed))
+        {
+            var authorized = household.Select(account => account.Id).Distinct().Order().ToArray();
+            var selected = accounts.Select(account => account.Id).ToHashSet();
+            TransferEvidenceIndex evidence;
+            if (source.ScopedEvidence is { } reader)
+            {
+                try
+                {
+                    var rows = await reader.ReadAsync(authorized, [.. selected], currency, period[0], period[^1], ct)
+                        .ConfigureAwait(false);
+                    evidence = new([.. rows], [.. authorized], currency, ct);
+                }
+                catch (InvalidDataException)
+                {
+                    return scope with { MissingHistory = ["Transfer history is incomplete or exceeds the search limit. Check the account records and refresh returns."] };
+                }
+            }
+            else
+            {
+                _evidence ??= await TransferEvidenceIndex.ReadAsync(source, authorized, currency, ct).ConfigureAwait(false);
+                evidence = _evidence;
+            }
+            var issue = evidence.Expand(observations, selected, period[0], period[^1], ct);
+            if (issue is not null)
+                return scope with { MissingHistory = [issue] };
+        }
 
         var legs = observations.Select(flow => new TransferLeg(flow.AccountId, flow.TransactionId,
-            flow.Date, flow.Amount, flow.Currency ?? currency, flow.TransferUnconfirmed ? TransferEvidence.Unconfirmed
+            flow.Date, flow.Amount, flow.Currency ?? currency,
+            flow.TransferUnconfirmed || (flow.IsTransfer && (flow.TransferJournal == Guid.Empty || flow.Counterparty == Guid.Empty))
+                ? TransferEvidence.Unconfirmed
                 : flow.IsTransfer ? TransferEvidence.Declared : TransferEvidence.OtherCapital)).ToArray();
-        TransferLink[] links = observations.Any(flow => flow.TransferJournal.HasValue)
+        TransferLink[] links = observations.Any(flow => flow.TransferJournal.HasValue ||
+            (flow.IsTransfer && (flow.Counterparty.HasValue || flow.EconomicId is not null || flow.Revision is not null
+                || flow.OtherEconomicId is not null || flow.OtherRevision is not null)))
             ? [.. observations.Select(flow => new TransferLink(flow.TransferJournal ?? Guid.Empty,
                 flow.Counterparty ?? Guid.Empty, flow.EconomicId, flow.Revision, flow.OtherEconomicId, flow.OtherRevision))]
             : [];
-        var decisions = TransferMatching.ClassifyLinked(currency, [.. accounts.Select(account => account.Id)], period, legs, links);
-        var review = new List<string>();
+        var decisions = TransferMatching.ClassifyLinkedWithCancellation(
+            currency, [.. accounts.Select(account => account.Id)], period, legs, links, ct);
+        var review = new List<(AccountCapitalFlow Row, FlowTreatment Reason)>();
         var retained = new List<AccountCapitalFlow>();
         var internalLegs = 0;
         var inTransit = 0;
@@ -239,7 +273,7 @@ internal sealed class HouseholdReturns(
                     retained.Add(flow);
                     break;
                 default:
-                    review.Add(ReviewReason(flow, decisions[i].Treatment, accounts));
+                    review.Add((flow, decisions[i].Treatment));
                     break;
             }
         }
@@ -251,10 +285,14 @@ internal sealed class HouseholdReturns(
         flows = [.. retained.OrderBy(flow => flow.Date).ThenBy(flow => flow.AccountId).ThenBy(flow => flow.TransactionId, StringComparer.Ordinal)];
         var onBalanceDates = flows.Count(flow => values.ContainsKey(flow.Date));
         PerformanceReturnFigureDto[] figures;
+        var groups = review.GroupBy(r => r.Reason).OrderBy(g => g.Key).ToArray();
         if (review.Count > 0)
         {
             // Never solve an IRR or report a rate on a subset of the cash evidence.
-            var reasons = review.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            // Both figures share the same reasons. Bound examples, never the evidence checked.
+            var reasons = groups.SelectMany(group => group.OrderBy(r => r.Row.Date).ThenBy(r => r.Row.AccountId)
+                .ThenBy(r => r.Row.TransactionId, StringComparer.Ordinal).Take(3)
+                .Select(r => ReviewReason(r.Row, r.Reason, accounts, observations.Take(measuredCount)))).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             figures = [.. new[] { ReturnConvention.TimeWeighted, ReturnConvention.MoneyWeighted }.Select(convention =>
                 new PerformanceReturnFigureDto(convention.ToString(), nameof(ReturnFigureStatus.ReviewRequired),
                     currency, period[0], period[^1], null, null, 0, [], Source, reasons))];
@@ -277,43 +315,41 @@ internal sealed class HouseholdReturns(
             ClosingValue = values[period[^1]],
             NetPaidIn = review.Count == 0 ? flows.Sum(static flow => flow.Amount) : null,
             Figures = figures,
+            TransferReview = [.. groups.Select(group => new FamilyTransferReviewDto(group.Key.ToString(),
+                group.Count(), group.Min(r => r.Row.Date), group.Max(r => r.Row.Date)))],
             Notes = [.. notes.Distinct(StringComparer.Ordinal)]
         };
     }
 
-    // Use the same authorized household when measuring an owner. An observed
-    // counterparty outside this period or owner can explain a transfer, but
-    // cannot contribute money to the measured account histories.
-    private async Task AddCounterpartiesAsync(
-        List<AccountCapitalFlow> observations, IReadOnlyList<Account> accounts, DateOnly[] period, CancellationToken ct)
-    {
-        var selected = accounts.Select(account => account.Id).ToHashSet();
-        // Five days bounds each candidate edge. A chain of competing matches can extend
-        // beyond either period endpoint. Reuse each authorized account's retained evidence.
-        foreach (var account in household.DistinctBy(account => account.Id))
-        {
-            if (!_observations.TryGetValue(account.Id, out var rows))
-                _observations[account.Id] = rows = await source.ReadCapitalFlowsAsync(
-                    account.Id, DateOnly.MinValue, DateOnly.MaxValue, ct).ConfigureAwait(false);
-            // Include ordinary capital as well, so a duplicate identity cannot hide
-            // by using a different category on its second appearance.
-            observations.AddRange(rows.Where(row => row.AccountId == account.Id
-                && (!selected.Contains(row.AccountId) || row.Date <= period[0] || row.Date > period[^1])));
-        }
-    }
-
-    private string ReviewReason(AccountCapitalFlow flow, FlowTreatment treatment, IReadOnlyList<Account> accounts)
+    private string ReviewReason(AccountCapitalFlow flow, FlowTreatment treatment, IReadOnlyList<Account> accounts,
+        IEnumerable<AccountCapitalFlow> measured)
     {
         var name = accounts.First(account => account.Id == flow.AccountId).Name;
         var row = $"{name}, {Iso(flow.Date)}, {flow.TransactionId}";
+        if (treatment == FlowTreatment.Ambiguous)
+        {
+            // Explain measured alternatives only. Never name another owner's
+            // retained history or present a possible relationship as a match.
+            var alternatives = measured.Where(other => TransferEvidenceIndex.Candidate(other)
+                    && other.AccountId != flow.AccountId && other.Amount == -flow.Amount
+                    && (string.IsNullOrWhiteSpace(other.Currency) || other.Currency == currency)
+                    && Math.Abs(other.Date.DayNumber - flow.Date.DayNumber) <= TransferMatching.WindowDays)
+                .OrderBy(other => other.Date).ThenBy(other => other.AccountId)
+                .ThenBy(other => other.TransactionId, StringComparer.Ordinal).Take(2)
+                .Select(other => $"{accounts.First(account => account.Id == other.AccountId).Name}, {Iso(other.Date)}, {other.TransactionId}")
+                .ToArray();
+            var examples = alternatives.Length == 0 ? " Check transfers outside this scope."
+                : $" Possible opposite entries in this period include {string.Join(" and ", alternatives)}.";
+            return string.Create(CultureInfo.InvariantCulture,
+                $"{row}: the transfer records do not establish a unique complete pairing for {Math.Abs(flow.Amount):0.00######} {currency}.{examples}");
+        }
         return treatment switch
         {
             FlowTreatment.MissingCounterparty => string.Create(CultureInfo.InvariantCulture,
                 $"{name} moved {Math.Abs(flow.Amount):0.00######} {currency} {(flow.Amount < 0m ? "out" : "in")} by transfer on {Iso(flow.Date)}, and no other account shows a matching transfer. Check the other account and currency."),
-            FlowTreatment.Ambiguous => $"{row}: the transfer records do not establish a unique complete pairing.",
             FlowTreatment.DisputedJournal => $"{row}: verify the matching posted journal and both account and event revisions.",
             FlowTreatment.DuplicateIdentity => $"{row}: the same cash transaction identity appears more than once.",
-            FlowTreatment.SearchLimit => $"{row}: too many candidate transfers to verify a unique pairing.",
+            FlowTreatment.SearchLimit => $"{row}: too many candidate transfers to verify a unique pairing. Check same-amount transfers within five days of each other and verify their posted journals.",
             _ when flow.TransferUnconfirmed => $"{row}: a transfer requires confirmed activity and a declared category. The description alone cannot identify a transfer.",
             _ => $"{row}: check the transaction identity, nonzero transfer amount and {currency} denomination."
         };

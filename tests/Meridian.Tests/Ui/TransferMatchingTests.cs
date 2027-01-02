@@ -86,4 +86,65 @@ public sealed class TransferMatchingTests
         TransferMatching.Classify("USD", Accounts, Dates, legs)
             .Should().OnlyContain(row => row.Treatment == FlowTreatment.SearchLimit && row.Counterparty == -1);
     }
+
+    private static TransferLeg[] Dense(int day) => Enumerable.Range(0, 600)
+        .Select(i => Leg(i % 2, $"dense-{i}", i % 2 == 0 ? -100m : 100m, day)).ToArray();
+
+    [Theory]
+    [InlineData(511, FlowTreatment.Ambiguous)]
+    [InlineData(512, FlowTreatment.SearchLimit)]
+    public void CompleteGraph_PreservesInclusiveComparisonCutoff(int count, FlowTreatment expected)
+    {
+        var result = TransferMatching.Classify("USD", Accounts, Dates, Dense(10)[..count]);
+        result.Should().OnlyContain(row => row.Treatment == expected && row.Counterparty == -1);
+    }
+
+    [Theory]
+    [InlineData(4)] // Six-day gap
+    [InlineData(10)] // Same day, opposite direction between the two accounts
+    [InlineData(16)]
+    public void DenseComponent_DoesNotSpendAnotherPairsBudget(int day)
+    {
+        TransferLeg[] legs = [Leg(1, "out", -100m), .. Dense(day), Leg(0, "in", 100m)];
+        foreach (var input in new[] { legs, legs.Reverse().ToArray() })
+        {
+            var result = TransferMatching.Classify("USD", Accounts, Dates, input);
+            result[1..^1].Should().OnlyContain(d => d.Treatment == FlowTreatment.SearchLimit && d.Counterparty == -1);
+            result[0].Treatment.Should().Be(FlowTreatment.Internal);
+            result[^1].Treatment.Should().Be(FlowTreatment.Internal);
+            result[0].Counterparty.Should().Be(input.Length - 1);
+            result[^1].Counterparty.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public void FiveDayChain_ConnectedToDenseHistory_CannotPublishAPartialPair()
+    {
+        TransferLeg[] legs = [.. Dense(1), Leg(0, "a", -100m, 6), Leg(1, "b", 100m, 11),
+            Leg(0, "c", -100m, 16), Leg(1, "d", 100m, 21)];
+        DateOnly[] period = [new(2026, 7, 15), Dates[^1]];
+        var result = TransferMatching.Classify("USD", Accounts, period, legs);
+        result[..^2].Should().OnlyContain(d => d.Treatment == FlowTreatment.OutsideScope);
+        result[^2..].Should().OnlyContain(d => d.Treatment == FlowTreatment.SearchLimit && d.Counterparty == -1);
+    }
+
+    [Fact]
+    public void RemoteDuplicate_InAnotherCategoryAndAmount_StillDisputesTheMeasuredPair()
+    {
+        TransferLeg[] legs = [Leg(0, "shared", -100m), Leg(1, "shared", 100m),
+            new(Accounts[0], "shared", Dates[0].AddYears(-3), 10m, "USD", TransferEvidence.OtherCapital)];
+        var result = TransferMatching.Classify("USD", Accounts, Dates, legs);
+        result.Select(d => d.Treatment).Should().Equal(FlowTreatment.DuplicateIdentity,
+            FlowTreatment.Ambiguous, FlowTreatment.OutsideScope);
+        result.Should().OnlyContain(d => d.Counterparty == -1);
+    }
+
+    [Fact]
+    public void CancelledSearch_ThrowsBeforePublishingDecisions()
+    {
+        var token = new CancellationToken(canceled: true);
+        var error = Assert.Throws<OperationCanceledException>(() =>
+            TransferMatching.ClassifyLinkedWithCancellation("USD", Accounts, Dates, Dense(10), [], token));
+        error.CancellationToken.Should().Be(token);
+    }
 }

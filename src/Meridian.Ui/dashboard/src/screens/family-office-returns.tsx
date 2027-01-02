@@ -34,6 +34,30 @@ const COLUMNS: DenseDataTableColumn<FamilyReturnScope>[] = [
   { id: "money", label: "Money-weighted", numeric: true, render: scope => returnCell(scope.figures.find(isMoneyWeighted)) }
 ];
 
+const REVIEW_ACTIONS: Record<string, string> = {
+  SearchLimit: "Too many possible matches. Check equal amounts within five days of each other and verify the posted journals.",
+  Ambiguous: "Competing transfers. Check both accounts and any linked transfers beyond these dates.",
+  MissingCounterparty: "Missing counterparty. Confirm the other account, currency and transfer date.",
+  DuplicateIdentity: "Duplicate transaction. Check the original activity and its revisions.",
+  DisputedJournal: "Disputed journal. Verify both sides against the current posting.",
+  InvalidEvidence: "Incomplete evidence. Confirm the transaction identity, currency and category."
+};
+
+function TransferReview({ scope }: { scope: FamilyReturnScope }) {
+  if (!scope.transferReview?.length) return null;
+  return <div className="my-2 text-xs">
+    <h4 className="font-medium">Cash activity to review</h4>
+    <ul className="space-y-1">
+      {scope.transferReview.map(item => <li key={item.reason}>
+        <strong>{item.count} {item.count === 1 ? "row" : "rows"}</strong>
+        {" · "}{item.firstDate}{item.lastDate !== item.firstDate && ` to ${item.lastDate}`}{". "}
+        {REVIEW_ACTIONS[item.reason] ?? "Check the source account activity."}
+      </li>)}
+    </ul>
+    {scope.transferReview.some(item => item.count > 3) && <p>Up to three examples per issue are shown below.</p>}
+  </div>;
+}
+
 /** Each message once. Both methods usually give the same reason. */
 const messages = (scope: FamilyReturnScope) => [...new Set([
   ...scope.missingHistory, ...scope.notes,
@@ -75,7 +99,7 @@ export function FamilyOfficeReturns({ familyOfficeId }: { familyOfficeId: string
   };
 
   const reversed = !!from && !!to && from > to;
-  const withMessages = (result?.scopes ?? []).filter(scope => messages(scope).length > 0);
+  const withMessages = (result?.scopes ?? []).filter(scope => scope.transferReview?.length || messages(scope).length > 0);
   return <section className="flex flex-col gap-3 text-sm" aria-labelledby="family-office-returns-heading" aria-busy={busy}>
     <h2 id="family-office-returns-heading" className="text-base font-semibold text-foreground">Returns</h2>
     <p className="text-muted-foreground">
@@ -103,8 +127,9 @@ export function FamilyOfficeReturns({ familyOfficeId }: { familyOfficeId: string
         <details open={result.scopes.some(scope => scope.scopeKind === "Total" && !scope.figures.some(isShown))}>
           <summary>What limits these returns</summary>
           {withMessages.map(scope => (
-            <div key={scopeKey(scope)} className="mt-2">
+            <div key={scopeKey(scope)} className="mt-2 wrap-anywhere">
               <h3 className="text-xs font-medium">{scopeName(scope)}</h3>
+              <TransferReview scope={scope} />
               <ul className="list-disc pl-5 text-xs text-muted-foreground">{messages(scope).map(text => <li key={text}>{text}</li>)}</ul>
             </div>
           ))}

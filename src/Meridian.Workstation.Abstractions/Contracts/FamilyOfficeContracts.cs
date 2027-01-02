@@ -98,7 +98,13 @@ public sealed record FamilyReturnScopeDto(
     decimal? NetPaidIn,
     IReadOnlyList<PerformanceReturnFigureDto> Figures,
     IReadOnlyList<string> MissingHistory,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    public IReadOnlyList<FamilyTransferReviewDto> TransferReview { get; init; } = [];
+}
+
+/// <summary>Measured rows only. Never expose retained counterparty or journal identities.</summary>
+public sealed record FamilyTransferReviewDto(string Reason, int Count, DateOnly FirstDate, DateOnly LastDate);
 
 public sealed record FamilyOfficeClientOptionDto(string ClientId, string DisplayName);
 

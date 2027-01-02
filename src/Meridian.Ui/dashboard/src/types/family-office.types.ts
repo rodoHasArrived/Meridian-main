@@ -313,8 +313,17 @@ export interface FamilyOfficeOwnershipGraphResponse {
   state: FamilyOfficeEndpointState;
 }
 
+/** Counts and inclusive dates for a single issue among the measured cash rows. */
+export interface FamilyTransferReview {
+  reason: string;
+  count: number;
+  firstDate: string;
+  lastDate: string;
+}
+
 /** Return of one group of accounts. `figures` is empty when no period can be measured. */
 export interface FamilyReturnScope {
+  transferReview?: FamilyTransferReview[];
   scopeKind: "Total" | "Entity" | "Account" | string;
   scopeId: string;
   displayName: string;

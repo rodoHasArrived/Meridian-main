@@ -15,28 +15,45 @@ public sealed class PostgresClassificationStore(LedgerJournalStoreOptions option
     {
         await using var connection = new NpgsqlConnection(options.ConnectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
+        // The subject + revision primary key supports a bounded seek. A statement
+        // projection needs every prior decision, including superseded claims. Never
+        // splice a new head into a read that is already checking earlier revisions.
+        const int pageSize = 512;
+        await using var snapshot = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            .ConfigureAwait(false);
         await using var command = new NpgsqlCommand($"""
             select revision, payload, payload_digest, command_id, claimed_economic_id, journal_entry_id
-              from {_table} where {SubjectFilter} order by revision
-            """, connection);
+              from {_table} where {SubjectFilter} and revision > @after
+              order by revision limit @pageSize
+            """, connection, snapshot);
         Bind(command, subject);
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        command.Parameters.AddWithValue("pageSize", pageSize);
+        var after = command.Parameters.Add("after", NpgsqlDbType.Integer);
         var entries = new List<ClassificationChange>();
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        while (true)
         {
-            var payload = reader.GetString(1);
-            var revision = reader.GetInt32(0);
-            if (revision != entries.Count + 1 || Digest(subject, revision, payload) != reader.GetString(2))
-                throw new InvalidDataException("Statement accounting decision history is incomplete or inconsistent.");
-            var change = JsonSerializer.Deserialize<ClassificationChange>(payload)
-                ?? throw new InvalidDataException("Statement accounting decision payload is unavailable.");
-            if (change.CommandId != reader.GetGuid(3) ||
-                change.Claim?.Source.EconomicId != (reader.IsDBNull(4) ? null : reader.GetString(4)) ||
-                change.Claim?.JournalEntryId != (reader.IsDBNull(5) ? (Guid?)null : reader.GetGuid(5)))
-                throw new InvalidDataException("Statement accounting decision keys disagree with the retained facts.");
-            change.Validate();
-            entries.Add(change);
+            var start = entries.Count;
+            after.Value = start;
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var payload = reader.GetString(1);
+                var revision = reader.GetInt32(0);
+                if (revision != entries.Count + 1 || Digest(subject, revision, payload) != reader.GetString(2))
+                    throw new InvalidDataException("Statement accounting decision history is incomplete or inconsistent.");
+                var change = JsonSerializer.Deserialize<ClassificationChange>(payload)
+                    ?? throw new InvalidDataException("Statement accounting decision payload is unavailable.");
+                if (change.CommandId != reader.GetGuid(3) ||
+                    change.Claim?.Source.EconomicId != (reader.IsDBNull(4) ? null : reader.GetString(4)) ||
+                    change.Claim?.JournalEntryId != (reader.IsDBNull(5) ? (Guid?)null : reader.GetGuid(5)))
+                    throw new InvalidDataException("Statement accounting decision keys disagree with the retained facts.");
+                change.Validate();
+                entries.Add(change);
+            }
+            if (entries.Count - start < pageSize)
+                break;
         }
+        await snapshot.CommitAsync(ct).ConfigureAwait(false);
         return new(subject, entries);
     }
 
